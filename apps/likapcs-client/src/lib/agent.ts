@@ -759,17 +759,26 @@ export class Agent {
       // it or typing another address moves `pairingEpoch` on; whatever this round still holds
       // (an address, a registration, a token) is then history and the next round starts over.
       const epoch = this.pairingEpoch;
-      const pairing = await this.resolveServer(noServerAttempt);
-      if (this.pairingEpoch !== epoch) continue;
-      if (!pairing) {
-        noServerAttempt += 1;
+      try {
+        const pairing = await this.resolveServer(noServerAttempt);
+        if (this.pairingEpoch !== epoch) continue;
+        if (!pairing) {
+          noServerAttempt += 1;
+          await this.sleep(NO_SERVER_RETRY_MS);
+          continue;
+        }
+        noServerAttempt = 0;
+        const token = await this.ensureToken(pairing, epoch);
+        if (!token) continue; // server unreachable or registration state changed → re-resolve
+        await this.runConnection(pairing, token, epoch);
+      } catch (err) {
+        // 0.42.1: something outside the protocol failed (the PC's secret store did not answer,
+        // for one). Before, that ended this loop for good and the PC sat on "connecting" until
+        // the client was restarted; now the round is given up and the next one tries again.
+        if (this.stopped) return;
+        this.set({ lastError: err instanceof Error ? err.message : String(err) });
         await this.sleep(NO_SERVER_RETRY_MS);
-        continue;
       }
-      noServerAttempt = 0;
-      const token = await this.ensureToken(pairing, epoch);
-      if (!token) continue; // server unreachable or registration state changed → re-resolve
-      await this.runConnection(pairing, token, epoch);
     }
   }
 
@@ -807,8 +816,10 @@ export class Agent {
     this.setPhase({ phase: 'no_server', attempt });
     const epoch = this.pairingEpoch;
     const answered = await discoverServers(2500).catch(() => []);
-    // 0.42.1: a PC taken off a server looks at every other installation first.
-    const found = discoveryOrder(answered, await secretGet(KEYS.leftInstallation));
+    // 0.42.1: a PC taken off a server looks at every other installation first. (The note is a
+    // preference only: when it cannot be read, the answers are taken as they came.)
+    const left = await secretGet(KEYS.leftInstallation).catch(() => null);
+    const found = discoveryOrder(answered, left);
     for (const server of found) {
       // The staff typed an address (or forgot the pairing again) while the search ran: what
       // they chose stands, a discovered server must not replace it (`loop()` starts over).

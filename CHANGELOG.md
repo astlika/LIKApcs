@@ -21,6 +21,7 @@
 - **A server address typed on the PC could lose against the automatic search.** If the search of the network was under way at that moment, the server it found replaced the typed one; a PC waiting for approval at one server went on asking that server after another address was typed; and a paired PC went on trying its dead address, up to the sixth failure in a row, before it used the new one. The typed address now wins at once in all three cases.
 - **With the old and the new main PC both switched on, a PC taken off the old one could go straight back to it**, whichever answered first. It now tries every other LIKApcs first and returns to the one it left only when nothing else answers.
 - «Të harrohet çiftimi me këtë server?» is asked inside the panel, with «Po, harroje» and «Anulo», instead of in a message box of its own.
+- A PC whose Windows credential store failed to answer once gave up looking for its server until the client was restarted. It now tries again a few seconds later.
 
 Nothing changed in the server, the Admin, the phone app or the tablet (the version number only): no migration, and a PC on 0.42.1 works with a main PC on 0.42.0 and the other way round.
 

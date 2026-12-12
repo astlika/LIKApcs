@@ -484,6 +484,49 @@ describe('a paired PC whose server moved', () => {
   });
 });
 
+describe('a secret store that fails for a while', () => {
+  it('does not stop the PC from looking for its server: it goes on once the store answers again', async () => {
+    await agent.start();
+    await settle();
+    expect(agent.getSnapshot().phase.phase).toBe('no_server');
+    const searches = h.discover.mock.calls.length;
+
+    // The Credential Manager refuses to answer for half a minute.
+    h.failReads = true;
+    h.failWrites = true;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(agent.getSnapshot().lastError).toBe('secret store unavailable');
+
+    h.failReads = false;
+    h.failWrites = false;
+    h.discover.mockResolvedValue([server('new', '192.168.1.20')]);
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    // Up to 0.42.0 the first failure ended the loop: no further search, no registration.
+    expect(h.discover.mock.calls.length).toBeGreaterThan(searches);
+    expect(agent.getSnapshot().pairing?.serverUrl).toBe(NEW);
+    expect(agent.getSnapshot().phase.phase).toBe('registering');
+    expect(http.calls).toContain(`POST ${NEW}/api/v1/client/register`);
+  });
+
+  it('still finds a server when only the note about the installation left cannot be read', async () => {
+    h.discover.mockResolvedValue([server('old', '192.168.1.10')]);
+    const realGet = h.store.get.bind(h.store);
+    h.store.get = (name: string) => {
+      if (name === 'left-installation') throw new Error('entry damaged');
+      return realGet(name);
+    };
+    try {
+      await agent.start();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(agent.getSnapshot().pairing?.serverUrl).toBe(OLD);
+      expect(agent.getSnapshot().phase.phase).toBe('registering');
+    } finally {
+      h.store.get = realGet;
+    }
+  });
+});
+
 describe("this PC's admin", () => {
   it('signs in with the starting name and password, with no server at all', async () => {
     pairedWithOld();
@@ -558,7 +601,6 @@ describe("this PC's admin", () => {
   });
 
   it('says so when the PC cannot store the new sign-in, and the old one still counts', async () => {
-    await agent.start();
     await agent.adminSignIn('admin', 'admin');
     h.failWrites = true;
     expect(await agent.adminChangeLogin('pronari', 'Sekret-2026', 'Sekret-2026')).toBe('not_saved');
@@ -570,7 +612,6 @@ describe("this PC's admin", () => {
   });
 
   it('leaves the dialog to the server, as before, when the secret store does not answer', async () => {
-    await agent.start();
     h.failReads = true;
     expect(await agent.adminSignIn('admin', 'admin')).toEqual({ kind: 'other_user' });
     expect(await agent.adminFailed()).toBe(0);
