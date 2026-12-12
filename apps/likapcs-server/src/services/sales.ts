@@ -10,6 +10,7 @@ import {
   allocateProportionally,
   computeSale,
   customerDiscountCents,
+  memberLineDiscountCents,
   offerLinePrice,
   refundAmountForQuantity,
   shareOfferPrice,
@@ -19,6 +20,7 @@ import {
   syncSaleItemSchema,
   type SyncSaleResult,
   type FreeSaleItemInput,
+  type MembershipSaleItemInput,
   type OfferSaleItemInput,
   type ReceiptData,
   type SessionQuoteRequest,
@@ -53,6 +55,7 @@ import type { DebtsService } from './debts.js';
 import type { WalletService } from './wallet.js';
 import { lockCustomers } from '../db/locks.js';
 import type { TimeCreditsService } from './time-credits.js';
+import type { MemberBenefits, MembershipsService, PlannedMembership } from './memberships.js';
 
 /** The part of SessionsService that prices a PC-time line (0.19.0). */
 export interface TimeLineQuoter {
@@ -72,6 +75,20 @@ type TimeLines = Map<number, TimeLine>;
 
 const isTimeItem = (i: SaleItemInput): i is TimeSaleItemInput => 'minutes' in i;
 const isOfferItem = (i: SaleItemInput): i is OfferSaleItemInput => 'offerId' in i;
+/** 0.42.0: a membership sold on this sale (see `membershipSaleItemSchema`). */
+const isMembershipItem = (i: SaleItemInput): i is MembershipSaleItemInput =>
+  'membershipTypeId' in i;
+/** 0.42.0: the member's free internet code of the day (a product line that costs nothing). */
+const isMemberWifiItem = (i: SaleItemInput): boolean => 'productId' in i && i.memberWifi === true;
+
+/**
+ * The membership lines of a sale, checked and dated: by sale-item index. `description` is the
+ * text of the sale line — what was bought and up to which day it counts.
+ */
+type MembershipLines = Map<number, PlannedMembership & { description: string }>;
+
+/** `2027-01-11` → `11.01.2027`, as a receipt line says it. */
+const receiptDay = (day: string): string => day.split('-').reverse().join('.');
 
 /**
  * 0.36.0: a sale item as the sale is written. An offer of the request is replaced by its
@@ -149,6 +166,8 @@ const SALE_SELECT = `
 /** The part of a customer record that influences a sale. */
 interface CustomerTerms {
   discountBp: number;
+  /** 0.42.0: what the membership the customer holds today gives; null = none. */
+  member: MemberBenefits | null;
 }
 
 /** 0.19.1: the extras of a product as loaded for a sale. */
@@ -262,6 +281,12 @@ export class SalesService {
     private readonly timeCredits: TimeCreditsService,
     private readonly sessions: TimeLineQuoter,
   ) {}
+
+  /** 0.42.0: memberships — sold here as a sale line, and what a member pays at the till. */
+  private memberships: MembershipsService | null = null;
+  useMemberships(memberships: MembershipsService): void {
+    this.memberships = memberships;
+  }
 
   // ─── Reads ──────────────────────────────────────────────────────────────────
 
@@ -448,14 +473,23 @@ export class SalesService {
     }));
   }
 
-  /** The price of PC time bought without a PC: the rule for every PC, at this moment (0.20.8). */
-  async quoteTime(minutes: number) {
-    const q = await this.sessions.quote({ stationId: '', billingMode: 'prepaid', minutes });
+  /**
+   * The price of PC time bought without a PC: the rule for every PC, at this moment (0.20.8).
+   * 0.42.0: for a member, at his level's price for an hour (`member` says so).
+   */
+  async quoteTime(minutes: number, customerId?: string) {
+    const q = await this.sessions.quote({
+      stationId: '',
+      billingMode: 'prepaid',
+      minutes,
+      ...(customerId ? { customerId } : {}),
+    });
     return {
       minutes,
       priceCents: q.priceCents,
       rule: q.rule?.name ?? null,
-      rateCentsPerHour: q.rule?.rateCentsPerHour ?? null,
+      rateCentsPerHour: q.terms.rateCentsPerHour,
+      member: q.member ?? null,
     };
   }
 
@@ -767,18 +801,28 @@ export class SalesService {
         code: 'OFFER_NOT_PARKABLE',
       });
     }
+    // 0.42.0: nor a membership or a member's free internet code — both are given when the sale is
+    // paid, and a parked sale is resumed as plain products.
+    if (input.items.some((i) => isMembershipItem(i) || isMemberWifiItem(i))) {
+      throw conflict('A membership cannot be parked — complete the sale or remove the line', {
+        code: 'MEMBERSHIP_NOT_PARKABLE',
+      });
+    }
     const given = input;
     return withTransaction(this.pool, async (client) => {
       const input: PlainSale = { ...given, items: given.items.filter(isPlainItem) };
       const saleId = await this.insertSaleShell(client, input, actor, 'suspended');
       const products = await this.loadProducts(client, productIdsOf(input.items), false);
       const timeLines = await this.priceTimeLines(client, input.items, new Date());
+      // A parked sale is written without the member's product discount: it is resumed as it was
+      // typed and the discount is worked out again when it is paid.
+      const terms = await this.customerTerms(client, input.customerId);
       const totals = this.compute(
         input,
         products,
         actor,
         await this.defaultTaxRate(client),
-        await this.customerTerms(client, input.customerId),
+        terms ? { ...terms, member: null } : null,
         undefined,
         timeLines,
       );
@@ -914,6 +958,8 @@ export class SalesService {
         const line = lines.rows[idx]!;
         // PC time sold on this line: refused once any of it was used; otherwise the credit goes.
         await this.timeCredits.cancelForSaleItem(client, Number(line.id), actor);
+        // 0.42.0: a membership sold on this line no longer counts (see `cancelForSaleItem`).
+        await this.memberships?.cancelForSaleItem(client, Number(line.id), actor);
         const remainingMilli = Number(line.quantity_milli) - Number(line.refunded_milli);
         if (item.quantityMilli > remainingMilli) {
           throw conflict('Refund quantity exceeds what was sold', {
@@ -1116,6 +1162,7 @@ export class SalesService {
     timeLines: TimeLines,
     staff = false,
     offerLines: OfferLines = new Map(),
+    membershipLines: MembershipLines = new Map(),
   ) {
     const hasDiscount = input.discountCents > 0 || input.items.some((i) => i.discountCents > 0);
     if (staff && hasDiscount) {
@@ -1126,6 +1173,18 @@ export class SalesService {
     }
     if (fixedPrices || staff) customer = null;
     const lines = input.items.map((i, idx) => {
+      if (isMembershipItem(i)) {
+        // 0.42.0: a membership — the level's price (tax included, default rate), one unit.
+        if (staff)
+          throw badRequest('A staff purchase takes stock items only', { code: 'STAFF_ITEMS' });
+        return {
+          unitPriceCents: membershipLines.get(idx)!.type.priceCents,
+          quantityMilli: 1000,
+          discountCents: i.discountCents,
+          taxRateBp: defaultRate,
+          priceIncludesTax: true,
+        };
+      }
       if (isTimeItem(i)) {
         // PC time: the station's quoted price (tax included, default rate), one unit. Free for
         // staff (0.20.7).
@@ -1163,6 +1222,16 @@ export class SalesService {
         };
       }
       const extrasCents = addonsCents;
+      if (i.memberWifi) {
+        // 0.42.0: the member's free internet code of the day (checked in `fillAndComplete`).
+        return {
+          unitPriceCents: 0,
+          quantityMilli: i.quantityMilli,
+          discountCents: 0,
+          taxRateBp: p.tax_rate_bp ?? defaultRate,
+          priceIncludesTax: p.price_includes_tax,
+        };
+      }
       return {
         unitPriceCents:
           (fixedPrices?.get(i.productId) ?? Number(p.promo_price_cents ?? p.selling_price_cents)) +
@@ -1200,12 +1269,32 @@ export class SalesService {
           }
         }
       }
+      // 0.42.0: a member's discount on products — a percentage off each product line of its own
+      // (never PC time, a membership, the lines of an offer or the free internet code), so every
+      // line keeps the tax and the refund of what it really cost. Like the customer's own
+      // discount it gives way to what the cashier typed: nothing on a line that has a discount,
+      // nothing at all when the sale has one.
+      const memberBp = customer?.member?.productDiscountBp ?? 0;
+      let memberProductDiscountCents = 0;
+      if (memberBp > 0 && input.discountCents === 0) {
+        const outside = computeSale(lines, 0).lines;
+        for (const [idx, item] of input.items.entries()) {
+          if (!('productId' in item) || item.memberWifi || offerLines.has(idx)) continue;
+          if (item.discountCents > 0) continue;
+          const off = memberLineDiscountCents(outside[idx]!.grossCents, memberBp);
+          if (off <= 0) continue;
+          lines[idx] = { ...lines[idx]!, discountCents: off };
+          memberProductDiscountCents += off;
+        }
+      }
       let totals = computeSale(lines, input.discountCents);
-      const memberDiscount = customer
-        ? customerDiscountCents(totals.subtotalCents, customer.discountBp, input.discountCents)
-        : 0;
+      // The customer's own discount on the whole sale — not on top of a level's product discount.
+      const memberDiscount =
+        customer && memberBp === 0
+          ? customerDiscountCents(totals.subtotalCents, customer.discountBp, input.discountCents)
+          : 0;
       if (memberDiscount > 0) totals = computeSale(lines, memberDiscount);
-      return { ...totals, cashierDiscount: hasDiscount };
+      return { ...totals, cashierDiscount: hasDiscount, memberProductDiscountCents };
     } catch (err) {
       if (err instanceof SaleMathError) throw badRequest(err.message, { code: err.code });
       throw err;
@@ -1229,7 +1318,10 @@ export class SalesService {
         field: 'customerId',
         code: 'CUSTOMER_NOT_ACTIVE',
       });
-    return { discountBp: Number(c.discount_bp) };
+    return {
+      discountBp: Number(c.discount_bp),
+      member: (await this.memberships?.benefitsOf(customerId, client)) ?? null,
+    };
   }
 
   private async writeLines(
@@ -1240,12 +1332,14 @@ export class SalesService {
     totals: ReturnType<typeof computeSale>,
     timeLines: TimeLines,
     offerLines: OfferLines = new Map(),
+    membershipLines: MembershipLines = new Map(),
   ): Promise<Map<number, number>> {
     const saleItemIds = new Map<number, number>();
     for (const [i, line] of totals.lines.entries()) {
       const item = input.items[i]!;
       const time = timeLines.get(i);
       const offer = offerLines.get(i) ?? null;
+      const membership = membershipLines.get(i) ?? null;
       // Off-inventory and PC-time lines book no product and no cost: their margin is the whole price.
       const p = 'productId' in item ? products.get(item.productId)! : null;
       // Unit cost in mills; the sale's cost is the line's cost in mills, rounded to the cent.
@@ -1253,15 +1347,17 @@ export class SalesService {
       const extras = p && 'addonIds' in item ? resolveAddons(p, item.addonIds) : [];
       // 0.36.1: the minutes of an offer sold at the desk read "60 min PC" under the offer's name
       // on the receipt, in any language; PC time sold on its own keeps its wording.
-      const description = time
-        ? time.stationCode
-          ? `${time.stationCode} · ${time.minutes} min`
-          : offer
-            ? `${time.minutes} min PC${time.holderName ? ` · ${time.holderName}` : ''}`
-            : `PC time · ${time.minutes} min${time.holderName ? ` · ${time.holderName}` : ''}`
-        : p
-          ? [p.name, ...extras.map((a) => a.name)].join(' + ')
-          : (item as FreeSaleItemInput).description;
+      const description = membership
+        ? membership.description
+        : time
+          ? time.stationCode
+            ? `${time.stationCode} · ${time.minutes} min`
+            : offer
+              ? `${time.minutes} min PC${time.holderName ? ` · ${time.holderName}` : ''}`
+              : `PC time · ${time.minutes} min${time.holderName ? ` · ${time.holderName}` : ''}`
+          : p
+            ? [p.name, ...extras.map((a) => a.name)].join(' + ')
+            : (item as FreeSaleItemInput).description;
       const r = await client.query<{ id: string }>(
         `INSERT INTO sale_items (sale_id, line_no, product_id, description, quantity_milli, unit_price_cents, discount_cents,
                                  tax_rate_bp, tax_cents, line_total_cents, cost_cents, addons,
@@ -1388,14 +1484,24 @@ export class SalesService {
     client: DbClient,
     items: readonly SaleItemInput[],
     at: Date,
+    /**
+     * 0.42.0: the sale's customer — a member buys the minutes at his level's price for an hour.
+     * The minutes inside an offer are part of the offer's one price and are left as they are.
+     */
+    member: { customerId: string | null | undefined; offerLines: OfferLines } = {
+      customerId: null,
+      offerLines: new Map(),
+    },
   ): Promise<TimeLines> {
     const out: TimeLines = new Map();
     for (const [idx, item] of items.entries()) {
       if (!isTimeItem(item)) continue;
+      const forCustomer =
+        member.customerId && !member.offerLines.has(idx) ? { customerId: member.customerId } : {};
       if (!item.stationId) {
         // No PC chosen (0.20.8): the rule that applies to every PC, at this moment.
         const quote = await this.sessions.quote(
-          { stationId: '', billingMode: 'prepaid', minutes: item.minutes },
+          { stationId: '', billingMode: 'prepaid', minutes: item.minutes, ...forCustomer },
           at,
         );
         out.set(idx, {
@@ -1412,7 +1518,12 @@ export class SalesService {
       ]);
       if (!st.rows[0]) throw notFound('PC');
       const quote = await this.sessions.quote(
-        { stationId: item.stationId, billingMode: 'prepaid', minutes: item.minutes },
+        {
+          stationId: item.stationId,
+          billingMode: 'prepaid',
+          minutes: item.minutes,
+          ...forCustomer,
+        },
         at,
       );
       out.set(idx, {
@@ -1444,7 +1555,15 @@ export class SalesService {
     const input: PlainSale = { ...given, items };
     const products = await this.loadProducts(client, productIdsOf(input.items), true);
     assertAccessCodeRules(input.items, products, { offline, showsAccessCodes });
-    const timeLines = await this.priceTimeLines(client, input.items, new Date());
+    // A sale on fixed prices (an order from a PC, an offline sale) and a staff purchase take
+    // nothing from a membership: the prices were agreed elsewhere.
+    const plain = !fixedPrices && !staff;
+    const timeLines = await this.priceTimeLines(client, input.items, new Date(), {
+      customerId: plain ? input.customerId : null,
+      offerLines,
+    });
+    const membershipLines = await this.planMemberships(client, input, { staff, offline });
+    await this.checkMemberWifi(client, input, products, { staff, offline });
     if (!staff && givenPayments.some((p) => p.method === 'staff')) {
       throw badRequest('The staff tender is only for a staff purchase', { code: 'PAYMENT' });
     }
@@ -1467,6 +1586,7 @@ export class SalesService {
       timeLines,
       staff,
       offerLines,
+      membershipLines,
     );
     // A staff purchase is settled by the server: the whole total on the `staff` tender (nothing
     // when it is free), so the drawer and the customer's tab are never touched.
@@ -1493,7 +1613,30 @@ export class SalesService {
       totals,
       timeLines,
       offerLines,
+      membershipLines,
     );
+    // 0.42.0: the membership that was sold belongs to the customer from now on, and today's free
+    // internet code of a member is marked as given.
+    for (const [idx, planned] of membershipLines) {
+      await this.memberships!.applySale(client, {
+        customerId: input.customerId!,
+        planned,
+        saleId,
+        saleItemId: saleItemIds.get(idx)!,
+        priceCents: totals.lines[idx]!.lineTotalCents,
+        actor,
+      });
+    }
+    for (const [idx, item] of input.items.entries()) {
+      if (!('productId' in item) || !item.memberWifi) continue;
+      await this.memberships!.recordWifi(client, {
+        customerId: input.customerId!,
+        productId: item.productId,
+        saleId,
+        saleItemId: saleItemIds.get(idx)!,
+        actor,
+      });
+    }
     // PC time sold: one credit per time line, redeemed at that PC later (0.19.0).
     // The name the minutes belong to: the one typed for the line, else the customer's, else "Klient".
     const customerName = input.customerId
@@ -1678,7 +1821,7 @@ export class SalesService {
         items: input.items.length,
         // 0.19.0: off-inventory lines are typed at the till — the audit keeps how many and what.
         freeItems: input.items.flatMap((i) =>
-          'productId' in i || isTimeItem(i)
+          'productId' in i || isTimeItem(i) || isMembershipItem(i)
             ? []
             : [{ description: i.description, unitPriceCents: i.unitPriceCents }],
         ),
@@ -1689,8 +1832,84 @@ export class SalesService {
         methods: [...new Set(payments.map((p) => p.method))],
         // 0.34.0: how many internet access codes left with this sale (the codes are on its lines).
         ...(accessCodesSold > 0 ? { accessCodes: accessCodesSold } : {}),
+        // 0.42.0: what the customer's membership took off, and what it gave.
+        ...(totals.memberProductDiscountCents > 0
+          ? { memberProductDiscountCents: totals.memberProductDiscountCents }
+          : {}),
+        ...(membershipLines.size > 0
+          ? { membership: [...membershipLines.values()][0]!.type.name }
+          : {}),
+        ...(input.items.some(isMemberWifiItem) ? { memberWifi: true } : {}),
       },
     });
+  }
+
+  /**
+   * 0.42.0: the membership lines of a sale, checked and dated before anything is written. One a
+   * sale, to the sale's customer; never offline (the customer row is on the server) and never on
+   * a staff purchase.
+   */
+  private async planMemberships(
+    client: DbClient,
+    input: PlainSale,
+    opts: { staff: boolean; offline: boolean },
+  ): Promise<MembershipLines> {
+    const lines: MembershipLines = new Map();
+    for (const [idx, item] of input.items.entries()) {
+      if (!isMembershipItem(item)) continue;
+      if (opts.staff)
+        throw badRequest('A staff purchase takes stock items only', { code: 'STAFF_ITEMS' });
+      if (opts.offline)
+        throw badRequest('An offline sale takes product lines only', { code: 'OFFLINE_ITEMS' });
+      if (!this.memberships) throw conflict('Memberships are not available');
+      if (lines.size > 0)
+        throw badRequest('One membership a sale', { code: 'MEMBERSHIP_ONE_PER_SALE' });
+      const planned = await this.memberships.planSale(client, {
+        customerId: input.customerId,
+        typeId: item.membershipTypeId,
+      });
+      // The receipt speaks the business language (as the customer display and the PCs do).
+      const word =
+        (await this.settings.get('locale.default_language')) === 'sq' ? 'Anëtarësi' : 'Membership';
+      lines.set(idx, {
+        ...planned,
+        description: `${word} ${planned.type.name} → ${receiptDay(planned.period.endsOn)}`,
+      });
+    }
+    return lines;
+  }
+
+  /**
+   * 0.42.0: a line marked as the member's free internet code must be exactly that — one unit of
+   * the package his level gives, once a day (`MembershipsService.assertWifiFree`).
+   */
+  private async checkMemberWifi(
+    client: DbClient,
+    input: PlainSale,
+    products: Map<string, ProductForSale>,
+    opts: { staff: boolean; offline: boolean },
+  ): Promise<void> {
+    const free = input.items.filter(isMemberWifiItem);
+    if (free.length === 0) return;
+    if (opts.staff)
+      throw badRequest('A staff purchase takes stock items only', { code: 'STAFF_ITEMS' });
+    if (opts.offline || !this.memberships)
+      throw badRequest('The free internet code needs the server', { code: 'OFFLINE_ITEMS' });
+    if (free.length > 1)
+      throw conflict('One free internet code a day', { code: 'MEMBER_WIFI_USED' });
+    const item = free[0]!;
+    if (!('productId' in item)) return;
+    const p = products.get(item.productId)!;
+    if (p.kind !== 'internet_access')
+      throw badRequest(`${p.name} is not an internet access package`, {
+        code: 'MEMBER_WIFI_NOT_INTERNET',
+      });
+    if (item.quantityMilli !== 1000 || (item.addonIds?.length ?? 0) > 0)
+      throw badRequest('The free internet code is one unit', {
+        code: 'MEMBER_WIFI_ONE',
+        field: 'quantityMilli',
+      });
+    await this.memberships.assertWifiFree(client, input.customerId, item.productId);
   }
 }
 

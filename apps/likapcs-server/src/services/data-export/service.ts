@@ -58,8 +58,11 @@ const KEEP_COUNT = 3;
  *     «Stoku tani sipas produktit»; the stock state in words; «Gjendja tani» counts by it.
  *   3 (0.40.0): the line of a product that stood on a PC's bill says when it was put there
  *     («Shtuar në faturën e PC-së»); a sentence of the guide explains it.
+ *   4 (0.42.0): the customers list has the number of the customer's card; memberships sold are
+ *     one row per level in «Sipas produktit» (the line's text without its end date); a sentence
+ *     of the guide explains the membership lines.
  */
-const FILE_FORMAT_VERSION = 3;
+const FILE_FORMAT_VERSION = 4;
 /**
  * Share of the loading bar: counting the rows, the summary, the tables, closing the files. The
  * summary's share inside the middle part follows the size of the data (see `summaryUnits`).

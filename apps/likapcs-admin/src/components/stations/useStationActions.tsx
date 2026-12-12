@@ -69,6 +69,8 @@ import { useAuth } from '../../state/auth';
 import { useToast } from '../../state/toast';
 import { isShiftRequired, useShiftGuard } from '../../state/shift-guard';
 import { CustomerPicker } from '../customers/CustomerPicker';
+import { CardScan, MemberPriceNote } from '../memberships/Memberships';
+import { takeScannedCustomer } from '../../lib/membership';
 import { TenderPanel, useTender } from '../payments/TenderPanel';
 import { allocatePayments } from '../../lib/allocate-payments';
 import { BulkMinutesDialog } from '../sessions/BulkMinutesDialog';
@@ -1290,7 +1292,10 @@ function QuickStartBody({
   const [creditMode, setCreditMode] = useState<'each' | 'split' | 'none'>('each');
   // 0.33.0: the name this PC shows for the session; blank = the customer's name.
   const [pcLabel, setPcLabel] = useState('');
-  const [customer, setCustomer] = useState<CustomerSummary | null>(null);
+  // 0.42.0: a card scanned a moment ago on this page is the customer this window starts with.
+  const [customer, setCustomer] = useState<CustomerSummary | null>(() =>
+    arrival ? null : takeScannedCustomer(),
+  );
   const [custom, setCustom] = useState('');
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [quoting, setQuoting] = useState(false);
@@ -1304,6 +1309,8 @@ function QuickStartBody({
     totalCents: number;
     /** One bill per start target (same order as `startTargets`); 0 for a PC with paid minutes. */
     bills: number[];
+    /** 0.42.0: whose prices these are (a member pays his own) — priced again when it changes. */
+    customerId: string | null;
   } | null>(null);
   // The booked customer of an arrival, as a full summary (so the session lands on that account).
   const bookedCustomer = useQuery({
@@ -1365,13 +1372,17 @@ function QuickStartBody({
       api<GamingPackageSummary[]>('/pricing/packages', { query: { stationId: priceRef.id } }),
     staleTime: 30_000,
   });
+  // 0.42.0: every price in this window is the customer's — a member sees and pays the price of
+  // his level, from the tiles to the money step.
+  const who = customer ? { customerId: customer.id } : {};
   const quotes = useQueries({
     queries: [
-      { stationId: priceRef.id, billingMode: 'postpaid' as const },
+      { stationId: priceRef.id, billingMode: 'postpaid' as const, ...who },
       ...QUICK.map((minutes) => ({
         stationId: priceRef.id,
         billingMode: 'prepaid' as const,
         minutes,
+        ...who,
       })),
     ].map((body) => ({
       queryKey: ['sessions', 'quote', body],
@@ -1380,18 +1391,39 @@ function QuickStartBody({
     })),
   });
   const openQuote = quotes[0]?.data;
+  // 0.42.0: a package never costs a member more than its minutes at his price, so its tile is
+  // priced for him by the server. Everyone else sees the package's own price, as before.
+  const memberPc = customer?.member?.pcRateCentsPerHour != null;
+  const packageQuotes = useQueries({
+    queries: (memberPc && customer ? (packages.data ?? []) : []).map((pkg) => {
+      const body = {
+        stationId: priceRef.id,
+        billingMode: 'prepaid' as const,
+        packageId: pkg.id,
+        customerId: customer!.id,
+      };
+      return {
+        queryKey: ['sessions', 'quote', body],
+        queryFn: () => api<SessionQuoteResponse>('/sessions/quote', { method: 'POST', body }),
+        staleTime: 15_000,
+      };
+    }),
+  });
+  /** What this customer pays for a package; `null` while his price is being asked. */
+  const packageCents = (pkg: GamingPackageSummary, index: number): number | null =>
+    memberPc ? (packageQuotes[index]?.data?.priceCents ?? null) : pkg.priceCents;
   const customMinutes = Number.parseInt(custom, 10);
   const customValid = Number.isInteger(customMinutes) && customMinutes > 0 && customMinutes <= 1440;
   const customQuote = useQuery({
     queryKey: [
       'sessions',
       'quote',
-      { stationId: priceRef.id, billingMode: 'prepaid', minutes: customMinutes },
+      { stationId: priceRef.id, billingMode: 'prepaid', minutes: customMinutes, ...who },
     ],
     queryFn: () =>
       api<SessionQuoteResponse>('/sessions/quote', {
         method: 'POST',
-        body: { stationId: priceRef.id, billingMode: 'prepaid', minutes: customMinutes },
+        body: { stationId: priceRef.id, billingMode: 'prepaid', minutes: customMinutes, ...who },
       }),
     enabled: customValid,
   });
@@ -1545,34 +1577,80 @@ function QuickStartBody({
    * step. A multi-selection is quoted PC by PC first (each has its own rule) so the step can show
    * the real sum and split the money correctly.
    */
-  const choose = async (body: Record<string, unknown>, label: string, totalCents: number) => {
-    if (!bulk) {
+  /** What each start target pays for `body`, for this customer (0 for minutes paid at the till). */
+  const quoteTargets = (body: Record<string, unknown>, customerId: string | null) =>
+    Promise.all(
+      startTargets.map((s) =>
+        bulk && coveredIds.has(s.id)
+          ? Promise.resolve(0)
+          : api<SessionQuoteResponse>('/sessions/quote', {
+              method: 'POST',
+              body: { stationId: s.id, ...body, ...(customerId ? { customerId } : {}) },
+            }).then((q) => q.priceCents),
+      ),
+    );
+  const choose = async (
+    body: Record<string, unknown>,
+    label: string,
+    /** `null`: not known yet (a member's package whose price is still being asked). */
+    totalCents: number | null,
+  ) => {
+    const customerId = customer?.id ?? null;
+    if (!bulk && totalCents !== null) {
       if (totalCents <= 0) start.mutate({ body });
-      else setPending({ body, label, totalCents, bills: [totalCents] });
+      else setPending({ body, label, totalCents, bills: [totalCents], customerId });
       return;
     }
     setQuoting(true);
     try {
       // A PC that starts with minutes paid at the till has nothing to pay here.
-      const bills = await Promise.all(
-        startTargets.map((s) =>
-          coveredIds.has(s.id)
-            ? Promise.resolve(0)
-            : api<SessionQuoteResponse>('/sessions/quote', {
-                method: 'POST',
-                body: { stationId: s.id, ...body },
-              }).then((q) => q.priceCents),
-        ),
-      );
+      const bills = await quoteTargets(body, customerId);
       const sum = bills.reduce((a, b) => a + b, 0);
-      if (sum <= 0) startAll(body);
-      else setPending({ body, label, totalCents: sum, bills });
+      if (sum <= 0) {
+        if (bulk) startAll(body);
+        else start.mutate({ body });
+      } else setPending({ body, label, totalCents: sum, bills, customerId });
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
     } finally {
       setQuoting(false);
     }
   };
+  // 0.42.0: the customer changed at the money step (picked for "pay later", or his card scanned):
+  // the amount due is asked again for him before any money is taken.
+  const pendingFor = pending?.customerId;
+  const customerIdNow = customer?.id ?? null;
+  useEffect(() => {
+    if (!pending || pendingFor === customerIdNow) return;
+    let stale = false;
+    setQuoting(true);
+    quoteTargets(pending.body, customerIdNow)
+      .then((bills) => {
+        if (stale) return;
+        setPending((p) =>
+          p
+            ? {
+                ...p,
+                bills,
+                totalCents: bills.reduce((a, b) => a + b, 0),
+                customerId: customerIdNow,
+              }
+            : p,
+        );
+      })
+      .catch((err) => {
+        if (stale) return;
+        toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+        setPending(null);
+      })
+      .finally(() => {
+        if (!stale) setQuoting(false);
+      });
+    return () => {
+      stale = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the customer of the step changes
+  }, [pendingFor, customerIdNow]);
 
   if (pending) {
     return (
@@ -1584,9 +1662,15 @@ function QuickStartBody({
             ? t('map.startManyTitle', { n: startTargets.length })
             : t('map.startTitle', { code: station.code })
         }
-        description={
-          bulk ? `${startTargets.map((s) => s.code).join(', ')} · ${pending.label}` : pending.label
-        }
+        description={[
+          bulk ? startTargets.map((s) => s.code).join(', ') : null,
+          pending.label,
+          // 0.42.0: whose price this is — the amount below is his (a member pays his own).
+          customer?.name,
+          customer?.member?.name,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
         size="md"
       >
         {bulk && (
@@ -1603,11 +1687,12 @@ function QuickStartBody({
             ))}
           </ul>
         )}
+        <CardScan onCustomer={setCustomer} />
         <QuickStartTender
           totalCents={pending.totalCents}
           customer={customer}
           onCustomerChange={setCustomer}
-          busy={start.isPending}
+          busy={start.isPending || quoting}
           onBack={() => setPending(null)}
           onStart={(payments, endPay, changeCents) => {
             if (endPay) {
@@ -1689,6 +1774,7 @@ function QuickStartBody({
             </span>
           </label>
         )}
+        <CardScan onCustomer={setCustomer} />
         <div className="row row--between row--wrap" style={{ gap: 10 }}>
           <CustomerPicker
             value={customer}
@@ -1699,6 +1785,7 @@ function QuickStartBody({
             placeholder={t('map.customerPlaceholder')}
             style={{ maxWidth: 260 }}
           />
+          <MemberPriceNote member={openQuote?.member} />
         </div>
         {!bulk && (
           <Field label={t('map.pcNameLabel')} hint={t('map.pcNameHint')}>
@@ -1846,32 +1933,45 @@ function QuickStartBody({
                 <span className="start-tile__title">{t('map.openTime')}</span>
                 <span className="start-tile__sub">
                   {openQuote?.rule
-                    ? `${fmt.money(openQuote.rule.rateCentsPerHour)}${t('sessions.perHour')}`
+                    ? `${fmt.money(openQuote.terms.rateCentsPerHour)}${t('sessions.perHour')}`
                     : '—'}
                 </span>
               </button>
-              {(packages.data ?? []).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className="start-tile"
-                  disabled={start.isPending || quoting}
-                  onClick={() =>
-                    choose(
-                      { billingMode: 'prepaid', packageId: p.id },
-                      `${p.name} · ${p.durationMinutes} min`,
-                      p.priceCents,
-                    )
-                  }
-                  data-testid="quick-start-package"
-                >
-                  <Timer size={22} />
-                  <span className="start-tile__title">{p.name}</span>
-                  <span className="start-tile__sub">
-                    {p.durationMinutes} min · <strong>{fmt.money(p.priceCents)}</strong>
-                  </span>
-                </button>
-              ))}
+              {(packages.data ?? []).map((p, i) => {
+                const cents = packageCents(p, i);
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className="start-tile"
+                    disabled={start.isPending || quoting}
+                    onClick={() =>
+                      choose(
+                        { billingMode: 'prepaid', packageId: p.id },
+                        `${p.name} · ${p.durationMinutes} min`,
+                        cents,
+                      )
+                    }
+                    data-testid="quick-start-package"
+                  >
+                    <Timer size={22} />
+                    <span className="start-tile__title">{p.name}</span>
+                    <span className="start-tile__sub">
+                      {p.durationMinutes} min ·{' '}
+                      <strong>{cents === null ? '…' : fmt.money(cents)}</strong>
+                      {/* 0.42.0: cheaper for this member than the package's own price. */}
+                      {cents !== null && cents < p.priceCents && (
+                        <>
+                          {' '}
+                          <s className="faint" data-testid="quick-start-package-was">
+                            {fmt.money(p.priceCents)}
+                          </s>
+                        </>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
               {QUICK.map((minutes, i) => {
                 const q = quotes[i + 1]?.data;
                 return (

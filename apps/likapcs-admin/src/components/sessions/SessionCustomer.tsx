@@ -145,6 +145,7 @@ export function SessionCustomerDialog({
           onTextChange={setName}
           allowFreeText
           allowCreate
+          scanCard
           autoFocus
           placeholder={t('sessionCustomer.placeholder')}
         />

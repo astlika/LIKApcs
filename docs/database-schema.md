@@ -330,6 +330,46 @@ The migration also fills the lines of bills paid before 0.40.0 from the orders t
 (`station_orders.sale_id`): the n-th line of a product on a PC's part of the sale is the n-th order
 line of that product, taken only when the quantities agree. A line without such a pair keeps NULL.
 
+### Memberships and customer cards (0066)
+
+0.42.0. The owner defines the levels (Standard, Premium, VIP …); a customer holds one for a time
+and gets what it gives. Every customer has a card number that a barcode scanner reads.
+
+- **`shop_today()`** — the shop's own calendar day (`settings` → `locale.timezone`, UTC when the
+  zone is unknown). A membership counts up to and including its last day there; the free internet
+  code is one per such day.
+- **membership_types** — a level: `name` (unique, case and outer spaces ignored), `color`
+  (`#rrggbb`), `price_cents` (tax included, 0 = free), `duration_count` × `duration_unit`
+  (`day` / `month` / `year`), and what it gives: `pc_rate_cents_per_hour` (an hour at a PC; NULL =
+  none), `product_discount_bp` (off products at the till; 0 = none), `wifi_product_id` (the
+  internet package of which a member gets one free code a day; NULL = none). `is_active = false`:
+  not sold any more, holders keep it. What a level gives is read from this row when it is needed,
+  so changing a level changes it for everyone who holds it.
+- **customers** gains `membership_type_id`, `membership_since` and `card_number`. With the older
+  `membership_until` (the last valid day; NULL = no end) they say what counts now; the older
+  `membership` text keeps the level's name (it is what lists and exports already showed).
+  `card_number` is unique, digits only, `NOT NULL` with the default `new_customer_card_number()`:
+  ten digits — `20`, seven random digits, a Luhn check digit. It is not the customer code: a lost
+  card gets a new number and the old one finds nobody. The migration gives a number to every
+  customer there is, with the unique index created first so that each number is looked up and not
+  searched for (200,000 customers: about 12 s).
+- **customer_memberships** — one row every time a customer got a level: `source` `sale` (with
+  `sale_id`, `sale_item_id`, `price_cents`) or `manual` (the customer form), `type_name` as it was
+  called then, `starts_on`, `ends_on` (NULL = no end), and `previous` — what the customer had
+  before the row. A refund of the sale line sets `cancelled_at` / `cancelled_by` and puts
+  `previous` back, unless the customer got something else in between.
+- **membership_wifi_grants** — the free code of a member: `customer_id`, `day`, the `sale_id` /
+  `sale_item_id` that carries the code; `UNIQUE (customer_id, day)` is what makes it one a day.
+- Nothing is added to `sales`, `sale_items` or `gaming_sessions`. A membership sold is a sale line
+  without a product (its text is `Anëtarësi <level> → <last day>`, `Membership …` in English), tied to its row by
+  `customer_memberships.sale_item_id`; the free code is a product line at 0.00. A session that runs
+  at a member's price has it in its frozen terms: `billing_terms.rateCentsPerHour` is the member's
+  price, `billing_terms.baseRateCentsPerHour` the price everyone pays and `billing_terms.member`
+  (`typeId`, `typeName`) says whose level it was.
+
+A backup holds all of it (the tables are read as they are); a factory reset empties the three
+tables and the customers.
+
 ## Operations
 
 ```bash

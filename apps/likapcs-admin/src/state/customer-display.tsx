@@ -20,7 +20,15 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CustomerDisplayFeed, CustomerSummary } from '@likapcs/shared';
 import { api, fileUrl } from '../lib/api';
-import { cartItemCount, cartTotals, lineKey, lineName, unitPriceOf, type Cart } from '../lib/cart';
+import {
+  cartItemCount,
+  cartTotals,
+  customerDiscounts,
+  lineKey,
+  lineName,
+  unitPriceOf,
+  type Cart,
+} from '../lib/cart';
 import {
   DISPLAY_THANKS_SECONDS,
   DisplayChannel,
@@ -75,9 +83,9 @@ export function displaySaleOf(
   lastLineId: string | null,
 ): DisplaySale | null {
   if (cart.lines.length === 0) return null;
-  const totals = cartTotals(cart, customer?.discountBp ?? 0);
+  const totals = cartTotals(cart, ...customerDiscounts(customer));
   return {
-    lines: cart.lines.map((l) => {
+    lines: cart.lines.map((l, i) => {
       const unit =
         l.kind === 'product'
           ? unitPriceOf(l.product)
@@ -90,7 +98,11 @@ export function displaySaleOf(
         name: lineName(l),
         quantityMilli: l.quantityMilli,
         unitPriceCents: unit,
-        totalCents: Math.max(0, gross - Math.min(l.discountCents, gross)),
+        // 0.42.0: with what a member's level took off the line (the same sum the till shows).
+        totalCents: Math.min(
+          Math.max(0, gross - Math.min(l.discountCents, gross)),
+          totals.lines[i]?.lineTotalCents ?? gross,
+        ),
         regularPriceCents:
           l.kind === 'product' && unit < l.product.sellingPriceCents
             ? l.product.sellingPriceCents

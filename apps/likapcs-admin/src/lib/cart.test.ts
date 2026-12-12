@@ -1,8 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import type { OfferSummary, ProductSummary } from '@likapcs/shared';
+import type {
+  CustomerMembership,
+  CustomerSummary,
+  MembershipTypeSummary,
+  OfferSummary,
+  ProductSummary,
+} from '@likapcs/shared';
 import {
   OFFER_MAX_UNITS,
   addFreeItem,
+  addMemberWifi,
+  customerDiscounts,
+  isMemberWifiLine,
+  memberWifiOffer,
+  membershipLineOf,
+  setMembershipItem,
+  withCustomer,
   addOfferChecked,
   addOfferItem,
   hasOffer,
@@ -638,5 +651,235 @@ describe('offers at the till (0.36.0, one click since 0.36.1)', () => {
     const capped = addOfferChecked(free, { offer: offer(), taxRateBp: 1800 });
     expect(capped.cart).toBe(free);
     expect(capped.refused).toBeNull();
+  });
+});
+
+describe('memberships at the till (0.42.0)', () => {
+  const level = (over: Partial<MembershipTypeSummary> = {}): MembershipTypeSummary => ({
+    id: 'lvl-standard',
+    name: 'Standard',
+    color: '#6366f1',
+    priceCents: 500,
+    durationCount: 1,
+    durationUnit: 'month',
+    pcRateCentsPerHour: 70,
+    productDiscountBp: 500,
+    wifiProductId: null,
+    wifiProductName: null,
+    isActive: true,
+    sortOrder: 0,
+    activeMembers: 0,
+    createdAt: '',
+    updatedAt: '',
+    ...over,
+  });
+  const member = (over: Partial<CustomerMembership> = {}): CustomerMembership => ({
+    typeId: 'lvl-standard',
+    name: 'Standard',
+    color: '#6366f1',
+    until: '2027-01-11',
+    daysLeft: 31,
+    pcRateCentsPerHour: 70,
+    productDiscountBp: 500,
+    wifiProductId: null,
+    wifiProductName: null,
+    wifiUsedToday: null,
+    ...over,
+  });
+  const customer = (over: Partial<CustomerSummary> = {}): CustomerSummary => ({
+    id: 'c1',
+    code: 'C-0001',
+    name: 'Arben',
+    phone: null,
+    email: null,
+    membership: 'Standard',
+    membershipUntil: '2027-01-11',
+    membershipTypeId: 'lvl-standard',
+    membershipSince: '2026-12-12',
+    member: member(),
+    membershipExpired: false,
+    cardNumber: '2012345670',
+    discountBp: 0,
+    loyaltyPoints: 0,
+    walletBalanceCents: 0,
+    balanceDueCents: 0,
+    creditLimitCents: 0,
+    notes: null,
+    status: 'active',
+    loginUsername: null,
+    loginEnabled: false,
+    lastLoginAt: null,
+    createdAt: '',
+    updatedAt: '',
+    ...over,
+  });
+  const wifi = product({
+    id: 'wifi',
+    name: 'WiFi 1 orë',
+    kind: 'internet_access',
+    sellingPriceCents: 100,
+    stockMilli: 2000,
+  });
+
+  it('the level takes its percentage off each product line and nothing else', () => {
+    // Cola 2 × 1.50 = 3.00 → −0.15; Chips 1.20 → −0.06; PC time, a typed item and a level: nothing.
+    let cart = addToCart(emptyCart(), product({}), 2000);
+    cart = addToCart(cart, product({ id: 'p2', name: 'Chips', sellingPriceCents: 120 }));
+    cart = addTimeItem(cart, {
+      stationId: 's1',
+      stationCode: 'PC-01',
+      minutes: 60,
+      unitPriceCents: 70,
+      taxRateBp: 1800,
+    });
+    cart = addFreeItem(cart, { name: 'Printim', unitPriceCents: 200, taxRateBp: 1800 });
+    const totals = cartTotals(cart, 0, 500);
+    expect(totals.levelDiscountCents).toBe(21);
+    expect(totals.lines.map((l) => l.discountCents)).toEqual([15, 6, 0, 0]);
+    expect(totals.totalCents).toBe(300 + 120 + 70 + 200 - 21);
+    expect(totals.memberDiscount).toBe(false);
+    // Without a level the same cart costs the whole amount.
+    expect(cartTotals(cart).totalCents).toBe(690);
+    expect(cartTotals(cart).levelDiscountCents).toBe(0);
+  });
+
+  it('gives way to what the cashier typed: a line with a discount, or a discount on the sale', () => {
+    let cart = addToCart(emptyCart(), product({}), 2000);
+    cart = addToCart(cart, product({ id: 'p2', name: 'Chips', sellingPriceCents: 120 }));
+    // A typed discount on the Cola line: only the Chips line takes the level's percentage.
+    const typedLine = setLineDiscount(cart, 'p1', 50);
+    const a = cartTotals(typedLine, 0, 500);
+    expect(a.lines.map((l) => l.discountCents)).toEqual([50, 6]);
+    expect(a.levelDiscountCents).toBe(6);
+    expect(a.totalCents).toBe(300 - 50 + 120 - 6);
+    // A typed discount on the whole sale: the level gives nothing here.
+    const b = cartTotals({ ...cart, discountCents: 100 }, 0, 500);
+    expect(b.levelDiscountCents).toBe(0);
+    expect(b.totalCents).toBe(320);
+  });
+
+  it("is never added to the customer's own discount, and a staff purchase takes neither", () => {
+    const cart = addToCart(emptyCart(), product({}), 2000);
+    // Own 10 % and a level with 5 %: the level's 5 % counts, line by line.
+    const both = cartTotals(cart, 1000, 500);
+    expect(both.levelDiscountCents).toBe(15);
+    expect(both.memberDiscount).toBe(false);
+    expect(both.totalCents).toBe(285);
+    // A level with no product discount leaves the customer's own 10 % on the sale.
+    const own = cartTotals(cart, 1000, 0);
+    expect(own.levelDiscountCents).toBe(0);
+    expect(own.memberDiscount).toBe(true);
+    expect(own.totalCents).toBe(270);
+    // Staff pay the purchase cost: 2 × 0.90.
+    const staff = cartTotals({ ...cart, staff: true }, 1000, 500);
+    expect(staff.levelDiscountCents).toBe(0);
+    expect(staff.totalCents).toBe(180);
+    expect(customerDiscounts(customer({ discountBp: 1000 }))).toEqual([1000, 500]);
+    expect(customerDiscounts(customer({ member: null, discountBp: 250 }))).toEqual([250, 0]);
+    expect(customerDiscounts(null)).toEqual([0, 0]);
+  });
+
+  it('a level is one line at its price: one per sale, no quantity, no discount, never to a PC', () => {
+    let cart = addToCart(emptyCart(), product({}));
+    cart = setMembershipItem(cart, { type: level(), taxRateBp: 1800 });
+    expect(membershipLineOf(cart)).toMatchObject({ kind: 'membership', unitPriceCents: 500 });
+    expect(lineName(cart.lines[1]!)).toBe('Standard');
+    // Another level takes the place of the first.
+    const vip = level({ id: 'lvl-vip', name: 'VIP', priceCents: 2500, productDiscountBp: 0 });
+    cart = setMembershipItem(cart, { type: vip, taxRateBp: 1800 });
+    expect(cart.lines).toHaveLength(2);
+    expect(membershipLineOf(cart)!.type.id).toBe('lvl-vip');
+    // The quantity and the discount stay as they are.
+    cart = setQuantity(cart, 'membership', 3000);
+    cart = setLineDiscount(cart, 'membership', 100);
+    expect(cart.lines[1]).toMatchObject({ quantityMilli: 1000, discountCents: 0 });
+    expect(cartItemCount(cart)).toBe(2);
+    // The level's percentage is not taken off the level itself: only off the Cola.
+    const totals = cartTotals(cart, 0, 500);
+    expect(totals.lines.map((l) => l.discountCents)).toEqual([8, 0]);
+    expect(totals.totalCents).toBe(150 - 8 + 2500);
+    expect(pcBlocker(cart)).toBe('notPc');
+    expect(cartToRequest(cart).items).toEqual([
+      { productId: 'p1', quantityMilli: 1000, discountCents: 0 },
+      { membershipTypeId: 'lvl-vip' },
+    ]);
+    expect(membershipLineOf(removeLine(cart, 'membership'))).toBeNull();
+  });
+
+  it('the free code of the day is one line at 0.00 beside the paid ones', () => {
+    // A paid code first, then the free one: two lines, each with its own key.
+    let cart = addToCart(emptyCart(), wifi);
+    const free = addMemberWifi(cart, wifi);
+    expect(free.refused).toBeNull();
+    cart = free.cart;
+    expect(cart.lines.map(lineKey)).toEqual(['wifi', 'wifi|member-wifi']);
+    expect(cart.lines.map(isMemberWifiLine)).toEqual([false, true]);
+    // The level's percentage comes off the paid code, never off the free one.
+    const totals = cartTotals(cart, 0, 500);
+    expect(totals.lines.map((l) => l.lineTotalCents)).toEqual([95, 0]);
+    expect(totals.totalCents).toBe(95);
+    // Once per sale; one code, whatever is typed; no discount.
+    expect(addMemberWifi(cart, wifi).cart).toBe(cart);
+    cart = setQuantity(cart, 'wifi|member-wifi', 4000);
+    cart = setLineDiscount(cart, 'wifi|member-wifi', 10);
+    expect(cart.lines[1]).toMatchObject({ quantityMilli: 1000, discountCents: 0 });
+    // Another paid code joins the paid line, not the free one.
+    expect(cartQuantityOf(cart, 'wifi')).toBe(2000);
+    expect(addToCartChecked(cart, wifi).refused).toMatchObject({ allowedMilli: 0 });
+    expect(cartToRequest(cart).items).toEqual([
+      { productId: 'wifi', quantityMilli: 1000, discountCents: 0 },
+      { productId: 'wifi', quantityMilli: 1000, memberWifi: true },
+    ]);
+    expect(hasInternetAccess(cart)).toBe(true);
+    expect(pcBlocker(cart)).toBe('internet');
+  });
+
+  it('no code left: the free one is refused like any other unit of that package', () => {
+    const cart = addToCart(emptyCart(), wifi, 2000);
+    const refused = addMemberWifi(cart, wifi);
+    expect(refused.cart).toBe(cart);
+    expect(refused.refused).toMatchObject({
+      productName: 'WiFi 1 orë',
+      stockMilli: 2000,
+      allowedMilli: 0,
+    });
+  });
+
+  it('the free code leaves the sale with the member it was for', () => {
+    const vip = customer({
+      id: 'c2',
+      member: member({
+        wifiProductId: 'wifi',
+        wifiProductName: 'WiFi 1 orë',
+        wifiUsedToday: false,
+      }),
+    });
+    expect(memberWifiOffer(vip)).toEqual({
+      productId: 'wifi',
+      productName: 'WiFi 1 orë',
+      usedToday: false,
+    });
+    expect(memberWifiOffer(customer())).toBeNull();
+    expect(memberWifiOffer(null)).toBeNull();
+
+    let cart = withCustomer(addToCart(emptyCart(), product({})), vip);
+    expect(cart.customerId).toBe('c2');
+    cart = addMemberWifi(cart, wifi).cart;
+    expect(cart.lines).toHaveLength(2);
+    // The same member again (a card scanned twice): the line stays.
+    expect(withCustomer(cart, vip).lines).toHaveLength(2);
+    // A member whose level gives another package, one who took it today, one without a level,
+    // and no customer at all: the free line goes, the Cola stays.
+    const others = [
+      customer({ member: member({ wifiProductId: 'other', wifiUsedToday: false }) }),
+      customer({ member: member({ wifiProductId: 'wifi', wifiUsedToday: true }) }),
+      customer({ member: null }),
+      null,
+    ];
+    for (const other of others) {
+      const next = withCustomer(cart, other);
+      expect(next.lines.map(lineKey)).toEqual(['p1']);
+      expect(next.customerId).toBe(other?.id ?? null);
+    }
   });
 });

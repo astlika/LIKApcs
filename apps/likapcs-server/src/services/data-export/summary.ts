@@ -129,7 +129,11 @@ export async function productFigures(ctx: ExportContext): Promise<ProductFigure[
     `SELECT pr.name AS product, pr.sku, c.name AS category,
             CASE WHEN si.product_id IS NULL AND si.gaming_session_id IS NULL
                       AND NOT (tc.sale_item_id IS NOT NULL OR si.description ~ ${DESK_TIME_SQL})
-                 THEN si.description END AS free_text,
+                 -- 0.42.0: memberships are one row per level — the line's text without its end date.
+                 THEN CASE WHEN ms.sale_item_id IS NOT NULL
+                           THEN regexp_replace(si.description, ' → [0-9.]+$', '')
+                           ELSE si.description END
+                 END AS free_text,
             (si.product_id IS NULL AND si.gaming_session_id IS NOT NULL) AS pc_time,
             (si.product_id IS NULL AND si.gaming_session_id IS NULL
                AND (tc.sale_item_id IS NOT NULL OR si.description ~ ${DESK_TIME_SQL})) AS desk_time,
@@ -154,6 +158,8 @@ export async function productFigures(ctx: ExportContext): Promise<ProductFigure[
        LEFT JOIN products pr ON pr.id = si.product_id
        LEFT JOIN categories c ON c.id = pr.category_id
        LEFT JOIN (SELECT DISTINCT sale_item_id FROM time_credits) tc ON tc.sale_item_id = si.id
+       LEFT JOIN (SELECT DISTINCT sale_item_id FROM customer_memberships
+                   WHERE sale_item_id IS NOT NULL) ms ON ms.sale_item_id = si.id
        LEFT JOIN (
          SELECT ri.sale_item_id, SUM(ri.amount_cents) AS refunded,
                 SUM(CASE WHEN r.restock THEN ri.quantity_milli ELSE 0 END) AS back_milli

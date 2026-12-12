@@ -2243,6 +2243,8 @@ interface CustomerRow {
   credit_limit_cents: number;
   created: string;
   notes: string | null;
+  /** 0.42.0: the number on the customer's card (the barcode). */
+  card_number: string;
 }
 
 const customers = define<CustomerRow>({
@@ -2254,7 +2256,7 @@ const customers = define<CustomerRow>({
   select: `c.code, c.name, c.phone, c.email, c.wallet_balance_cents, c.balance_due_cents, c.status,
            c.membership, ${day('c.membership_until')} AS membership_until, c.loyalty_points,
            c.discount_bp, c.credit_enabled, c.credit_limit_cents, ${ts('c.created_at', '$1')} AS created,
-           c.notes`,
+           c.notes, c.card_number`,
   order: 'c.code, c.id',
   spec: (ctx) => {
     const w = word(ctx);
@@ -2265,6 +2267,8 @@ const customers = define<CustomerRow>({
           { label: l('Telefoni', 'Phone'), optional: true, get: (r) => r.phone },
           { label: l('Email', 'E-mail'), optional: true, get: (r) => r.email },
           { label: l('Shënim', 'Note'), optional: true, get: (r) => r.notes },
+          // 0.42.0: the card finds the customer — it is left out with the names.
+          { label: l('Nr. i kartelës', 'Card number'), optional: true, get: (r) => r.card_number },
         ];
     return {
       title: l('Klientët (gjendja tani)', 'Customers (as they are now)'),

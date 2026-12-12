@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { MEMBERSHIP_DURATION_MAX, MEMBERSHIP_DURATION_UNITS } from './memberships.js';
+import type { MembershipDurationUnit } from './memberships.js';
 import type { WakeIssue } from './wake.js';
 import {
   ACCESS_CODE_MAX_LENGTH,
@@ -731,6 +733,12 @@ export const sessionQuoteSchema = z
       .min(1)
       .max(24 * 60)
       .optional(),
+    /**
+     * 0.42.0: who the time is for. A member pays his level's own price for an hour (never more
+     * than the price of the moment); a package costs him its own price or its minutes at his
+     * price, whichever is lower.
+     */
+    customerId: z.string().uuid().optional(),
   })
   .refine((q) => q.billingMode === 'postpaid' || Boolean(q.packageId) !== Boolean(q.minutes), {
     message: 'prepaid / end-pay sessions need either a package or a number of minutes',
@@ -887,6 +895,12 @@ export interface CustomerOpenBills {
 export const paySessionsQuoteSchema = z.object({
   sessionIds: z.array(z.string().uuid()).min(1).max(100),
   stopOpen: z.boolean().default(true),
+  /**
+   * 0.42.0: who pays, as `paySessionsSchema.customerId`. ONE PC that has no customer of its own
+   * takes the payer as its customer — so a card shown only at the desk still gets the member
+   * price. The quote shows the amounts that payment would take.
+   */
+  customerId: z.string().uuid().nullable().default(null),
 });
 
 /** `POST /sessions/pay/quote` — the lines `pay` would put on the receipt right now. */
@@ -902,6 +916,8 @@ export interface PaySessionsQuote {
      * put on the bill — added by the desk, or accepted by it when the customer sent it from the PC.
      */
     items: { name: string; quantityMilli: number; lineTotalCents: number; addedAt: string }[];
+    /** 0.42.0: the member price this PC's time is counted at; null / absent = the normal price. */
+    member?: SessionMemberRate | null;
   })[];
   skipped: PaySessionsResponse['skipped'];
   timeCents: number;
@@ -1171,7 +1187,11 @@ export interface SessionQuoteResponse {
   /** Prepaid: amount due now. End pay: amount due when the time ends. Postpaid: 0. */
   priceCents: number;
   rule: { id: string; name: string; rateCentsPerHour: number } | null;
-  package: { id: string; name: string } | null;
+  /**
+   * The package the time is sold as. 0.42.0 — `priceCents` is the package's own price: for a
+   * member the quote's `priceCents` is lower when the package's minutes cost less at his price.
+   */
+  package: { id: string; name: string; priceCents?: number } | null;
   terms: {
     rateCentsPerHour: number;
     billingIncrementMinutes: number;
@@ -1181,6 +1201,22 @@ export interface SessionQuoteResponse {
     roundingIncrementCents: number;
     freeMinutes?: number;
   };
+  /**
+   * 0.42.0: the customer is a member and the time is priced at his level's price for an hour.
+   * `terms.rateCentsPerHour` already is that price; `normalRateCentsPerHour` is what everyone
+   * else pays right now. Null / absent: the normal price (no customer, no membership, a level
+   * without a price of its own, or a normal price that is already lower). With a package the
+   * member pays the lower of the two: the package's price or its minutes at his price.
+   */
+  member?: SessionMemberRate | null;
+}
+
+/** 0.42.0: the member price a quote or a session is priced at. */
+export interface SessionMemberRate {
+  typeId: string;
+  typeName: string;
+  rateCentsPerHour: number;
+  normalRateCentsPerHour: number;
 }
 
 export const SESSION_PAUSED_BY = ['staff', 'customer', 'grace'] as const;
@@ -1202,6 +1238,11 @@ export interface SessionSummary {
   rateCentsPerHour: number;
   /** Pricing terms frozen at start — lets the Admin tick the live price with the shared formula. */
   terms: SessionQuoteResponse['terms'];
+  /**
+   * 0.42.0: this session is priced at a member's price for an hour (its customer holds a level
+   * with a price of its own). Null / absent: the normal price.
+   */
+  memberRate?: SessionMemberRate | null;
   plannedSeconds: number | null;
   startedAt: string;
   endsAt: string | null;
@@ -1809,6 +1850,12 @@ export const productSaleItemSchema = z.object({
   discountCents: z.number().int().min(0).max(100_000_000).default(0),
   /** 0.19.1: extras chosen for this line (ids from the product's `addons`). Each adds its price. */
   addonIds: z.array(z.string().uuid()).max(20).default([]),
+  /**
+   * 0.42.0: the member's free internet code of the day. The sale's customer must hold a level
+   * that gives this very package, one unit, once a day — then the line costs nothing
+   * (`409 MEMBER_WIFI_*` otherwise). Every other unit of the package is sold on a line of its own.
+   */
+  memberWifi: z.boolean().optional(),
 });
 
 /** 0.19.1: the extras of a product (Toast → cheese +0.50). Replaces the whole list on save. */
@@ -1873,12 +1920,25 @@ export const offerSaleItemSchema = z.object({
   holderName: z.string().trim().min(1).max(80).optional(),
 });
 
+/**
+ * 0.42.0: a membership sold at the till — the level's price, one per sale, to the sale's customer
+ * (a sale with this line needs one). Paid, it gives the customer the level from today, or adds
+ * its duration to the end of the same level when that is still valid. A refund of the line takes
+ * it back.
+ */
+export const membershipSaleItemSchema = z.object({
+  membershipTypeId: z.string().uuid(),
+  discountCents: z.number().int().min(0).max(100_000_000).default(0),
+});
+
 export const saleItemInputSchema = z.union([
   productSaleItemSchema,
   freeSaleItemSchema,
   timeSaleItemSchema,
   offerSaleItemSchema,
+  membershipSaleItemSchema,
 ]);
+export type MembershipSaleItemInput = z.infer<typeof membershipSaleItemSchema>;
 export type ProductSaleItemInput = z.infer<typeof productSaleItemSchema>;
 export type FreeSaleItemInput = z.infer<typeof freeSaleItemSchema>;
 export type TimeSaleItemInput = z.infer<typeof timeSaleItemSchema>;
@@ -2473,8 +2533,33 @@ export interface CustomerSummary {
   name: string;
   phone: string | null;
   email: string | null;
+  /**
+   * The name of the customer's level — of the membership type when one is set (0.42.0), else the
+   * free text of older versions (a label that gives nothing).
+   */
   membership: string | null;
+  /** The last day the membership is valid (`YYYY-MM-DD`); null = no end. */
   membershipUntil: string | null;
+  /** 0.42.0: the level (`GET /membership-types`); null = none, or only the old free text. */
+  membershipTypeId: string | null;
+  /** 0.42.0: the first day of the membership the customer holds now. */
+  membershipSince: string | null;
+  /**
+   * 0.42.0: the membership as it counts TODAY — what the customer gets at the PCs and at the
+   * till. Null when there is no level or its last day has passed (`membershipExpired`).
+   */
+  member: CustomerMembership | null;
+  /** 0.42.0: a level is set and its last day has passed. */
+  membershipExpired: boolean;
+  /**
+   * 0.42.0: the number on the customer's card, ten digits (see `isCustomerCardNumber`). Drawn as
+   * a Code 128 barcode; a scanner that reads it finds the customer (`GET /customers/card/:code`).
+   */
+  cardNumber: string;
+  /**
+   * The customer's own discount on a whole sale. 0.42.0: not applied while the customer holds a
+   * level that has a product discount of its own (the two are never added up).
+   */
   discountBp: number;
   loyaltyPoints: number;
   walletBalanceCents: number;
@@ -2494,6 +2579,27 @@ export interface CustomerSummary {
   lastLoginAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** 0.42.0: what a membership that is valid today gives its holder. */
+export interface CustomerMembership {
+  typeId: string;
+  name: string;
+  /** `#rrggbb` — the level's colour on the card and on its badge. */
+  color: string;
+  /** The last valid day; null = no end. */
+  until: string | null;
+  /** Days left including today (1 = today is the last day); null = no end. */
+  daysLeft: number | null;
+  /** An hour at a PC for this member; null = the normal price. */
+  pcRateCentsPerHour: number | null;
+  /** Off the products at the till, in basis points; 0 = none. */
+  productDiscountBp: number;
+  /** The internet package the member gets free, one code a day; null = none. */
+  wifiProductId: string | null;
+  wifiProductName: string | null;
+  /** Whether today's free code was handed out already; null when the level gives none. */
+  wifiUsedToday: boolean | null;
 }
 
 export interface CustomerDetail extends CustomerSummary {
@@ -2524,6 +2630,12 @@ export const customerSchema = z.object({
   email: z.string().trim().email().max(120).nullable().optional().or(z.literal('')),
   membership: z.string().trim().max(40).nullable().optional(),
   membershipUntil: isoDate.nullable().optional(),
+  /**
+   * 0.42.0: the level set by hand (no sale, no money): the customer holds it from today up to
+   * `membershipUntil` — the level's own duration when that is left out, no end when it is null.
+   * Null takes the level away. Left out: the level stays as it is.
+   */
+  membershipTypeId: z.string().uuid().nullable().optional(),
   discountBp: z.number().int().min(0).max(10_000).default(0),
   /** Maximum outstanding debt ("pay later"); 0 = no limit. */
   creditLimitCents: z.number().int().min(0).max(100_000_000).default(0),
@@ -2545,6 +2657,92 @@ export const customerListQuerySchema = paginationQuerySchema.extend({
   status: z.enum(CUSTOMER_STATUSES).optional(),
 });
 export type CustomerListQuery = z.infer<typeof customerListQuerySchema>;
+
+// Memberships (0.42.0)
+
+/** A level a customer can hold: what it costs, how long it lasts and what it gives. */
+export interface MembershipTypeSummary {
+  id: string;
+  name: string;
+  /** `#rrggbb`. */
+  color: string;
+  /** What the membership costs, tax included. */
+  priceCents: number;
+  /** One payment lasts `durationCount` × `durationUnit` (28 days, 1 month, 1 year …). */
+  durationCount: number;
+  durationUnit: MembershipDurationUnit;
+  /** An hour at a PC for a member (never more than the normal price); null = no own price. */
+  pcRateCentsPerHour: number | null;
+  /** Off the products at the till, in basis points (500 = 5 %); 0 = none. */
+  productDiscountBp: number;
+  /** The internet package a member gets free, one code a day; null = none. */
+  wifiProductId: string | null;
+  wifiProductName: string | null;
+  /** false: not sold any more — whoever holds it keeps it until it runs out. */
+  isActive: boolean;
+  sortOrder: number;
+  /** Customers who hold this level today. */
+  activeMembers: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const membershipTypeSchema = z
+  .object({
+    name: z.string().trim().min(1).max(40),
+    color: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/, '#rrggbb')
+      .default('#6366f1'),
+    priceCents: z.number().int().min(0).max(100_000_000).default(0),
+    durationCount: z.number().int().min(1).max(MEMBERSHIP_DURATION_MAX.day).default(1),
+    durationUnit: z.enum(MEMBERSHIP_DURATION_UNITS).default('month'),
+    pcRateCentsPerHour: z.number().int().min(0).max(1_000_000).nullable().default(null),
+    productDiscountBp: z.number().int().min(0).max(10_000).default(0),
+    wifiProductId: z.string().uuid().nullable().default(null),
+    isActive: z.boolean().default(true),
+    sortOrder: z.number().int().min(0).max(10_000).default(0),
+  })
+  .refine((t) => t.durationCount <= MEMBERSHIP_DURATION_MAX[t.durationUnit], {
+    message: 'a membership lasts ten years at most',
+    path: ['durationCount'],
+  });
+export type MembershipTypeRequest = z.infer<typeof membershipTypeSchema>;
+export const membershipTypePatchSchema = z
+  .object({
+    name: z.string().trim().min(1).max(40),
+    color: z.string().regex(/^#[0-9a-fA-F]{6}$/, '#rrggbb'),
+    priceCents: z.number().int().min(0).max(100_000_000),
+    durationCount: z.number().int().min(1).max(MEMBERSHIP_DURATION_MAX.day),
+    durationUnit: z.enum(MEMBERSHIP_DURATION_UNITS),
+    pcRateCentsPerHour: z.number().int().min(0).max(1_000_000).nullable(),
+    productDiscountBp: z.number().int().min(0).max(10_000),
+    wifiProductId: z.string().uuid().nullable(),
+    isActive: z.boolean(),
+    sortOrder: z.number().int().min(0).max(10_000),
+  })
+  .partial();
+export type MembershipTypePatch = z.infer<typeof membershipTypePatchSchema>;
+
+/** One time a customer got a level (`GET /customers/:id/memberships`, newest first). */
+export interface CustomerMembershipEntry {
+  id: string;
+  typeId: string | null;
+  /** The level's name as it was then. */
+  typeName: string;
+  startsOn: string;
+  /** The last day; null = no end. */
+  endsOn: string | null;
+  /** What was paid for it (0 when it was set by hand). */
+  priceCents: number;
+  source: 'sale' | 'manual';
+  saleId: string | null;
+  receiptNo: string | null;
+  /** The sale was refunded (or the row was taken back): this period no longer counts. */
+  cancelledAt: string | null;
+  createdByName: string | null;
+  createdAt: string;
+}
 
 // Session requests (customer login on the PCs, 0.9.0)
 

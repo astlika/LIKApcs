@@ -57,6 +57,8 @@ import { staffPurchaseRoutes } from './routes/staff-purchases.js';
 import { internetAccessRoutes } from './routes/internet-access.js';
 import { offerRoutes } from './routes/offers.js';
 import { customerRoutes } from './routes/customers.js';
+import { membershipRoutes } from './routes/memberships.js';
+import { MembershipsService } from './services/memberships.js';
 import { reportRoutes } from './routes/reports.js';
 import { dataExportRoutes } from './routes/data-export.js';
 import { liveRoutes } from './routes/live.js';
@@ -108,6 +110,7 @@ export interface Services {
   expenses: ExpensesService;
   staffPurchases: StaffPurchasesService;
   customers: CustomersService;
+  memberships: MembershipsService;
   debts: DebtsService;
   wallet: WalletService;
   statements: StatementService;
@@ -231,6 +234,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const debts = new DebtsService(pool, settings, cash, wallet);
   // 0.19.0: prepaid PC time sold at the till (sales create credits, sessions redeem them).
   const timeCredits = new TimeCreditsService(pool);
+  // 0.42.0: membership levels — what a member pays at the PCs and at the till.
+  const memberships = new MembershipsService(pool);
   const sessions = new SessionsService(
     pool,
     hub,
@@ -248,6 +253,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     availablePackages: (stationId) => pricing.availablePackages(stationId),
   });
   sessions.useRequests(requests);
+  sessions.useMemberships(memberships);
   sessions.useReservations(reservations);
   sessions.useEndTasks((stationId, actor) => commands.endTasks(stationId, 'auto', actor));
   // A revoked PC cannot show an answer any more: its waiting request is cancelled.
@@ -272,13 +278,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     new AdVideoStore(path.join(config.uploadDir, 'videos')),
   );
   const sales = new SalesService(pool, settings, cash, debts, wallet, timeCredits, sessions);
+  sales.useMemberships(memberships);
   // Orders from the PC (0.10.0): accepted "pay now" through the sales service, "on the bill"
   // settled inside the session's end transaction.
   const orders = new OrdersService(pool, hub, settings, stations, sales);
   sessions.useOrders(orders);
   const expenses = new ExpensesService(pool, cash);
   const staffPurchases = new StaffPurchasesService(pool);
-  const customers = new CustomersService(pool, sales, sessions);
+  const customers = new CustomersService(pool, sales, sessions, memberships);
   const statements = new StatementService(pool);
   const reports = new ReportsService(pool, cash, settings);
   // 0.39.0: «Skedar për AI» — the whole business in one JSON / text file.
@@ -360,6 +367,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     expenses,
     staffPurchases,
     customers,
+    memberships,
     debts,
     wallet,
     statements,
@@ -390,7 +398,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   // 0.30.0 — after a successful write that moves money or stock (PCs and requests do not), tell the open screens (admin,
   // desktop and the phone's reports) to refresh. It is sent after the response, so the data is committed.
   const reportWrites =
-    /^\/api\/v1\/(sales|cash|expenses|sessions|debts|wallet|purchasing|orders|products|stock)(\/|\?|$)/;
+    /^\/api\/v1\/(sales|cash|expenses|sessions|debts|wallet|purchasing|orders|products|stock|customers\/[^/?]+\/membership\/wifi)(\/|\?|$)/;
   app.addHook('onResponse', async (request, reply) => {
     if (request.method === 'GET' || reply.statusCode >= 300) return;
     if (!reportWrites.test(request.url)) return;
@@ -450,6 +458,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       await api.register(expenseRoutes);
       await api.register(staffPurchaseRoutes);
       await api.register(customerRoutes);
+      await api.register(membershipRoutes);
       await api.register(debtRoutes);
       await api.register(reportRoutes);
       await api.register(dataExportRoutes);

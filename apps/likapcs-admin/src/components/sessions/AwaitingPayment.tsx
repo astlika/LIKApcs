@@ -32,6 +32,7 @@ import {
 import { beep, soundEnabled } from '../requests/requests';
 import { PaySessionsDialog } from './PaySessionsDialog';
 import { useToast } from '../../state/toast';
+import { CardScan, MemberPriceNote } from '../memberships/Memberships';
 import { TenderPanel, useTender } from '../payments/TenderPanel';
 import { Button, Dialog, Field, Input, Kbd } from '../ui/primitives';
 import { AddToSessionDialog } from './AddToSessionDialog';
@@ -196,7 +197,8 @@ export function AwaitingPaymentStrip({
       )}
       {collecting && (
         <CollectDialog
-          session={collecting}
+          // 0.42.0: the bill as it is now — a member's card shown in the window prices it again.
+          session={items.find((x) => x.id === collecting.id) ?? collecting}
           onClose={() => setCollecting(null)}
           onPaid={(p) => {
             setCollecting(null);
@@ -364,7 +366,7 @@ export function CollectDialog({
   const timeCents = Math.max(0, due - (discountCents ?? 0));
   const total = timeCents + ordersCents;
   const canDiscount = can(PERMISSIONS.POS_DISCOUNT);
-  const { customer, pickedId, setCustomer } = useSessionCustomer(session);
+  const { customer, pickedId, setCustomer, repricing } = useSessionCustomer(session);
   const tender = useTender({ totalCents: total, customer });
   const collect = useMutation({
     mutationFn: () =>
@@ -397,7 +399,7 @@ export function CollectDialog({
       void queryClient.invalidateQueries({ queryKey: AWAITING_PAYMENT_KEY });
     },
   });
-  const ready = !discountInvalid && tender.covered && !collect.isPending;
+  const ready = !discountInvalid && tender.covered && !collect.isPending && !repricing;
   const submit = () => {
     if (ready) collect.mutate();
   };
@@ -527,6 +529,8 @@ export function CollectDialog({
               )}
             </div>
           )}
+          <CardScan onCustomer={setCustomer} />
+          <MemberPriceNote member={session.memberRate} />
           <TenderPanel
             tender={tender}
             onSubmit={submit}

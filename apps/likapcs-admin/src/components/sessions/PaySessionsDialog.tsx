@@ -26,6 +26,7 @@ import { useFormat } from '../../lib/format';
 import { useAuth } from '../../state/auth';
 import { useShiftGuard } from '../../state/shift-guard';
 import { useToast } from '../../state/toast';
+import { CardScan, MemberPriceNote } from '../memberships/Memberships';
 import { TenderPanel, useTender } from '../payments/TenderPanel';
 import { Alert, Button, Dialog, Field, Input, Kbd, Loading, Switch } from '../ui/primitives';
 import { BillList } from './SessionBillItems';
@@ -87,13 +88,18 @@ export function PaySessionsDialog({
   const [requestId] = useState(() => crypto.randomUUID());
   const ids = useMemo(() => [...new Set(sessionIds)].sort(), [sessionIds]);
 
+  // 0.42.0: who pays is part of the quote — one PC without a customer of its own is counted at
+  // the price of a member who pays for it (his card shown only now, at the desk).
+  const [picked, setPicked] = useState<CustomerSummary | null | undefined>(undefined);
+  const payerId = picked?.id ?? null;
   const quote = useQuery({
-    queryKey: ['sessions', 'pay-quote', ids, stopOpen],
+    queryKey: ['sessions', 'pay-quote', ids, stopOpen, payerId],
     queryFn: () =>
       api<PaySessionsQuote>('/sessions/pay/quote', {
         method: 'POST',
-        body: { sessionIds: ids, stopOpen },
+        body: { sessionIds: ids, stopOpen, customerId: payerId },
       }),
+    placeholderData: (prev) => prev,
     // The clock is frozen while the money is counted; the server accepts a quote for ten
     // minutes, so a window left open is priced again well before that.
     staleTime: Infinity,
@@ -115,7 +121,6 @@ export function PaySessionsDialog({
     enabled: sharedId !== null,
     staleTime: 15_000,
   });
-  const [picked, setPicked] = useState<CustomerSummary | null | undefined>(undefined);
   const customer = picked === undefined ? (shared.data ?? null) : picked;
 
   const canDiscount = can(PERMISSIONS.POS_DISCOUNT);
@@ -206,6 +211,7 @@ export function PaySessionsDialog({
       }
     >
       <div className="stack" data-testid="pay-sessions">
+        <CardScan onCustomer={setPicked} />
         {quote.isLoading && <Loading />}
         {nothing && <Alert tone="info">{t('pay.nothing')}</Alert>}
         {bills.length > 0 && (
@@ -237,6 +243,7 @@ export function PaySessionsDialog({
                       </span>
                     </div>
                   )}
+                  <MemberPriceNote member={b.member} />
                   <PayBillItems items={b.items} />
                 </li>
               ))}

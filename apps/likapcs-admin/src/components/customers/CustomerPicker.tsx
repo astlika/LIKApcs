@@ -9,15 +9,20 @@
  * With `allowCreate` (needs `customers.manage`) the list ends with "Add customer «Arben»": one
  * click creates the record (name only — phone and the rest can follow under Customers) and picks
  * it. That is how a debt gets a named customer in the two seconds a cashier has for it.
+ * 0.42.0: with `scanCard` a customer card scanned while the picker is on the screen picks its
+ * customer — whatever has the focus, and also when a customer is already picked (the windows of
+ * the PCs; the till has its own page-wide scanner and does not need it).
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Search, UserRound, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import type { CustomerSummary, Paginated } from '@likapcs/shared';
-import { PERMISSIONS } from '@likapcs/shared';
+import { PERMISSIONS, isCustomerCardNumber } from '@likapcs/shared';
 import { api, ApiError } from '../../lib/api';
+import { useBarcodeScanner } from '../../lib/scanner';
 import { useAuth } from '../../state/auth';
 import { useI18n } from '../../i18n';
+import { LevelBadge, useCardGreeting, useCardLookup } from '../memberships/Memberships';
 import { Badge } from '../ui/primitives';
 import { CustomerBalances, WalletPill } from './CustomerAccount';
 
@@ -34,6 +39,8 @@ export interface CustomerPickerProps {
   placeholder?: string;
   /** 0.20.8: show the debt and the balance beside the picked name (the POS cart). */
   showAccount?: boolean;
+  /** 0.42.0: a scanned customer card picks its customer (see the note above). */
+  scanCard?: boolean;
   autoFocus?: boolean;
   disabled?: boolean;
   style?: CSSProperties;
@@ -50,6 +57,7 @@ export function CustomerPicker({
   allowCreate = false,
   placeholder,
   showAccount = false,
+  scanCard = false,
   autoFocus,
   disabled,
   style,
@@ -129,6 +137,22 @@ export function CustomerPicker({
     onTextChange?.('');
     setOpen(false);
   };
+  // 0.42.0: the card. Only a code with the shape of a card is asked about; anything else a
+  // scanner types into such a window is dropped (there is nothing here to sell).
+  const lookupCard = useCardLookup();
+  const greet = useCardGreeting();
+  useBarcodeScanner({
+    enabled: scanCard && !disabled,
+    exclusive: true,
+    onScan: (code) => {
+      if (!isCustomerCardNumber(code)) return;
+      void lookupCard(code).then((c) => {
+        if (!c || c === 'unknown') return;
+        pick(c);
+        greet(c);
+      });
+    },
+  });
   const clear = () => {
     onChange(null);
     setLocal('');
@@ -148,7 +172,7 @@ export function CustomerPicker({
           {value.name}
         </span>
         {showAccount && <CustomerBalances customer={value} testId="customer-chip-balances" />}
-        {value.membership && <Badge tone="info">{value.membership}</Badge>}
+        <LevelBadge customer={value} />
         {value.discountBp > 0 && (
           <span className="faint num">−{(value.discountBp / 100).toFixed(0)}%</span>
         )}
@@ -238,7 +262,7 @@ export function CustomerPicker({
                 {c.status !== 'active' && (
                   <Badge tone="danger">{t(`customers.status.${c.status}`)}</Badge>
                 )}
-                {c.membership && <Badge tone="info">{c.membership}</Badge>}
+                <LevelBadge customer={c} />
                 {c.discountBp > 0 && (
                   <span className="num text-success">−{(c.discountBp / 100).toFixed(0)}%</span>
                 )}

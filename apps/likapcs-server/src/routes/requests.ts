@@ -117,7 +117,11 @@ export const requestRoutes: FastifyPluginAsync = async (app) => {
     { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
     async (request) => {
       const device = await deviceOf(request);
-      return services.requests.options(device);
+      // 0.42.0: priced for the customer at this PC — signed in, or the one of its session.
+      const customerId =
+        services.requests.customerIdOf(device, customerTokenOf(request)) ??
+        (await services.sessions.customerOfStation(device.station.id));
+      return services.requests.options(device, customerId);
     },
   );
 

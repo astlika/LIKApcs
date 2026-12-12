@@ -680,7 +680,7 @@ function RefundDialog({ sale, onClose }: { sale: SaleDetail; onClose: () => void
     <Dialog
       open
       onClose={onClose}
-      title={`${t('sales.refundTitle')} ${sale.receiptNo ?? ''}`}
+      title={t('sales.refundTitle', { receipt: sale.receiptNo ?? '' })}
       size="md"
       footer={
         <>

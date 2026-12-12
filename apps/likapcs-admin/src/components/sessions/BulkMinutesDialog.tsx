@@ -90,11 +90,17 @@ export function BulkMinutesDialog({
   // One quote per selected PC — stations may price differently.
   const quotes = useQueries({
     queries: stations.map((s) => ({
-      queryKey: ['sessions', 'quote', s.id, body],
+      // 0.42.0: for the customer of that PC — a member's minutes cost his own price.
+      queryKey: ['sessions', 'quote', s.id, body, s.activeSession?.customerId ?? null],
       queryFn: () =>
         api<SessionQuoteResponse>('/sessions/quote', {
           method: 'POST',
-          body: { stationId: s.id, billingMode: 'prepaid', ...body },
+          body: {
+            stationId: s.id,
+            billingMode: 'prepaid',
+            ...body,
+            ...(s.activeSession?.customerId ? { customerId: s.activeSession.customerId } : {}),
+          },
         }),
       enabled: body !== null && !gift,
       staleTime: 30_000,

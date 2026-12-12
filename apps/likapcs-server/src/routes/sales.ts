@@ -41,9 +41,11 @@ export const salesRoutes: FastifyPluginAsync = async (app) => {
           .int()
           .min(1)
           .max(24 * 60),
+        /** 0.42.0: the sale's customer — a member sees his own price. */
+        customerId: uuidSchema.optional(),
       })
       .parse(request.query);
-    return services.sales.quoteTime(q.minutes);
+    return services.sales.quoteTime(q.minutes, q.customerId);
   });
   app.get('/sales', sell, async (request) =>
     services.sales.list(saleListQuerySchema.parse(request.query)),

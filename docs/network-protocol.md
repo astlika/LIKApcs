@@ -1295,3 +1295,110 @@ it added it (`POST /sessions/:id/orders`), or when it accepted what the customer
   day, `31.12.2025 23:40` in another year; `timeOnDayParts` gives the day and the time apart.
 
 The PC's own screen is unchanged: `server.order` carries what it carried.
+
+## Memberships and customer cards (0.42.0, migration 0066)
+
+The owner defines levels (Standard, Premium, VIP …). A level has a price and a duration and gives
+up to three things: its own price for an hour at a PC, a percentage off products at the till, one
+free internet code a day. A customer gets a level by a sale at the till or by hand, and every
+customer has a card number that a barcode scanner reads. The server decides every price; a client
+only shows what the server says. Error codes are in `error.details.code`.
+
+### Levels
+
+| Route                          | Permission                                         | Body → answer                                                                  |
+| ------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `GET /membership-types`        | `customers.view`, `pos.sell` or `stations.control` | `{ items: MembershipTypeSummary[] }`; `?active=true` = only the levels on sale |
+| `POST /membership-types`       | `pricing.manage`                                   | `MembershipTypeRequest` → `201 MembershipTypeSummary`                          |
+| `PATCH /membership-types/:id`  | `pricing.manage`                                   | any of its fields → `MembershipTypeSummary`                                    |
+| `DELETE /membership-types/:id` | `pricing.manage`                                   | `204`; `409 MEMBERSHIP_TYPE_IN_USE` once anybody got it                        |
+
+`MembershipTypeRequest`: `name` (1–40, unique: `409 MEMBERSHIP_NAME_TAKEN`), `color` (`#rrggbb`),
+`priceCents` (tax included; 0 = free), `durationCount` × `durationUnit` (`day` / `month` / `year`,
+ten years at most), `pcRateCentsPerHour` (`null` = none), `productDiscountBp` (0 = none),
+`wifiProductId` (`null` = none; must be an internet access package: `400 MEMBER_WIFI_NOT_INTERNET`),
+`isActive`, `sortOrder`. `isActive: false` = not sold any more, holders keep it. A level is a price
+list, hence `pricing.manage` — a cashier (`customers.manage`) cannot make or change one. Changing a
+level changes it for everyone who holds it; `activeMembers` counts them.
+
+### The period
+
+It starts today (the shop's day, `locale.timezone`) and `until` is its **last valid day**:
+1 month from 12 December ends on 11 January, 28 days on 8 January (`membershipEndDate`,
+`membershipPeriod` in `@likapcs/shared`). The same level bought again while it is valid is added to
+its end; another level starts today and replaces the old one; a level held without an end cannot be
+sold again (`409 MEMBERSHIP_NO_END`).
+
+### The customer
+
+`CustomerSummary` gains `membershipTypeId`, `membershipSince`, `cardNumber`, `membershipExpired`
+and **`member`** — the membership as it counts today, `null` without a level or after its last day:
+`{ typeId, name, color, until, daysLeft, pcRateCentsPerHour, productDiscountBp, wifiProductId,
+wifiProductName, wifiUsedToday }`. `membership` is the level's name (the free text of older
+versions when no level is set: a label that gives nothing).
+
+| Route                                     | Permission         | What it does                                                                           |
+| ----------------------------------------- | ------------------ | -------------------------------------------------------------------------------------- |
+| `GET /customers/card/:code`               | `customers.view`   | the customer of a scanned card (the card number, or the customer code); `404` = nobody |
+| `POST /customers/:id/card`                | `customers.manage` | a new card number (a lost card); the old number finds nobody                           |
+| `GET /customers/:id/memberships`          | `customers.view`   | `{ items: CustomerMembershipEntry[] }`, newest first; `cancelledAt` = refunded         |
+| `POST /customers/:id/membership/wifi`     | `pos.sell`         | today's free internet code as a sale of its own (one line at 0.00) → `201 SaleDetail`  |
+| `POST /customers`, `PATCH /customers/:id` | `customers.manage` | `membershipTypeId` sets the level by hand, see below                                   |
+
+By hand: `membershipTypeId` gives the level from today up to `membershipUntil` — the level's own
+duration when that is left out, no end when it is `null`; `membershipTypeId: null` takes it away.
+It needs `pricing.manage` as well: `403 MEMBERSHIP_BY_HAND` otherwise (a cashier sells levels, he
+does not give them). A request that leaves the level as it is passes with `customers.manage` alone.
+
+`cardNumber` is ten digits: `20`, seven digits, a Luhn check digit (`isCustomerCardNumber`,
+`formatCardNumber` → `2012 345 670`). It is drawn as Code 128; `code128Modules` in `@likapcs/shared`
+gives the bars (pairs of digits in set C: ten digits take 90 modules, plus the quiet zones).
+
+### At the till (`POST /sales`)
+
+- **A membership** is an item `{ membershipTypeId, discountCents? }`: the level's price, one a sale
+  (`MEMBERSHIP_ONE_PER_SALE`), to the sale's customer (`MEMBERSHIP_NEEDS_CUSTOMER`), of a level on
+  sale (`MEMBERSHIP_TYPE_INACTIVE`). The customer has the level once the sale is paid; a refund of
+  the line takes it back. Not in a staff purchase (`STAFF_ITEMS`), an offline sale
+  (`OFFLINE_ITEMS`), a PC's bill, or a parked sale (`409 MEMBERSHIP_NOT_PARKABLE`).
+- **The level's percentage** comes off every product line of a member's sale, line by line — not
+  off PC time, typed items, the membership line, the lines of an offer or the free code. A line
+  with a discount of its own keeps only that; a discount typed on the sale switches the level's off.
+  The customer's own `discountBp` counts only while his level gives no percentage (never both).
+  The percentage is the one of the level the customer holds when the sale is made: a level bought
+  in a sale counts from the next sale.
+- **The free internet code** is an item `{ productId, quantityMilli: 1000, memberWifi: true }` at
+  0.00: only the package the customer's level gives (`MEMBER_WIFI_NOT_MEMBER`,
+  `MEMBER_WIFI_OTHER_PRODUCT`), one unit (`MEMBER_WIFI_ONE`), once a shop day
+  (`409 MEMBER_WIFI_USED`). The code is taken from the package's codes like a sold one and comes
+  back in `items[].accessCodes`. More codes the same day are ordinary lines, paid (with the
+  percentage).
+- `GET /sales/time-quote?minutes=&customerId=` — PC time sold at the till is priced for the sale's
+  customer.
+
+### At the PCs
+
+A member pays his level's price for an hour, **never more than the price of the moment** (a cheaper
+rule wins, and then nothing is marked as a member price).
+
+- `POST /sessions/quote` and `POST /sessions` take `customerId`. `SessionQuoteResponse.member` is
+  `{ typeId, typeName, rateCentsPerHour, normalRateCentsPerHour }` when the quote is at a member
+  price, else `null`. **Packages:** a member pays the lower of the package's price and its minutes
+  at his price — `priceCents` is what he pays, `package.priceCents` the package's own price.
+- `SessionSummary.memberRate` (same shape) while a session runs at a member price. Every minute
+  added later, open time, and time paid at the end follow it.
+- `PATCH /sessions/:id/customer` — a customer put on a running PC changes its price for the time
+  that is not paid yet; taken off, the hourly price goes back and what was already agreed is not
+  raised. Time that is paid never changes.
+- `POST /sessions/pay/quote` and `POST /sessions/pay` take `customerId` (who pays). **One** PC
+  without a customer of its own is counted at the payer's price, so a card shown only at the desk
+  still counts; several PCs on one receipt are each at their own customer's price.
+  `PaySessionsQuote.bills[].member` says which bills are at a member price.
+- The gaming PC: `GET /client/request-options` lists minutes and packages at the price of the
+  member signed in at that PC (or of its session's customer).
+- Products put on a PC's bill are not discounted by the level; the percentage is for the till.
+
+### Backups
+
+Levels, cards, the history and the free-code grants are in every backup (both formats) and come
+back with a restore; a factory reset removes them with the customers.

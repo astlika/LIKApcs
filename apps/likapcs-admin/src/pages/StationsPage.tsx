@@ -71,6 +71,7 @@ import { QuickStartDialog, useStationActions } from '../components/stations/useS
 import { billingModeKey, formatHms, projectSession } from '../lib/session-time';
 import { AwaitingPaymentStrip } from '../components/sessions/AwaitingPayment';
 import { InternetBar } from '../components/pos/InternetBar';
+import { CardScanRemember } from '../components/memberships/Memberships';
 import { PaySessionsDialog } from '../components/sessions/PaySessionsDialog';
 import { CustomerBillDialog } from '../components/sessions/SessionCustomer';
 import { SessionPaidDialog, type SessionPaid } from '../components/sessions/SessionPaidDialog';
@@ -188,8 +189,7 @@ export function StationsPage() {
   const dashboardDate = toIsoDate(new Date(), { timeZone: fmt.timeZone });
   const dashboard = useQuery({
     queryKey: ['dashboard', dashboardDate],
-    queryFn: () =>
-      api<DashboardSummary>('/dashboard/summary', { query: { date: dashboardDate } }),
+    queryFn: () => api<DashboardSummary>('/dashboard/summary', { query: { date: dashboardDate } }),
     enabled: can(PERMISSIONS.DASHBOARD_VIEW),
     refetchInterval: 30_000,
   });
@@ -422,7 +422,9 @@ export function StationsPage() {
       if (ids.length === 0) return;
       if (mods.toggle) {
         const allIn = ids.every((id) => selectedSet.has(id));
-        setSelectedIds(allIn ? selectedIds.filter((id) => !ids.includes(id)) : unionIds(selectedIds, ids));
+        setSelectedIds(
+          allIn ? selectedIds.filter((id) => !ids.includes(id)) : unionIds(selectedIds, ids),
+        );
         setAnchorId(ids[ids.length - 1] ?? null);
         return;
       }
@@ -446,7 +448,12 @@ export function StationsPage() {
   }, []);
   const onCanvasPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || e.pointerType === 'touch') return;
-    if ((e.target as HTMLElement).closest('[data-pc], [role="checkbox"], button, input, select, a, label')) return;
+    if (
+      (e.target as HTMLElement).closest(
+        '[data-pc], [role="checkbox"], button, input, select, a, label',
+      )
+    )
+      return;
     // The start point is kept relative to the canvas so the box stays put if the page scrolls.
     const rc = e.currentTarget.getBoundingClientRect();
     drag.current = {
@@ -1043,6 +1050,8 @@ export function StationsPage() {
       )}
       {/* 0.36.0: the internet packages, sold from here without leaving the PCs. */}
       <InternetBar pinned />
+      {/* 0.42.0: a customer card scanned here says who it is; the next start window has him. */}
+      <CardScanRemember />
     </div>
   );
 }

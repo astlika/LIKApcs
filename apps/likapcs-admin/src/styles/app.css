@@ -8669,3 +8669,226 @@ button.ads-album .ads-album__meta {
   font-weight: 600;
   color: var(--text);
 }
+
+/* ─── 0.42.0: memberships ─────────────────────────────────────────────────────── */
+/* The level a customer holds, in the level's own colour. */
+.level-badge {
+  --level: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: var(--text);
+  background: color-mix(in srgb, var(--level) 22%, transparent);
+  border: 1px solid color-mix(in srgb, var(--level) 60%, transparent);
+}
+.level-badge__until {
+  font-weight: 500;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.level-badge--expired {
+  color: var(--warning);
+  background: var(--warning-soft);
+  border-color: transparent;
+}
+.member-benefits {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.member-benefits__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.member-benefits__item[data-used] {
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+.member-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--success);
+}
+/* The customer window: what he holds on the left, his card on the right. */
+.member-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 18px;
+  align-items: start;
+}
+.member-detail__status {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.member-detail tr.is-cancelled td {
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+.member-card-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 250px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.member-card {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  box-shadow: var(--shadow-2);
+}
+.member-card-panel__side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.member-card-panel__number {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+@media (max-width: 980px) {
+  .member-detail,
+  .member-card-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .member-card {
+    max-width: 320px;
+  }
+}
+.customer-level-gives {
+  grid-column: 1 / -1;
+  margin-top: -6px;
+}
+/* The levels window. */
+.level-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.level-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+.level-row[data-inactive] .level-row__main {
+  opacity: 0.6;
+}
+.level-row__dot {
+  flex: none;
+  width: 12px;
+  height: 36px;
+  border-radius: 6px;
+}
+.level-row__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.level-row__name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 14px;
+}
+.level-colors {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+}
+.level-colors__swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+}
+.level-colors__swatch[aria-pressed='true'] {
+  border-color: var(--text);
+  box-shadow: 0 0 0 2px var(--bg-surface) inset;
+}
+.level-colors__custom {
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+/* The till: the levels on sale, one button each. */
+.level-pick {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+.level-pick__item {
+  --level: var(--accent);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px 14px;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: color-mix(in srgb, var(--level) 10%, var(--bg-elevated));
+  border: 1px solid color-mix(in srgb, var(--level) 55%, transparent);
+  border-left-width: 5px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition:
+    transform var(--t-fast),
+    background var(--t-fast);
+}
+.level-pick__item:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--level) 18%, var(--bg-elevated));
+  transform: translateY(-1px);
+}
+.level-pick__item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.level-pick__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 15px;
+}
+/* Under the customer of the sale: what his level gives, and his free code of the day. */
+.pos__member {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 6px;
+  font-size: 12.5px;
+}
+.pos__member--expired {
+  color: var(--warning);
+}

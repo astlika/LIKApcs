@@ -37,7 +37,7 @@ In this order, in both formats:
 1. **Skedari (File)** — the program and its version, the business, the period, when and by whom the
    file was made, the time zone, the currency, whether customers are hidden, the version of the
    layout (`2` since 0.39.1: the product tables below; `3` since 0.40.0: the time a product was put
-   on a PC's bill, on its sale line).
+   on a PC's bill, on its sale line; `4` since 0.42.0: memberships, see _Memberships_ below).
 2. **Si lexohet (How to read it)** — a dozen sentences for the reader: what the business is, how the
    times and amounts are written, what turnover, revenue, gross and net profit mean here, which
    sales count in the totals, how a PC session is tied to its sale, what `+` and `−` mean on a
@@ -130,6 +130,16 @@ Password and PIN hashes, sign-in tokens, device keys, internet access codes, lic
 keys, pictures and videos, network addresses, the settings. Every column is named in the code one
 by one (`services/data-export/sections.ts`); nothing is taken with `SELECT *`, so a column added to
 a table later does not appear in the file by itself.
+
+### Memberships (0.42.0)
+
+A membership sold at the till is a line of its sale like any other (item `Anëtarësi VIP →
+11.01.2027`, no product): it is in the sales, in the turnover and in the drawer. In the summary
+«Sipas produktit» the memberships sold are one row per level (`Anëtarësi VIP`), not one per end
+date. A member's free internet code is a product line at 0.00, and the discount of his level is the
+line discount of each product line. The customers list has the level's name, its last day and the
+number on the customer's card; the card number is left out with the names when customers are
+hidden. A sentence of «Si lexohet» explains these lines to the reader.
 
 ### Hidden customers
 

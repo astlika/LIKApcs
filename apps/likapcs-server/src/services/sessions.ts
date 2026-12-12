@@ -68,6 +68,7 @@ import {
   type PaySessionsQuote,
   type SessionCustomerRequest,
   type CustomerOpenBills,
+  type SessionMemberRate,
   SaleMathError,
   settlePayments,
 } from '@likapcs/shared';
@@ -88,6 +89,7 @@ import type { WalletService } from './wallet.js';
 import type { TimeCreditsService } from './time-credits.js';
 import type { StationsService } from './stations.js';
 import type { ReservationsService } from './reservations.js';
+import type { MembershipsService } from './memberships.js';
 import { lockCustomers } from '../db/locks.js';
 
 interface SessionRow {
@@ -104,7 +106,7 @@ interface SessionRow {
   rule_name: string | null;
   package_name: string | null;
   rate_cents_per_hour: string | number;
-  billing_terms: Partial<PricingTerms> | null;
+  billing_terms: StoredTerms | null;
   planned_seconds: number | null;
   started_at: Date;
   ends_at: Date | null;
@@ -130,6 +132,24 @@ interface SessionRow {
   unpaid_seconds: number;
   /** 0.36.0: open time — already paid while the session runs on. */
   paid_cents: string | number;
+}
+
+/**
+ * `gaming_sessions.billing_terms`: the terms frozen at the start and, since 0.42.0, the member
+ * price the session runs at — `rateCentsPerHour` is then the member's price for an hour,
+ * `baseRateCentsPerHour` the rule's own (what the session goes back to when the customer is
+ * taken off it), `member` the level that gave the price.
+ */
+interface StoredTerms extends Partial<PricingTerms> {
+  baseRateCentsPerHour?: number;
+  member?: { typeId: string; typeName: string } | null;
+}
+
+/** A customer's member price for an hour at a PC, as the sessions ask for it. */
+interface MemberPcRate {
+  typeId: string;
+  typeName: string;
+  rateCentsPerHour: number;
 }
 
 const SESSION_SELECT = `
@@ -265,6 +285,130 @@ export function timeDueCents(row: SessionRow, live: boolean, priceNow: number): 
   return Math.max(0, price - advance);
 }
 
+/** What `repriceForMember` changes on a session row. */
+export interface MemberRepricing {
+  terms: StoredTerms;
+  rateCentsPerHour: number;
+  previousRateCentsPerHour: number;
+  quotedPriceCents: number | null;
+  finalPriceCents: number | null;
+  unpaidCents: number;
+  /** The level the session is priced by now; null = the normal price. */
+  member: { typeId: string; typeName: string } | null;
+}
+
+/**
+ * 0.42.0 — a session's price when its customer changes: `member` is what the (new) customer's
+ * level gives, or null when he holds none. Pure: says what the row becomes, writes nothing.
+ * Null when there is nothing to change.
+ *
+ * The price for an hour becomes the member's (never more than the rule's own, which is kept as
+ * `baseRateCentsPerHour`), or goes back to the rule's own. Time that is not paid yet follows a
+ * LOWER price: the amount reserved by a pay-at-the-end session, the minutes added "to pay at the
+ * end", and the bill of an ended session that waits at the desk — each becomes what the same
+ * time costs at the member's price, never more than it was. Open time needs nothing more: it is
+ * priced from the terms when it is stopped. A HIGHER price (the customer was taken off) changes
+ * the terms only: what was already quoted stays as it was said. Time that is paid is never touched.
+ */
+export function repriceForMember(
+  row: SessionRow,
+  member: MemberPcRate | null,
+): MemberRepricing | null {
+  if (row.status === 'cancelled') return null;
+  // The time is paid: nothing about it can change any more.
+  if (row.billing_mode !== 'prepaid' && row.billed_at) return null;
+  const stored: StoredTerms = row.billing_terms ?? {};
+  const current = termsFromRow(row);
+  const base = Number(stored.baseRateCentsPerHour ?? current.rateCentsPerHour);
+  const wanted = member && member.rateCentsPerHour < base ? member.rateCentsPerHour : base;
+  const level =
+    member && wanted < base ? { typeId: member.typeId, typeName: member.typeName } : null;
+  if (
+    wanted === current.rateCentsPerHour &&
+    (stored.member?.typeId ?? null) === (level?.typeId ?? null)
+  )
+    return null;
+  const { baseRateCentsPerHour: _base, member: _member, ...plain } = stored;
+  const terms: StoredTerms = {
+    ...plain,
+    rateCentsPerHour: wanted,
+    ...(level ? { baseRateCentsPerHour: base, member: level } : {}),
+  };
+  let quoted = row.quoted_price_cents === null ? null : Number(row.quoted_price_cents);
+  let final = row.final_price_cents === null ? null : Number(row.final_price_cents);
+  let unpaid = Number(row.unpaid_cents ?? 0);
+  if (wanted < current.rateCentsPerHour) {
+    const next: PricingTerms = { ...current, rateCentsPerHour: wanted };
+    const live = row.status === 'active' || row.status === 'paused';
+    const discount = Number(row.discount_cents ?? 0);
+    if (row.billing_mode === 'endpay') {
+      if (quoted !== null && row.planned_seconds)
+        quoted = Math.min(quoted, quotePrepaidMinutes(Math.ceil(row.planned_seconds / 60), next));
+      if (!live && final !== null) {
+        // Ran out: the whole reservation is owed. Stopped earlier: the time that was used.
+        const price =
+          row.status === 'expired'
+            ? (quoted ?? 0)
+            : endPayAmountCents(row.billable_seconds ?? 0, next, quoted ?? 0);
+        final = Math.min(final, Math.max(0, price - discount));
+      }
+    } else if (row.billing_mode === 'postpaid') {
+      if (!live && final !== null) {
+        const price = priceForSeconds(row.billable_seconds ?? 0, next);
+        final = Math.min(final, Math.max(0, price - discount));
+      }
+    } else if (unpaid > 0 && Number(row.unpaid_seconds ?? 0) > 0) {
+      // Minutes added "to pay at the end". While it runs: what those minutes cost. Ended: what of
+      // them was used (the amount the end fixed), counted the same way at the lower price.
+      const whole = quotePrepaidMinutes(Math.ceil(Number(row.unpaid_seconds) / 60), next);
+      const due = live
+        ? whole
+        : unpaidTimeDueCents({
+            usedSeconds: row.billable_seconds ?? 0,
+            plannedSeconds: row.planned_seconds ?? 0,
+            unpaidSeconds: Number(row.unpaid_seconds),
+            unpaidCents: whole,
+            terms: next,
+          });
+      unpaid = Math.min(unpaid, due);
+    }
+  }
+  return {
+    terms,
+    rateCentsPerHour: wanted,
+    previousRateCentsPerHour: current.rateCentsPerHour,
+    quotedPriceCents: quoted,
+    finalPriceCents: final,
+    unpaidCents: unpaid,
+    member: level,
+  };
+}
+
+/** The row as `repriceForMember` says it becomes (for a quote; nothing is written). */
+function withRepricing(row: SessionRow, change: MemberRepricing | null): SessionRow {
+  if (!change) return row;
+  return {
+    ...row,
+    billing_terms: change.terms,
+    rate_cents_per_hour: change.rateCentsPerHour,
+    quoted_price_cents: change.quotedPriceCents,
+    final_price_cents: change.finalPriceCents,
+    unpaid_cents: change.unpaidCents,
+  };
+}
+
+/** The member price a session runs at, as the Admin shows it; null = the normal price. */
+function memberRateOf(row: SessionRow): SessionMemberRate | null {
+  const stored: StoredTerms = row.billing_terms ?? {};
+  if (!stored.member || stored.baseRateCentsPerHour === undefined) return null;
+  return {
+    typeId: stored.member.typeId,
+    typeName: stored.member.typeName,
+    rateCentsPerHour: Number(stored.rateCentsPerHour ?? row.rate_cents_per_hour ?? 0),
+    normalRateCentsPerHour: Number(stored.baseRateCentsPerHour),
+  };
+}
+
 const MODE_WORDS: Record<BillingMode, string> = {
   prepaid: 'prepaid',
   postpaid: 'postpaid',
@@ -325,6 +469,27 @@ export class SessionsService {
   private requests: SessionRequestsService | null = null;
   useRequests(requests: SessionRequestsService): void {
     this.requests = requests;
+  }
+
+  /** 0.42.0: memberships — a member pays his level's price for an hour at a PC. */
+  private memberships: MembershipsService | null = null;
+  useMemberships(memberships: MembershipsService): void {
+    this.memberships = memberships;
+  }
+
+  /** The member price of this customer for an hour at a PC; null when he has none. */
+  private async memberRateFor(
+    customerId: string | null | undefined,
+    db: Queryable = this.pool,
+  ): Promise<MemberPcRate | null> {
+    if (!customerId || !this.memberships) return null;
+    const benefits = await this.memberships.benefitsOf(customerId, db);
+    if (!benefits || benefits.pcRateCentsPerHour === null) return null;
+    return {
+      typeId: benefits.typeId,
+      typeName: benefits.typeName,
+      rateCentsPerHour: benefits.pcRateCentsPerHour,
+    };
   }
 
   /** Orders from the PC (0.10.0): "on the bill" orders are settled inside the end transaction. */
@@ -453,6 +618,7 @@ export class SessionsService {
       packageName: row.package_name,
       rateCentsPerHour: terms.rateCentsPerHour,
       terms,
+      memberRate: memberRateOf(row),
       plannedSeconds: row.planned_seconds,
       startedAt: row.started_at.toISOString(),
       endsAt: row.ends_at?.toISOString() ?? null,
@@ -589,9 +755,26 @@ export class SessionsService {
     }));
   }
 
-  /** What a prepaid/postpaid session on this station costs right now. */
-  async quote(req: SessionQuoteRequest, at: Date = new Date()): Promise<SessionQuoteResponse> {
-    const resolved = await this.pricing.resolveTerms(req.stationId, at);
+  /**
+   * What a prepaid/postpaid session on this station costs right now.
+   * 0.42.0: for a member (`req.customerId` holds a level with a price of its own) an hour costs
+   * the level's price — never more than the rule's. A package never costs him more than its
+   * minutes at that price; a package that is cheaper stays cheaper.
+   */
+  async quote(
+    req: SessionQuoteRequest,
+    at: Date = new Date(),
+    db: Queryable = this.pool,
+  ): Promise<SessionQuoteResponse> {
+    const rule = await this.pricing.resolveTerms(req.stationId, at);
+    const memberRate = rule.rule ? await this.memberRateFor(req.customerId, db) : null;
+    const member: SessionMemberRate | null =
+      memberRate && memberRate.rateCentsPerHour < rule.terms.rateCentsPerHour
+        ? { ...memberRate, normalRateCentsPerHour: rule.terms.rateCentsPerHour }
+        : null;
+    const resolved = member
+      ? { ...rule, terms: { ...rule.terms, rateCentsPerHour: member.rateCentsPerHour } }
+      : rule;
     const base: SessionQuoteResponse = {
       billingMode: req.billingMode,
       minutes: null,
@@ -605,6 +788,7 @@ export class SessionsService {
         : null,
       package: null,
       terms: resolved.terms,
+      member,
     };
     if (req.billingMode === 'postpaid') return base;
     if (req.packageId) {
@@ -613,11 +797,15 @@ export class SessionsService {
       if (!this.pricing.packageAvailable(pkg, req.stationId, clock)) {
         throw badRequest('This package is not available for this station right now');
       }
+      // The member's own price is the most he pays for time, however it is sold.
+      const atMemberPrice = member
+        ? quotePrepaidMinutes(pkg.durationMinutes, resolved.terms)
+        : pkg.priceCents;
       return {
         ...base,
         minutes: pkg.durationMinutes,
-        priceCents: pkg.priceCents,
-        package: { id: pkg.id, name: pkg.name },
+        priceCents: Math.min(pkg.priceCents, atMemberPrice),
+        package: { id: pkg.id, name: pkg.name, priceCents: pkg.priceCents },
       };
     }
     const minutes = req.minutes ?? 0;
@@ -725,7 +913,16 @@ export class SessionsService {
           quote.rule?.id ?? null,
           quote.package?.id ?? null,
           quote.terms.rateCentsPerHour,
-          JSON.stringify(quote.terms),
+          // 0.42.0: with the member's price, the rule's own price is kept beside it.
+          JSON.stringify({
+            ...quote.terms,
+            ...(quote.member
+              ? {
+                  baseRateCentsPerHour: quote.member.normalRateCentsPerHour,
+                  member: { typeId: quote.member.typeId, typeName: quote.member.typeName },
+                }
+              : {}),
+          } satisfies StoredTerms),
           plannedSeconds,
           now,
           plannedSeconds ? new Date(now.getTime() + plannedSeconds * 1000) : null,
@@ -958,8 +1155,11 @@ export class SessionsService {
           billingMode: 'prepaid',
           packageId: req.packageId,
           minutes: req.minutes,
+          // 0.42.0: a member adds minutes at his own price.
+          ...(row.customer_id ? { customerId: row.customer_id } : {}),
         },
         now,
+        client,
       );
       const extraSeconds = (quote.minutes ?? 0) * 60;
       // 0.19.0: minutes from a time credit were paid at the till — they add no price here.
@@ -1106,8 +1306,14 @@ export class SessionsService {
       let priceCents = 0;
       if (row.billing_mode === 'endpay') {
         const quote = await this.quote(
-          { stationId: row.station_id, billingMode: 'prepaid', minutes: req.minutes },
+          {
+            stationId: row.station_id,
+            billingMode: 'prepaid',
+            minutes: req.minutes,
+            ...(row.customer_id ? { customerId: row.customer_id } : {}),
+          },
           now,
+          client,
         );
         priceCents = Math.min(quote.priceCents, Number(row.quoted_price_cents ?? 0));
       }
@@ -1291,6 +1497,8 @@ export class SessionsService {
             billingMode: 'prepaid',
             packageId: req.packageId,
             minutes: req.minutes,
+            // 0.42.0: what `extend` will charge — the member price of the PC's own customer.
+            ...(live.customerId ? { customerId: live.customerId } : {}),
           },
           new Date(),
         );
@@ -1439,6 +1647,11 @@ export class SessionsService {
         );
         row.customer_id = req.customerId;
       }
+      // 0.42.0: a card shown only now, or a membership bought while playing — the lower price counts.
+      await this.applyMemberPrice(client, row, actor, {
+        customerId: row.customer_id,
+        lowerOnly: true,
+      });
       if (row.billing_mode === 'postpaid' && req.parkForDesk) {
         // 0.19.4: bulk stop — the time is priced now, the bill waits at the desk (collect / pay all).
         if (row.billed_at) throw conflict('Session is already billed');
@@ -2151,7 +2364,7 @@ export class SessionsService {
       throw conflict('Session is already paid');
     /** Only products are left: the time is paid, or the session was cancelled. */
     const timeSettled = cancelled || (!prepaid && !!row.billed_at);
-    const unpaid = prepaid && !cancelled ? Number(row.unpaid_cents ?? 0) : 0;
+    let unpaid = prepaid && !cancelled ? Number(row.unpaid_cents ?? 0) : 0;
     if (prepaid && !cancelled && orderLines.length === 0 && unpaid === 0)
       throw conflict('Nothing to collect: the time was paid at the start');
     if (req.customerId && req.customerId !== row.customer_id) {
@@ -2166,6 +2379,14 @@ export class SessionsService {
         [id, req.customerId],
       );
       row.customer_id = req.customerId;
+    }
+    // 0.42.0: the card was shown at the desk — time that is not paid yet takes the member price.
+    if (!timeSettled) {
+      await this.applyMemberPrice(client, row, actor, {
+        customerId: row.customer_id,
+        lowerOnly: true,
+      });
+      if (prepaid) unpaid = Number(row.unpaid_cents ?? 0);
     }
     // The amount due was fixed when the session ended (used time capped at the reservation, or
     // the full reservation when it ran out); a discount already applied at the end stays. An
@@ -2397,7 +2618,7 @@ export class SessionsService {
    * shows these lines; `asOf` goes back with the payment so the amount shown is the amount billed.
    */
   async payQuote(
-    req: Pick<PaySessionsRequest, 'sessionIds' | 'stopOpen'>,
+    req: Pick<PaySessionsRequest, 'sessionIds' | 'stopOpen'> & { customerId?: string | null },
     at: Date = new Date(),
   ): Promise<PaySessionsQuote> {
     const ids = [...new Set(req.sessionIds)].sort();
@@ -2405,6 +2626,13 @@ export class SessionsService {
       `${SESSION_SELECT} WHERE g.id = ANY($1::uuid[]) ORDER BY g.id`,
       [ids],
     );
+    // 0.42.0: the amounts as `pay` will take them — at the member price of each PC's customer,
+    // and of the payer when the payment is for one PC (see `memberPriceAtPayment`).
+    for (const [i, row] of found.rows.entries()) {
+      found.rows[i] = await this.memberPriceAtPayment(this.pool, row, {
+        payerId: found.rows.length === 1 ? (req.customerId ?? null) : null,
+      });
+    }
     const skipped: PaySessionsResponse['skipped'] = ids
       .filter((id) => !found.rows.some((r) => r.id === id))
       .map((sessionId) => ({ sessionId, reason: 'not_found' as const }));
@@ -2441,6 +2669,7 @@ export class SessionsService {
         ordersCents: planned.ordersCents,
         stopped: planned.stop,
         running: planned.live && !planned.stop,
+        member: planned.timeCents > 0 || planned.stop ? memberRateOf(row) : null,
         items: lines.map((l) => ({
           name: l.name,
           quantityMilli: l.quantityMilli,
@@ -2515,6 +2744,8 @@ export class SessionsService {
     );
     const ids = [...new Set(req.sessionIds)].sort();
     let cancelledRequests: string[] = [];
+    /** 0.42.0: sessions whose price for an hour changed here (a member's price). */
+    const repriced: string[] = [];
     const outcome = await withTransaction(this.pool, async (client) => {
       const skipped: PaySessionsResponse['skipped'] = [];
       // Sessions in id order, then the customers: two desks paying the same PCs queue up.
@@ -2545,6 +2776,20 @@ export class SessionsService {
         );
         if (!found.rows[0] || found.rows[0].status === 'archived')
           throw badRequest('Customer not found');
+      }
+
+      // 0.42.0: one PC with no customer of its own — whoever pays is who played: the card shown
+      // at the desk gives its price, and the session keeps the customer.
+      const only = rows.length === 1 ? rows[0]! : null;
+      if (only && !only.customer_id && req.customerId && only.status !== 'cancelled')
+        await this.attachCustomer(client, only, req.customerId, null, actor);
+      for (const row of rows) {
+        const before = Number(row.rate_cents_per_hour);
+        await this.memberPriceAtPayment(client, row, {
+          payerId: only ? (req.customerId ?? null) : null,
+          write: actor,
+        });
+        if (Number(row.rate_cents_per_hour) !== before) repriced.push(row.id);
       }
 
       type Planned = NonNullable<ReturnType<SessionsService['planPayment']>> & {
@@ -2791,6 +3036,9 @@ export class SessionsService {
           { sessionId: bill.sessionId, endsAt: session.endsAt, billing: clientBillingOf(session) },
           actor,
         );
+      } else if (repriced.includes(bill.sessionId)) {
+        // Open time that runs on at a member's price: the PC's running amount follows.
+        await this.mirrorBilling(session, actor);
       }
       await this.broadcast(session);
     }
@@ -2874,6 +3122,7 @@ export class SessionsService {
     req: SessionCustomerRequest,
     actor: SessionActorContext,
   ): Promise<SessionSummary> {
+    let repriced = false;
     const session = await withTransaction(this.pool, async (client) => {
       const row = await this.lock(client, id);
       await lockCustomers(client, row.customer_id, req.customerId);
@@ -2894,9 +3143,17 @@ export class SessionsService {
           previousCustomerId: before.customerId,
         },
       });
-      return this.getById(id, client);
+      const after = await this.getById(id, client);
+      repriced =
+        after.rateCentsPerHour !== before.rateCentsPerHour || after.dueCents !== before.dueCents;
+      return after;
     });
     await this.broadcast(session);
+    // 0.42.0: a member's price changed the figures — the PC's own display follows (not waited for).
+    if (repriced)
+      void this.mirrorBilling(session, actor).catch((err) =>
+        this.log.warn({ err, sessionId: id }, 'PC was not told about the member price'),
+      );
     return session;
   }
 
@@ -3252,6 +3509,110 @@ export class SessionsService {
     });
     row.customer_id = customerId;
     row.customer_name = customerId ? null : customerName || null;
+    // 0.42.0: the session's price follows who sits there — a member's price, or the normal one.
+    await this.applyMemberPrice(client, row, actor, { customerId, lowerOnly: false });
+  }
+
+  /**
+   * 0.42.0: brings a session's price in line with the membership of `customerId` (see
+   * `repriceForMember`), writes it and updates `row` in place. `lowerOnly`: a refresh at payment
+   * time — the session only ever gets cheaper by it (a session that started at a member's price
+   * keeps it, whoever pays and whatever became of the membership since).
+   */
+  private async applyMemberPrice(
+    client: DbClient,
+    row: SessionRow,
+    actor: AuditActor,
+    opts: { customerId: string | null; lowerOnly: boolean },
+  ): Promise<void> {
+    const change = repriceForMember(row, await this.memberRateFor(opts.customerId, client));
+    if (!change) return;
+    if (opts.lowerOnly && change.rateCentsPerHour >= change.previousRateCentsPerHour) return;
+    await client.query(
+      `UPDATE gaming_sessions SET billing_terms = $2::jsonb, rate_cents_per_hour = $3, quoted_price_cents = $4,
+         final_price_cents = $5, unpaid_cents = $6, version = version + 1
+       WHERE id = $1`,
+      [
+        row.id,
+        JSON.stringify(change.terms),
+        change.rateCentsPerHour,
+        change.quotedPriceCents,
+        change.finalPriceCents,
+        change.unpaidCents,
+      ],
+    );
+    await this.addEvent(client, row.id, 'correction', actor, {
+      kind: 'member_price',
+      member: change.member,
+      rateCentsPerHour: change.rateCentsPerHour,
+      previousRateCentsPerHour: change.previousRateCentsPerHour,
+      ...(change.quotedPriceCents !==
+      (row.quoted_price_cents === null ? null : Number(row.quoted_price_cents))
+        ? {
+            quotedPriceCents: change.quotedPriceCents,
+            previousQuotedPriceCents: row.quoted_price_cents,
+          }
+        : {}),
+      ...(change.finalPriceCents !==
+      (row.final_price_cents === null ? null : Number(row.final_price_cents))
+        ? {
+            finalPriceCents: change.finalPriceCents,
+            previousFinalPriceCents: row.final_price_cents,
+          }
+        : {}),
+      ...(change.unpaidCents !== Number(row.unpaid_cents ?? 0)
+        ? { unpaidCents: change.unpaidCents, previousUnpaidCents: Number(row.unpaid_cents ?? 0) }
+        : {}),
+    });
+    Object.assign(row, withRepricing(row, change));
+  }
+
+  /**
+   * 0.42.0: the row as a payment counts it — at the member price of the session's own customer
+   * (a membership bought while playing) and, for a payment of ONE PC, of whoever pays (a card
+   * shown only at the desk). Only ever cheaper. With `write` the change is stored (inside the
+   * caller's transaction); without, the row is only worked out, for the quote.
+   */
+  private async memberPriceAtPayment(
+    db: Queryable,
+    row: SessionRow,
+    opts: { payerId: string | null; write?: AuditActor },
+  ): Promise<SessionRow> {
+    let priced = row;
+    const candidates = [...new Set([row.customer_id, opts.payerId])].filter(
+      (id): id is string => !!id,
+    );
+    for (const customerId of candidates) {
+      if (opts.write) {
+        await this.applyMemberPrice(db as DbClient, priced, opts.write, {
+          customerId,
+          lowerOnly: true,
+        });
+        continue;
+      }
+      const change = repriceForMember(priced, await this.memberRateFor(customerId, db));
+      if (change && change.rateCentsPerHour < change.previousRateCentsPerHour)
+        priced = withRepricing(priced, change);
+    }
+    return priced;
+  }
+
+  /**
+   * 0.42.0: the figures of a running session changed without its time changing (a member's
+   * price): the PC is told, so its own display agrees with the desk. A session with an end takes
+   * them with an `extend` to the same end; open time has no end to send — a `resume` of a session
+   * that runs changes nothing but the figures. A paused open session gets them when it resumes.
+   */
+  private async mirrorBilling(session: SessionSummary, actor: AuditActor): Promise<void> {
+    if (session.status !== 'active' && session.status !== 'paused') return;
+    const payload = {
+      sessionId: session.id,
+      endsAt: session.endsAt,
+      billing: clientBillingOf(session),
+    };
+    if (session.endsAt) await this.mirror(session, 'session.extend', payload, actor);
+    else if (session.status === 'active')
+      await this.mirror(session, 'session.resume', payload, actor);
   }
 
   private async lock(client: DbClient, id: string): Promise<SessionRow> {

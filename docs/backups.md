@@ -9,6 +9,12 @@ every uploaded file (product pictures, wallpapers, ad videos, voice files). Sinc
 file that can be saved anywhere and loaded from the first screen of a new installation. Since 0.41.0
 that file can be **one JSON document** instead of a packed archive (see _JSON backup file_).
 
+Since 0.42.0 that includes the membership levels, who holds which level and until when, how each
+came to be (sold or set by hand), the free internet codes already given, and the number on every
+customer's card — a card printed before a restore still finds its customer after it. A backup made
+by an older version is brought up as described under _Restore_: the migration gives every customer
+of that backup a card number.
+
 ## Where backups live
 
 | Install                 | Default folder                            | Override                       |

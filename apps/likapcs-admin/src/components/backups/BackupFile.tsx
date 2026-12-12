@@ -59,6 +59,13 @@ import { Alert, Button, Checkbox, Dialog, Field, Input } from '../ui/primitives'
 
 type Translate = ReturnType<typeof useI18n>['t'];
 
+/**
+ * This program's own version. A backup is restored by the version that made it or a newer one,
+ * so this is the version the window tells the owner to have on the other PC (0.42.0: it was a
+ * number written into the sentence, wrong again with every release that changes the database).
+ */
+const ADMIN_VERSION = import.meta.env.VITE_APP_VERSION ?? '0.0.0-dev';
+
 export function formatFileSize(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined) return '—';
   if (bytes < 1024) return `${bytes} B`;
@@ -376,8 +383,8 @@ export function BackupFileDialog({
             <div className="faint job-format__note" data-testid="backup-file-format-note">
               {format === 'json'
                 ? password.length > 0 || encryption.data?.enabled
-                  ? t('backupFile.formatNoteJsonLocked')
-                  : t('backupFile.formatNoteJson')
+                  ? t('backupFile.formatNoteJsonLocked', { version: ADMIN_VERSION })
+                  : t('backupFile.formatNoteJson', { version: ADMIN_VERSION })
                 : t('backupFile.formatNoteArchive')}
             </div>
           </div>
@@ -508,7 +515,7 @@ export function BackupFileDialog({
           )}
           <p className="muted">
             {result.backup.format === 'json'
-              ? t('backupFile.howToRestoreJson')
+              ? t('backupFile.howToRestoreJson', { version: ADMIN_VERSION })
               : t('backupFile.howToRestore')}
           </p>
         </div>

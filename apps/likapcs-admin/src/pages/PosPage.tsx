@@ -13,6 +13,10 @@
  * `pos.auto_print_receipt` is on. Tenders come from the shared `TenderPanel`: cash only unless
  * `pos.card_payments` is on; "pay later" (a customer debt with a due date) when the cashier's role
  * has `debts.give` and a customer is attached to the sale (a new customer can be added inline by name).
+ *
+ * 0.42.0 — memberships: a scanned customer card puts its customer on the sale (name and level
+ * shown); a member's prices are previewed line by line; a level is sold as a line of the sale
+ * and a member's free internet code of the day is a line at 0.00.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -30,11 +34,14 @@ import {
   X,
   Users,
   CalendarClock,
+  IdCard,
   Tags,
   Wifi,
 } from 'lucide-react';
 import {
   PERMISSIONS,
+  formatCardNumber,
+  isCustomerCardNumber,
   parseMoneyInput,
   customerDiscountCents,
   type CategorySummary,
@@ -65,11 +72,18 @@ import { OfflineQueueBar } from '../components/pos/OfflineQueueBar';
 import { printOfflineSlip } from '../lib/offline-receipt';
 import {
   addFreeItem,
+  addMemberWifi,
   addOfferChecked,
   addTimeItem,
   addToCart,
   addToCartChecked,
+  customerDiscounts,
+  isMemberWifiLine,
+  memberWifiOffer,
+  membershipLineOf,
+  setMembershipItem,
   setQuantityChecked,
+  withCustomer,
   type StockRefusal,
   cartItemCount,
   cartToRequest,
@@ -89,6 +103,17 @@ import {
   type CartLine,
   unitPriceOf,
 } from '../lib/cart';
+import { percentText, previewPeriod, shopToday } from '../lib/membership';
+import {
+  MemberBenefits,
+  useCardGreeting,
+  useCardLookup,
+  useMembershipTypes,
+} from '../components/memberships/Memberships';
+import {
+  MembershipSellDialog,
+  membershipErrorText,
+} from '../components/memberships/MembershipTypes';
 import { FreeItemDialog } from '../components/pos/FreeItemDialog';
 import { AddonDialog } from '../components/pos/AddonDialog';
 import { TimeItemDialog } from '../components/pos/TimeItemDialog';
@@ -187,7 +212,7 @@ export function PosPage() {
   // The payment dialog's first mode: "Add to debt" (F7) opens it on pay later (0.20.8).
   const [payStart, setPayStart] = useState<TenderMode>('cash');
   const [dialog, setDialog] = useState<
-    'payment' | 'confirmNew' | 'suspended' | 'freeItem' | 'timeItem' | null
+    'payment' | 'confirmNew' | 'suspended' | 'freeItem' | 'timeItem' | 'membership' | null
   >(null);
   // 0.19.1: a product with extras opens the extras dialog before it is added to the cart.
   const [addonPick, setAddonPick] = useState<{
@@ -242,7 +267,6 @@ export function PosPage() {
     staleTime: 10_000,
   });
 
-  const totals = useMemo(() => cartTotals(cart, customer?.discountBp ?? 0), [cart, customer]);
   const canGiveDebt = can(PERMISSIONS.DEBTS_GIVE);
   // The customer as the server has him now: his debt and balance move with every sale, so the cart
   // never shows the numbers from when he was picked (0.20.8).
@@ -254,6 +278,25 @@ export function PosPage() {
   });
   const shownCustomer =
     customer && liveCustomer.data?.id === customer.id ? liveCustomer.data : customer;
+  // 0.42.0: the preview counts with what the customer holds today (his level's product discount
+  // line by line, or else his own discount on the sale), as the server will.
+  const totals = useMemo(
+    () => cartTotals(cart, ...customerDiscounts(shownCustomer)),
+    [cart, shownCustomer],
+  );
+  // The levels on sale (the "Anëtarësi" button shows only when there is one), and the shop's day.
+  const levels = useMembershipTypes('active');
+  const today = shopToday(useAppSettings()['locale.timezone']);
+  const membershipLine = membershipLineOf(cart);
+  const wifiOffer = memberWifiOffer(shownCustomer);
+  /** Another customer on the sale (or none): a free code goes with the member it was for. */
+  const changeCustomer = useCallback(
+    (c: CustomerSummary | null) => {
+      setCustomer(c);
+      setCart((prev) => withCustomer(prev, c));
+    },
+    [setCart, setCustomer],
+  );
   const resetCart = useCallback(() => {
     setCart(emptyCart());
     setCustomer(null);
@@ -429,11 +472,92 @@ export function PosPage() {
       setSearch('');
       toast.error(
         err instanceof ApiError && err.status === 404
-          ? t('pos.scanUnknown', { code })
+          ? isCustomerCardNumber(code)
+            ? t('memberships.scan.unknown', { code: formatCardNumber(code) })
+            : t('pos.scanUnknown', { code })
           : t('common.errorGeneric'),
       );
     },
   });
+
+  // 0.42.0: a customer card. A code with the shape of a card is asked about as a card first: the
+  // customer goes on the sale and the till says who he is and what he holds. A code nobody
+  // holds as a card may still be a product's, so it is looked up as one.
+  const lookupCard = useCardLookup();
+  const greetCard = useCardGreeting();
+  const scanCard = useCallback(
+    async (code: string) => {
+      const found = await lookupCard(code, { quietUnknown: true });
+      if (found === 'unknown') {
+        lookup.mutate(code);
+        return;
+      }
+      setSearch('');
+      if (!found) return;
+      if (latestCart.current.staff || latestCart.current.pc) {
+        toast.error(t('memberships.scan.notHere'), found.name);
+        return;
+      }
+      changeCustomer(found);
+      greetCard(found);
+    },
+    [changeCustomer, greetCard, lookup, lookupCard, t, toast],
+  );
+  // The member's free internet code of the day: a line at 0.00, paid with the rest of the sale.
+  const addFreeWifi = useCallback(async () => {
+    if (!wifiOffer || wifiOffer.usedToday) return;
+    try {
+      const product = await api<ProductSummary>(`/products/${wifiOffer.productId}`);
+      const checked = addMemberWifi(latestCart.current, product);
+      if (checked.refused) {
+        stockRefused(checked.refused, true);
+        return;
+      }
+      latestCart.current = checked.cart;
+      setCart((c) => addMemberWifi(c, product).cart);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+    } finally {
+      focusSearch();
+    }
+  }, [focusSearch, setCart, stockRefused, t, toast, wifiOffer]);
+  // PC time in the cart costs what its customer pays: it is quoted again when the customer of
+  // the sale changes (the server quotes it once more when the sale is made).
+  const timeLinesKey = cart.lines
+    .flatMap((l) => (l.kind === 'time' && !l.stationId ? [`${l.key}:${l.minutes}`] : []))
+    .join('|');
+  useEffect(() => {
+    const lines = latestCart.current.lines.flatMap((l) =>
+      l.kind === 'time' && !l.stationId ? [l] : [],
+    );
+    if (lines.length === 0) return;
+    let stale = false;
+    void Promise.all(
+      lines.map((l) =>
+        api<{ priceCents: number }>('/sales/time-quote', {
+          query: { minutes: l.minutes, customerId: cart.customerId ?? undefined },
+        })
+          .then((q) => [l.key, q.priceCents] as const)
+          .catch(() => null),
+      ),
+    ).then((quoted) => {
+      if (stale) return;
+      const prices = new Map(quoted.flatMap((q) => (q ? [q] : [])));
+      setCart((c) => {
+        let changed = false;
+        const next = c.lines.map((l) => {
+          const price = l.kind === 'time' ? prices.get(l.key) : undefined;
+          if (l.kind !== 'time' || price === undefined || price === l.unitPriceCents) return l;
+          changed = true;
+          return { ...l, unitPriceCents: price };
+        });
+        return changed ? { ...c, lines: next } : c;
+      });
+    });
+    return () => {
+      stale = true;
+    };
+  }, [cart.customerId, timeLinesKey, setCart]);
 
   // Scans are caught page-wide, whatever has the focus. A scan on the "sale completed" screen
   // starts the next sale with that product; a scan while a dialog asks a question dismisses it;
@@ -442,9 +566,10 @@ export function PosPage() {
     (code: string) => {
       if (receipt) finishSale();
       else if (dialog === 'confirmNew' || dialog === 'suspended') setDialog(null);
-      lookup.mutate(code);
+      if (isCustomerCardNumber(code)) void scanCard(code);
+      else lookup.mutate(code);
     },
-    [receipt, dialog, finishSale, lookup],
+    [receipt, dialog, finishSale, lookup, scanCard],
   );
   useBarcodeScanner({ onScan, focusTarget: searchRef });
 
@@ -538,7 +663,7 @@ export function PosPage() {
           if (value.trim()) return;
         }
         e.preventDefault();
-        if (cart.lines.length && !receipt && !dialog) {
+        if (cart.lines.length && !receipt && !dialog && !(membershipLine && !customer)) {
           // The payment dialog mounts synchronously (discrete event): stop the same Enter from
           // reaching its own listener and completing the sale in one go.
           e.stopPropagation();
@@ -549,7 +674,16 @@ export function PosPage() {
     };
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
-  }, [cart.lines.length, cart.staff, receipt, dialog, resetCart, customer, canGiveDebt]);
+  }, [
+    cart.lines.length,
+    cart.staff,
+    receipt,
+    dialog,
+    resetCart,
+    customer,
+    canGiveDebt,
+    membershipLine,
+  ]);
 
   // Typed text confirmed with Enter (scanner bursts never get here — `useBarcodeScanner` takes
   // them first): a code is looked up exactly, otherwise the single visible match is added.
@@ -558,7 +692,9 @@ export function PosPage() {
     e.preventDefault();
     const code = search.trim();
     if (!code) return;
-    if (/^[A-Za-z0-9._-]{3,64}$/.test(code)) {
+    if (isCustomerCardNumber(code)) {
+      void scanCard(code);
+    } else if (/^[A-Za-z0-9._-]{3,64}$/.test(code)) {
       lookup.mutate(code);
     } else if (products.data?.items.length === 1) {
       add(products.data.items[0]!);
@@ -852,6 +988,18 @@ export function PosPage() {
                 <Tag size={14} />
               </Button>
             )}
+            {!cart.staff && !cart.pc && (levels.data?.length ?? 0) > 0 && (
+              <Button
+                size="sm"
+                variant={membershipLine ? 'primary' : 'ghost'}
+                onClick={() => setDialog('membership')}
+                data-testid="pos-membership"
+                title={t('memberships.pos.sell')}
+                aria-label={t('memberships.pos.sell')}
+              >
+                <IdCard size={14} />
+              </Button>
+            )}
             {flags.timeItems && !cart.pc && (
               <Button
                 size="sm"
@@ -923,13 +1071,39 @@ export function PosPage() {
           <div className="pos__customer" id="pos-cart-customer">
             <CustomerPicker
               value={shownCustomer}
-              onChange={(c) => {
-                setCustomer(c);
-                setCart((prev) => ({ ...prev, customerId: c?.id ?? null }));
-              }}
+              onChange={changeCustomer}
               placeholder={t('pos.customerPlaceholder')}
               showAccount
             />
+            {/* 0.42.0: what the customer holds, and his free internet code of the day. */}
+            {shownCustomer?.member && (
+              <div className="pos__member" data-testid="pos-member">
+                <span className="faint num">
+                  {shownCustomer.member.until
+                    ? t('memberships.pos.until', { date: fmt.date(shownCustomer.member.until) })
+                    : t('memberships.noEnd')}
+                </span>
+                <MemberBenefits
+                  level={shownCustomer.member}
+                  wifiUsed={shownCustomer.member.wifiUsedToday}
+                />
+                {wifiOffer && !wifiOffer.usedToday && !cart.lines.some(isMemberWifiLine) && (
+                  <Button size="sm" onClick={() => void addFreeWifi()} data-testid="pos-free-wifi">
+                    <Wifi size={13} /> {t('memberships.pos.freeWifi')}
+                  </Button>
+                )}
+              </div>
+            )}
+            {shownCustomer?.membershipExpired && (
+              <div className="pos__member pos__member--expired" data-testid="pos-member-expired">
+                {t('memberships.pos.expired', {
+                  name: shownCustomer.membership ?? '',
+                  date: shownCustomer.membershipUntil
+                    ? fmt.date(shownCustomer.membershipUntil)
+                    : '',
+                })}
+              </div>
+            )}
           </div>
         )}
         <div className="pos__lines">
@@ -949,6 +1123,12 @@ export function PosPage() {
                     {line.kind === 'time' && (
                       <span className="faint"> · {t('pos.timeItemTag')}</span>
                     )}
+                    {line.kind === 'membership' && (
+                      <span className="faint"> · {t('memberships.pos.lineTag')}</span>
+                    )}
+                    {isMemberWifiLine(line) && (
+                      <span className="text-success"> · {t('memberships.pos.freeTag')}</span>
+                    )}
                   </div>
                   <div className="pos-line__price faint num">
                     {line.kind === 'time' && cart.staff ? (
@@ -963,7 +1143,37 @@ export function PosPage() {
                       unit < line.product.sellingPriceCents && (
                         <span className="text-success"> · {t('pos.promo')}</span>
                       )}
+                    {/* 0.42.0: what the member's level took off this line. */}
+                    {line.kind === 'product' &&
+                      totals.levelDiscountCents > 0 &&
+                      line.discountCents === 0 &&
+                      computed.discountCents > 0 && (
+                        <span className="text-success" data-testid="pos-line-member">
+                          {' '}
+                          ·{' '}
+                          {t('memberships.pos.lineOff', {
+                            pct: percentText(shownCustomer?.member?.productDiscountBp ?? 0),
+                            amount: fmt.money(computed.discountCents),
+                          })}
+                        </span>
+                      )}
                   </div>
+                  {line.kind === 'membership' && (
+                    <div
+                      className={`pos-line__note ${shownCustomer ? 'faint' : 'text-warning'}`}
+                      data-testid="pos-line-membership"
+                    >
+                      <IdCard size={11} style={{ verticalAlign: '-1px' }} />{' '}
+                      {(() => {
+                        if (!shownCustomer) return t('memberships.pos.needsCustomer');
+                        const period = previewPeriod(line.type, shownCustomer, today);
+                        if (!period) return t('memberships.sell.hasNoEnd');
+                        return period.renewal
+                          ? t('memberships.sell.renewsTo', { date: fmt.date(period.endsOn) })
+                          : t('memberships.sell.validTo', { date: fmt.date(period.endsOn) });
+                      })()}
+                    </div>
+                  )}
                   {line.kind === 'offer' && (
                     <div className="pos-line__note faint" data-testid="pos-line-offer">
                       <Tags size={11} style={{ verticalAlign: '-1px' }} /> {t('offers.badge')}:{' '}
@@ -977,7 +1187,7 @@ export function PosPage() {
                   )}
                 </div>
                 <div className="pos-line__qty">
-                  {line.kind === 'time' ? (
+                  {line.kind === 'time' || line.kind === 'membership' || isMemberWifiLine(line) ? (
                     <span className="faint num">1</span>
                   ) : (
                     <>
@@ -1010,20 +1220,27 @@ export function PosPage() {
                 </div>
                 <div className="pos-line__total num">
                   {fmt.money(computed.lineTotalCents)}
-                  {canDiscount && !cart.staff && !cart.pc && line.kind !== 'offer' && (
-                    <input
-                      className="input pos-line__discount"
-                      placeholder="−0.00"
-                      title={t('pos.lineDiscount')}
-                      inputMode="decimal"
-                      defaultValue={line.discountCents ? (line.discountCents / 100).toFixed(2) : ''}
-                      onBlur={(e) => {
-                        const cents = e.target.value.trim() ? parseMoneyInput(e.target.value) : 0;
-                        if (cents !== null) setCart(setLineDiscount(cart, key, cents));
-                      }}
-                      aria-label={t('pos.lineDiscount')}
-                    />
-                  )}
+                  {canDiscount &&
+                    !cart.staff &&
+                    !cart.pc &&
+                    line.kind !== 'offer' &&
+                    line.kind !== 'membership' &&
+                    !isMemberWifiLine(line) && (
+                      <input
+                        className="input pos-line__discount"
+                        placeholder="−0.00"
+                        title={t('pos.lineDiscount')}
+                        inputMode="decimal"
+                        defaultValue={
+                          line.discountCents ? (line.discountCents / 100).toFixed(2) : ''
+                        }
+                        onBlur={(e) => {
+                          const cents = e.target.value.trim() ? parseMoneyInput(e.target.value) : 0;
+                          if (cents !== null) setCart(setLineDiscount(cart, key, cents));
+                        }}
+                        aria-label={t('pos.lineDiscount')}
+                      />
+                    )}
                 </div>
                 <button
                   type="button"
@@ -1057,8 +1274,22 @@ export function PosPage() {
           )}
           <div className="row row--between">
             <span className="muted">{t('pos.subtotal')}</span>
-            <span className="num">{fmt.money(totals.subtotalCents)}</span>
+            {/* 0.42.0: before the member's discount, which has a row of its own just below. */}
+            <span className="num" data-testid="pos-subtotal">
+              {fmt.money(totals.subtotalCents + totals.levelDiscountCents)}
+            </span>
           </div>
+          {totals.levelDiscountCents > 0 && (
+            <div className="row row--between text-success" data-testid="pos-member-discount">
+              <span>
+                {t('memberships.pos.included', {
+                  name: shownCustomer?.member?.name ?? '',
+                  pct: percentText(shownCustomer?.member?.productDiscountBp ?? 0),
+                })}
+              </span>
+              <span className="num">−{fmt.money(totals.levelDiscountCents)}</span>
+            </div>
+          )}
           {totals.discountCents > 0 && (
             <div className="row row--between">
               <span className="muted">
@@ -1092,7 +1323,9 @@ export function PosPage() {
                     cart.lines.length === 0 ||
                     !!cart.staff ||
                     cart.lines.some((l) => l.kind === 'time') ||
-                    hasOffer(cart)
+                    hasOffer(cart) ||
+                    !!membershipLine ||
+                    cart.lines.some(isMemberWifiLine)
                   }
                   title={
                     cart.staff
@@ -1101,7 +1334,9 @@ export function PosPage() {
                         ? t('pos.timeItemNotParkable')
                         : hasOffer(cart)
                           ? t('offers.notParkable')
-                          : undefined
+                          : membershipLine || cart.lines.some(isMemberWifiLine)
+                            ? t('memberships.errors.notParkable')
+                            : undefined
                   }
                   loading={suspend.isPending}
                   onClick={() => suspend.mutate()}
@@ -1147,7 +1382,12 @@ export function PosPage() {
             variant="primary"
             size="lg"
             className="pos__pay"
-            disabled={cart.lines.length === 0 || (!!cart.pc && pcBlocker(cart) !== null)}
+            disabled={
+              cart.lines.length === 0 ||
+              (!!cart.pc && pcBlocker(cart) !== null) ||
+              (!!membershipLine && !customer)
+            }
+            title={membershipLine && !customer ? t('memberships.pos.needsCustomer') : undefined}
             onClick={() => {
               setPayStart('cash');
               setDialog('payment');
@@ -1192,10 +1432,7 @@ export function PosPage() {
           totalCents={totals.totalCents}
           customer={shownCustomer}
           startMode={payStart}
-          onCustomerChange={(c) => {
-            setCustomer(c);
-            setCart((prev) => ({ ...prev, customerId: c?.id ?? null }));
-          }}
+          onCustomerChange={changeCustomer}
           onClose={() => {
             setDialog(null);
             focusSearch();
@@ -1223,6 +1460,8 @@ export function PosPage() {
             }
             // The customer's debt and balance moved: every view of them refetches.
             void queryClient.invalidateQueries({ queryKey: ['customers'] });
+            if (membershipLineOf(cart))
+              void queryClient.invalidateQueries({ queryKey: ['membership-types'] });
             // Customer display: "thank you" with what was paid / put on the tab.
             const paymentsNow = sale.payments.filter((p) => p.kind === 'sale');
             const creditCents = paymentsNow
@@ -1288,12 +1527,28 @@ export function PosPage() {
           }}
         />
       )}
+      {dialog === 'membership' && (
+        <MembershipSellDialog
+          customer={shownCustomer}
+          onCustomerChange={changeCustomer}
+          onClose={() => {
+            setDialog(null);
+            focusSearch();
+          }}
+          onPick={(type) => {
+            setCart((c) => setMembershipItem(c, { type, taxRateBp: defaultTaxBp }));
+            setDialog(null);
+            focusSearch();
+          }}
+        />
+      )}
       {dialog === 'timeItem' && (
         <TimeItemDialog
           onClose={() => {
             setDialog(null);
             focusSearch();
           }}
+          customerId={customer?.id ?? null}
           customerName={customer?.name ?? null}
           onAdd={(item) => {
             setCart((c) => addTimeItem(c, { ...item, taxRateBp: defaultTaxBp }));
@@ -1714,7 +1969,12 @@ function PaymentDialog({
         void queryClient.invalidateQueries({ queryKey: ['products'] });
         return;
       }
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toast.error(
+        membershipErrorText(err, t) ??
+          (err instanceof ApiError ? err.message : t('common.errorGeneric')),
+      );
+      // The customer's membership or today's code may have changed meanwhile.
+      void queryClient.invalidateQueries({ queryKey: ['customers'] });
     },
   });
   const submit = () => {
