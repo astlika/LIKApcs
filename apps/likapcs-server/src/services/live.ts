@@ -202,7 +202,10 @@ export class LiveService {
       is_time: boolean;
     }>(
       `SELECT si.sale_id::text AS sale_id, si.description, si.quantity_milli::text AS quantity_milli,
-              si.line_total_cents::text AS line_total_cents, si.product_id IS NULL AS is_time,
+              si.line_total_cents::text AS line_total_cents,
+              -- 0.42.0: a membership has no product either, and is not PC time.
+              (si.product_id IS NULL AND NOT EXISTS
+                 (SELECT 1 FROM customer_memberships cm WHERE cm.sale_item_id = si.id)) AS is_time,
               (si.line_total_cents - si.tax_cents - si.cost_cents)::text AS profit
          FROM sale_items si WHERE si.sale_id = ANY($1::uuid[]) ORDER BY si.sale_id, si.line_no`,
       [rows.map((r) => r.id)],

@@ -25,9 +25,12 @@ import {
   OctagonX,
   Pause,
   Play,
+  Banknote,
   Minus,
   Plus,
   Power,
+  Tags,
+  UserRound,
   RotateCcw,
   Square,
   Image as ImageIcon,
@@ -58,16 +61,22 @@ import { useEnterSubmits } from '../../lib/enter-submit';
 import { liveSessionPrice, projectSession } from '../../lib/session-time';
 import { clockLabel } from '../../lib/station-board';
 import { summarizeBulk, type BulkOutcome as BulkOutcomeOf } from '../../lib/map-selection';
-import { planEach, planSplit } from '../../lib/time-credit-assign';
+import { awaitingAmountCents } from '../../lib/pay-all';
+import { creditHolder, groupCredits, planEach, planSplit } from '../../lib/time-credit-assign';
 import { useFormat } from '../../lib/format';
 import { useI18n } from '../../i18n';
 import { useAuth } from '../../state/auth';
 import { useToast } from '../../state/toast';
 import { isShiftRequired, useShiftGuard } from '../../state/shift-guard';
 import { CustomerPicker } from '../customers/CustomerPicker';
+import { CardScan, MemberPriceNote } from '../memberships/Memberships';
+import { takeScannedCustomer } from '../../lib/membership';
 import { TenderPanel, useTender } from '../payments/TenderPanel';
 import { allocatePayments } from '../../lib/allocate-payments';
 import { BulkMinutesDialog } from '../sessions/BulkMinutesDialog';
+import { useAwaitingPayment } from '../sessions/AwaitingPayment';
+import { PaySessionsDialog } from '../sessions/PaySessionsDialog';
+import { SessionCustomerDialog } from '../sessions/SessionCustomer';
 import { BulkRemoveTimeDialog } from '../sessions/BulkRemoveTimeDialog';
 import { BulkSettleDialog } from '../sessions/BulkSettleDialog';
 import { BulkWallpaperDialog } from './BulkWallpaperDialog';
@@ -82,6 +91,7 @@ import {
   paidFrom,
   useNow,
 } from '../sessions/SessionPanel';
+import { OfferSellDialog, useOffers } from '../pos/Offers';
 import { Button, ConfirmDialog, Dialog, Field, Input, Kbd, Loading } from '../ui/primitives';
 
 export type StationActionId =
@@ -90,8 +100,11 @@ export type StationActionId =
   | 'pause'
   | 'resume'
   | 'extend'
+  | 'offer'
   | 'remove-time'
   | 'settle'
+  | 'pay'
+  | 'customer'
   | 'wallpaper'
   | 'gift'
   | 'pc-name'
@@ -144,6 +157,12 @@ type Flow =
   | { kind: 'bulk-remove-time' }
   | { kind: 'bulk-settle' }
   | { kind: 'bulk-wallpaper' }
+  /** 0.36.0: one receipt for these sessions (running or ended), at any time. */
+  | { kind: 'pay'; sessionIds: string[] }
+  /** 0.36.0: the registered customer of the running session(s). */
+  | { kind: 'customer' }
+  /** 0.36.0: an offer (products + minutes at one price) sold for this PC. */
+  | { kind: 'offer' }
   | { kind: 'power'; command: 'power.restart' | 'power.shutdown' }
   /** Money changed hands: change / receipt / Print / Finish, like the POS. */
   | { kind: 'paid'; paid: SessionPaid }
@@ -178,6 +197,9 @@ export function useStationActions(
   const queryClient = useQueryClient();
   const [flow, setFlow] = useState<Flow>(null);
   const canControl = can(PERMISSIONS.STATIONS_CONTROL);
+  // 0.36.0: offers are sold from the PC too — the action shows once an offer is on sale.
+  const canSell = can(PERMISSIONS.POS_SELL);
+  const offerCount = (useOffers('active').data ?? []).filter((o) => o.minutes > 0).length;
   const canGift = can(PERMISSIONS.STATIONS_GIFT);
   const canDiscount = can(PERMISSIONS.POS_DISCOUNT);
   const canManageStations = can(PERMISSIONS.STATIONS_MANAGE);
@@ -229,10 +251,16 @@ export function useStationActions(
         'remove-time': t('sessions.timeRemoved'),
         end: result.session.awaitingPayment
           ? t('sessions.endedAwaiting', {
-              total: fmt.money(result.session.finalPriceCents ?? result.session.currentPriceCents),
+              // What still waits at the desk: unpaid time and the products on the bill.
+              total: fmt.money(awaitingAmountCents(result.session)),
             })
           : t('sessions.ended', {
-              total: fmt.money(result.session.finalPriceCents ?? result.session.currentPriceCents),
+              // What was taken now (the receipt's total, products included) when there is one.
+              total: fmt.money(
+                result.payment?.totalCents ??
+                  result.session.finalPriceCents ??
+                  result.session.currentPriceCents,
+              ),
             }),
         cancel: t('sessions.cancelled'),
       };
@@ -366,6 +394,25 @@ export function useStationActions(
 
   const live = station?.activeSession ?? null;
   const online = !!station?.device?.online;
+  // 0.36.0 — "Paguaj": the sessions of the selection that can owe something — the running ones
+  // and the ended ones whose bill waits at the desk.
+  const waiting = useAwaitingPayment(canControl);
+  const payIds = useMemo(() => {
+    const stationIds = new Set(group.map((s) => s.id));
+    const running = group.flatMap((s) => (s.activeSession ? [s.activeSession.id] : []));
+    const ended = (waiting.data?.items ?? [])
+      .filter((x) => x.stationId && stationIds.has(x.stationId))
+      .map((x) => x.id);
+    return [...new Set([...running, ...ended])];
+  }, [group, waiting.data]);
+  /** Something is owed for sure (open time always is); otherwise the button says "nothing". */
+  const groupOwes = group.some(
+    (s) =>
+      s.awaitingPayment.count > 0 ||
+      s.orders.openCents > 0 ||
+      (!!s.activeSession &&
+        (s.activeSession.dueCents > 0 || s.activeSession.billingMode === 'postpaid')),
+  );
   const enabled = !!station?.isEnabled;
   const unlockable =
     online && !live && (station?.status === 'available' || station?.status === 'locked');
@@ -415,6 +462,45 @@ export function useStationActions(
           tone: 'danger',
           hint: groupWithSession === 0 ? t('map.noneWithSession') : undefined,
         },
+        // 0.36.0: what a cashier does all day comes first — these six are the inline buttons.
+        {
+          // 0.18.0: "+ minutes" now works for the whole selection — one dialog, one server call,
+          // a per-PC outcome summary (stations without a live session are reported as skipped).
+          id: 'extend',
+          label: `${t('map.addTime')} (${n})`,
+          icon: Plus,
+          bar: true,
+          enabled: canControl && groupWithSession > 0,
+          hint: groupWithSession === 0 ? t('map.noneWithSession') : undefined,
+        },
+        {
+          // 0.36.0: one receipt for the selection, at any time; running sessions go on.
+          id: 'pay',
+          label: `${t('map.pay')} (${payIds.length})`,
+          icon: Banknote,
+          bar: true,
+          enabled: canControl && payIds.length > 0 && groupOwes,
+          tone: 'primary',
+          hint: payIds.length === 0 || !groupOwes ? t('map.payNothing') : undefined,
+        },
+        {
+          // 0.36.0: the registered customer for every running session of the selection.
+          id: 'customer',
+          label: `${t('map.customer')} (${groupWithSession})`,
+          icon: UserRound,
+          bar: true,
+          enabled: canControl && groupWithSession > 0,
+          hint: groupWithSession === 0 ? t('map.noneWithSession') : undefined,
+        },
+        {
+          // "Zbrit kohën" for the whole selection: same minutes off each running session.
+          id: 'remove-time',
+          label: `${t('sessions.removeTime')} (${groupWithSession})`,
+          icon: Minus,
+          bar: true,
+          enabled: canControl && groupWithSession > 0,
+          hint: groupWithSession === 0 ? t('map.noneWithSession') : undefined,
+        },
         {
           // 0.23.0: a fixed payment or a discount for the whole selection.
           id: 'settle',
@@ -436,25 +522,6 @@ export function useStationActions(
           icon: ImageIcon,
           bar: true,
           enabled: canManageStations && n > 0,
-        },
-        {
-          // "Zbrit kohën" for the whole selection: same minutes off each running session.
-          id: 'remove-time',
-          label: `${t('sessions.removeTime')} (${groupWithSession})`,
-          icon: Minus,
-          bar: true,
-          enabled: canControl && groupWithSession > 0,
-          hint: groupWithSession === 0 ? t('map.noneWithSession') : undefined,
-        },
-        {
-          // 0.18.0: "+ minutes" now works for the whole selection — one dialog, one server call,
-          // a per-PC outcome summary (stations without a live session are reported as skipped).
-          id: 'extend',
-          label: `${t('map.addTime')} (${n})`,
-          icon: Plus,
-          bar: true,
-          enabled: canControl && groupWithSession > 0,
-          hint: groupWithSession === 0 ? t('map.noneWithSession') : undefined,
         },
         {
           id: groupUnlockable ? 'unlock' : 'lock',
@@ -536,6 +603,39 @@ export function useStationActions(
         shortcut: 'Enter',
       },
       {
+        id: 'extend',
+        label: t('map.addTime'),
+        icon: Plus,
+        bar: true,
+        // Prepaid and end pay reserve time; open time (postpaid) runs until stopped.
+        enabled: canControl && !!live && live.billingMode !== 'postpaid',
+        hint: live && live.billingMode === 'postpaid' ? t('map.addTimePostpaid') : undefined,
+      },
+      ...(canSell && canControl && offerCount > 0
+        ? [
+            {
+              // 0.36.0: an offer for this PC — it starts, or its session gets the minutes, when
+              // it is paid. Not on open time: that session takes no prepaid minutes.
+              id: 'offer' as const,
+              label: t('map.offer'),
+              icon: Tags,
+              bar: true,
+              enabled: enabled && live?.billingMode !== 'postpaid',
+              hint: live?.billingMode === 'postpaid' ? t('map.addTimePostpaid') : undefined,
+            },
+          ]
+        : []),
+      {
+        // 0.36.0: pay what this PC owes right now — the session goes on (open time can stop).
+        id: 'pay',
+        label: t('map.pay'),
+        icon: Banknote,
+        bar: !!live || payIds.length > 0,
+        enabled: canControl && payIds.length > 0 && groupOwes,
+        tone: 'primary',
+        hint: payIds.length === 0 || !groupOwes ? t('map.payNothing') : undefined,
+      },
+      {
         id: live?.status === 'paused' ? 'resume' : 'pause',
         label: live?.status === 'paused' ? t('sessions.resume') : t('sessions.pause'),
         icon: live?.status === 'paused' ? Play : Pause,
@@ -544,13 +644,12 @@ export function useStationActions(
         tone: 'warning',
       },
       {
-        id: 'extend',
-        label: t('map.addTime'),
-        icon: Plus,
-        bar: true,
-        // Prepaid and end pay reserve time; open time (postpaid) runs until stopped.
-        enabled: canControl && !!live && live.billingMode !== 'postpaid',
-        hint: live && live.billingMode === 'postpaid' ? t('map.addTimePostpaid') : undefined,
+        // 0.36.0: the registered customer of the running session (a debt needs a name).
+        id: 'customer',
+        label: t('map.customer'),
+        icon: UserRound,
+        bar: !!live,
+        enabled: canControl && !!live,
       },
       {
         // 0.20.11: the "−" beside "+ Add time" — minutes come off a running prepaid / end-pay session.
@@ -673,6 +772,8 @@ export function useStationActions(
     unlockable,
     wakeable,
     canControl,
+    canSell,
+    offerCount,
     canPower,
     canRemote,
     canGift,
@@ -688,6 +789,8 @@ export function useStationActions(
     groupWakeable,
     tasksPressed,
     groupTasksPressed,
+    payIds,
+    groupOwes,
   ]);
 
   const primary: StationActionId | null = !station
@@ -751,6 +854,15 @@ export function useStationActions(
         case 'pc-name':
           if (live) setFlow({ kind: 'pc-name', sessionId: live.id });
           break;
+        case 'pay':
+          if (payIds.length > 0) setFlow({ kind: 'pay', sessionIds: payIds });
+          break;
+        case 'customer':
+          setFlow({ kind: 'customer' });
+          break;
+        case 'offer':
+          setFlow({ kind: 'offer' });
+          break;
         case 'tasks':
           // No dialog: the list of programs is the owner's (Settings › Stations), the desk only
           // says "close them". Pressing it again simply runs it once more.
@@ -787,6 +899,7 @@ export function useStationActions(
       multi,
       onDetails,
       navigate,
+      payIds,
     ],
   );
 
@@ -812,6 +925,37 @@ export function useStationActions(
         />
       )}
       {flow.kind === 'paid' && <SessionPaidDialog paid={flow.paid} onFinish={close} />}
+      {flow.kind === 'pay' && (
+        <PaySessionsDialog
+          sessionIds={flow.sessionIds}
+          onClose={close}
+          onPaid={(paid) => {
+            setFlow({ kind: 'paid', paid });
+            refresh();
+          }}
+        />
+      )}
+      {flow.kind === 'customer' && (
+        <SessionCustomerDialog
+          targets={group.flatMap((s) =>
+            s.activeSession
+              ? [
+                  {
+                    sessionId: s.activeSession.id,
+                    code: s.code,
+                    customerId: s.activeSession.customerId,
+                    customerName: s.activeSession.customerName,
+                  },
+                ]
+              : [],
+          )}
+          onClose={close}
+          onDone={() => {
+            setFlow(null);
+            refresh();
+          }}
+        />
+      )}
       {flow.kind === 'end' && (
         <SessionFlow sessionId={flow.sessionId} onClose={close}>
           {(s, elapsed, livePrice) => (
@@ -931,6 +1075,20 @@ export function useStationActions(
             const skipped = result.skipped.length;
             if (applied === 0)
               toast.toast('info', t('map.bulkNone', { skipped, reason: t('map.bulkReasonFirst') }));
+            else if (
+              !gifted &&
+              result.applied.some((a) => (a.laterCents ?? 0) > 0) &&
+              result.totalCents === 0
+            )
+              // 0.36.0: nothing was paid now — the minutes wait on each PC's bill.
+              toast.success(
+                t('map.bulkLaterDone', {
+                  n: applied,
+                  amount: fmt.money(
+                    result.applied.reduce((acc, a) => acc + (a.laterCents ?? 0), 0),
+                  ),
+                }),
+              );
             else
               toast.success(
                 gifted
@@ -979,6 +1137,7 @@ export function useStationActions(
           }
         />
       )}
+      {flow.kind === 'offer' && <OfferSellDialog station={station} onClose={close} />}
       {flow.kind === 'message' && (
         <MessageDialog
           busy={command.isPending || commandMany.isPending}
@@ -1133,7 +1292,10 @@ function QuickStartBody({
   const [creditMode, setCreditMode] = useState<'each' | 'split' | 'none'>('each');
   // 0.33.0: the name this PC shows for the session; blank = the customer's name.
   const [pcLabel, setPcLabel] = useState('');
-  const [customer, setCustomer] = useState<CustomerSummary | null>(null);
+  // 0.42.0: a card scanned a moment ago on this page is the customer this window starts with.
+  const [customer, setCustomer] = useState<CustomerSummary | null>(() =>
+    arrival ? null : takeScannedCustomer(),
+  );
   const [custom, setCustom] = useState('');
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [quoting, setQuoting] = useState(false);
@@ -1147,6 +1309,8 @@ function QuickStartBody({
     totalCents: number;
     /** One bill per start target (same order as `startTargets`); 0 for a PC with paid minutes. */
     bills: number[];
+    /** 0.42.0: whose prices these are (a member pays his own) — priced again when it changes. */
+    customerId: string | null;
   } | null>(null);
   // The booked customer of an arrival, as a full summary (so the session lands on that account).
   const bookedCustomer = useQuery({
@@ -1208,13 +1372,17 @@ function QuickStartBody({
       api<GamingPackageSummary[]>('/pricing/packages', { query: { stationId: priceRef.id } }),
     staleTime: 30_000,
   });
+  // 0.42.0: every price in this window is the customer's — a member sees and pays the price of
+  // his level, from the tiles to the money step.
+  const who = customer ? { customerId: customer.id } : {};
   const quotes = useQueries({
     queries: [
-      { stationId: priceRef.id, billingMode: 'postpaid' as const },
+      { stationId: priceRef.id, billingMode: 'postpaid' as const, ...who },
       ...QUICK.map((minutes) => ({
         stationId: priceRef.id,
         billingMode: 'prepaid' as const,
         minutes,
+        ...who,
       })),
     ].map((body) => ({
       queryKey: ['sessions', 'quote', body],
@@ -1223,18 +1391,39 @@ function QuickStartBody({
     })),
   });
   const openQuote = quotes[0]?.data;
+  // 0.42.0: a package never costs a member more than its minutes at his price, so its tile is
+  // priced for him by the server. Everyone else sees the package's own price, as before.
+  const memberPc = customer?.member?.pcRateCentsPerHour != null;
+  const packageQuotes = useQueries({
+    queries: (memberPc && customer ? (packages.data ?? []) : []).map((pkg) => {
+      const body = {
+        stationId: priceRef.id,
+        billingMode: 'prepaid' as const,
+        packageId: pkg.id,
+        customerId: customer!.id,
+      };
+      return {
+        queryKey: ['sessions', 'quote', body],
+        queryFn: () => api<SessionQuoteResponse>('/sessions/quote', { method: 'POST', body }),
+        staleTime: 15_000,
+      };
+    }),
+  });
+  /** What this customer pays for a package; `null` while his price is being asked. */
+  const packageCents = (pkg: GamingPackageSummary, index: number): number | null =>
+    memberPc ? (packageQuotes[index]?.data?.priceCents ?? null) : pkg.priceCents;
   const customMinutes = Number.parseInt(custom, 10);
   const customValid = Number.isInteger(customMinutes) && customMinutes > 0 && customMinutes <= 1440;
   const customQuote = useQuery({
     queryKey: [
       'sessions',
       'quote',
-      { stationId: priceRef.id, billingMode: 'prepaid', minutes: customMinutes },
+      { stationId: priceRef.id, billingMode: 'prepaid', minutes: customMinutes, ...who },
     ],
     queryFn: () =>
       api<SessionQuoteResponse>('/sessions/quote', {
         method: 'POST',
-        body: { stationId: priceRef.id, billingMode: 'prepaid', minutes: customMinutes },
+        body: { stationId: priceRef.id, billingMode: 'prepaid', minutes: customMinutes, ...who },
       }),
     enabled: customValid,
   });
@@ -1388,34 +1577,80 @@ function QuickStartBody({
    * step. A multi-selection is quoted PC by PC first (each has its own rule) so the step can show
    * the real sum and split the money correctly.
    */
-  const choose = async (body: Record<string, unknown>, label: string, totalCents: number) => {
-    if (!bulk) {
+  /** What each start target pays for `body`, for this customer (0 for minutes paid at the till). */
+  const quoteTargets = (body: Record<string, unknown>, customerId: string | null) =>
+    Promise.all(
+      startTargets.map((s) =>
+        bulk && coveredIds.has(s.id)
+          ? Promise.resolve(0)
+          : api<SessionQuoteResponse>('/sessions/quote', {
+              method: 'POST',
+              body: { stationId: s.id, ...body, ...(customerId ? { customerId } : {}) },
+            }).then((q) => q.priceCents),
+      ),
+    );
+  const choose = async (
+    body: Record<string, unknown>,
+    label: string,
+    /** `null`: not known yet (a member's package whose price is still being asked). */
+    totalCents: number | null,
+  ) => {
+    const customerId = customer?.id ?? null;
+    if (!bulk && totalCents !== null) {
       if (totalCents <= 0) start.mutate({ body });
-      else setPending({ body, label, totalCents, bills: [totalCents] });
+      else setPending({ body, label, totalCents, bills: [totalCents], customerId });
       return;
     }
     setQuoting(true);
     try {
       // A PC that starts with minutes paid at the till has nothing to pay here.
-      const bills = await Promise.all(
-        startTargets.map((s) =>
-          coveredIds.has(s.id)
-            ? Promise.resolve(0)
-            : api<SessionQuoteResponse>('/sessions/quote', {
-                method: 'POST',
-                body: { stationId: s.id, ...body },
-              }).then((q) => q.priceCents),
-        ),
-      );
+      const bills = await quoteTargets(body, customerId);
       const sum = bills.reduce((a, b) => a + b, 0);
-      if (sum <= 0) startAll(body);
-      else setPending({ body, label, totalCents: sum, bills });
+      if (sum <= 0) {
+        if (bulk) startAll(body);
+        else start.mutate({ body });
+      } else setPending({ body, label, totalCents: sum, bills, customerId });
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
     } finally {
       setQuoting(false);
     }
   };
+  // 0.42.0: the customer changed at the money step (picked for "pay later", or his card scanned):
+  // the amount due is asked again for him before any money is taken.
+  const pendingFor = pending?.customerId;
+  const customerIdNow = customer?.id ?? null;
+  useEffect(() => {
+    if (!pending || pendingFor === customerIdNow) return;
+    let stale = false;
+    setQuoting(true);
+    quoteTargets(pending.body, customerIdNow)
+      .then((bills) => {
+        if (stale) return;
+        setPending((p) =>
+          p
+            ? {
+                ...p,
+                bills,
+                totalCents: bills.reduce((a, b) => a + b, 0),
+                customerId: customerIdNow,
+              }
+            : p,
+        );
+      })
+      .catch((err) => {
+        if (stale) return;
+        toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+        setPending(null);
+      })
+      .finally(() => {
+        if (!stale) setQuoting(false);
+      });
+    return () => {
+      stale = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the customer of the step changes
+  }, [pendingFor, customerIdNow]);
 
   if (pending) {
     return (
@@ -1427,9 +1662,15 @@ function QuickStartBody({
             ? t('map.startManyTitle', { n: startTargets.length })
             : t('map.startTitle', { code: station.code })
         }
-        description={
-          bulk ? `${startTargets.map((s) => s.code).join(', ')} · ${pending.label}` : pending.label
-        }
+        description={[
+          bulk ? startTargets.map((s) => s.code).join(', ') : null,
+          pending.label,
+          // 0.42.0: whose price this is — the amount below is his (a member pays his own).
+          customer?.name,
+          customer?.member?.name,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
         size="md"
       >
         {bulk && (
@@ -1446,11 +1687,12 @@ function QuickStartBody({
             ))}
           </ul>
         )}
+        <CardScan onCustomer={setCustomer} />
         <QuickStartTender
           totalCents={pending.totalCents}
           customer={customer}
           onCustomerChange={setCustomer}
-          busy={start.isPending}
+          busy={start.isPending || quoting}
           onBack={() => setPending(null)}
           onStart={(payments, endPay, changeCents) => {
             if (endPay) {
@@ -1532,6 +1774,7 @@ function QuickStartBody({
             </span>
           </label>
         )}
+        <CardScan onCustomer={setCustomer} />
         <div className="row row--between row--wrap" style={{ gap: 10 }}>
           <CustomerPicker
             value={customer}
@@ -1542,6 +1785,7 @@ function QuickStartBody({
             placeholder={t('map.customerPlaceholder')}
             style={{ maxWidth: 260 }}
           />
+          <MemberPriceNote member={openQuote?.member} />
         </div>
         {!bulk && (
           <Field label={t('map.pcNameLabel')} hint={t('map.pcNameHint')}>
@@ -1602,7 +1846,10 @@ function QuickStartBody({
                   <li key={a.target.id} data-testid="bulk-credit-row">
                     <span>{a.target.code}</span>
                     <strong>
-                      {[a.credit!.holderName, t('map.useCreditSub', { n: a.minutes })]
+                      {[
+                        a.credit!.offerName ?? a.credit!.holderName,
+                        t('map.useCreditSub', { n: a.minutes }),
+                      ]
                         .filter(Boolean)
                         .join(' · ')}
                     </strong>
@@ -1636,12 +1883,14 @@ function QuickStartBody({
         {bulk && covered.length > 0 && uncovered.length === 0 ? null : (
           <>
             <div className="start-grid">
+              {/* 0.36.1: minutes paid at the till come first — an offer under its own name, and
+                  the ones the desk cannot tell apart as one tile ("× 3"). */}
               {!bulk &&
-                (credits.data?.credits ?? []).map((cr) => (
+                groupCredits(credits.data?.credits ?? []).map(({ credit: cr, count }) => (
                   <button
                     key={cr.id}
                     type="button"
-                    className="start-tile"
+                    className="start-tile start-tile--paid"
                     disabled={start.isPending || quoting}
                     onClick={() =>
                       start.mutate({
@@ -1655,9 +1904,17 @@ function QuickStartBody({
                     data-testid="start-use-credit"
                   >
                     <Timer size={22} />
-                    <span className="start-tile__title">{t('map.useCredit')}</span>
+                    <span className="start-tile__title">{cr.offerName ?? t('map.useCredit')}</span>
                     <span className="start-tile__sub">
-                      {t('map.useCreditSub', { n: cr.minutesRemaining })}
+                      {[
+                        cr.offerName
+                          ? t('map.useCreditPaid', { n: cr.minutesRemaining })
+                          : t('map.useCreditSub', { n: cr.minutesRemaining }),
+                        creditHolder(cr),
+                        count > 1 ? t('map.useCreditCount', { n: count }) : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </span>
                   </button>
                 ))}
@@ -1676,32 +1933,45 @@ function QuickStartBody({
                 <span className="start-tile__title">{t('map.openTime')}</span>
                 <span className="start-tile__sub">
                   {openQuote?.rule
-                    ? `${fmt.money(openQuote.rule.rateCentsPerHour)}${t('sessions.perHour')}`
+                    ? `${fmt.money(openQuote.terms.rateCentsPerHour)}${t('sessions.perHour')}`
                     : '—'}
                 </span>
               </button>
-              {(packages.data ?? []).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className="start-tile"
-                  disabled={start.isPending || quoting}
-                  onClick={() =>
-                    choose(
-                      { billingMode: 'prepaid', packageId: p.id },
-                      `${p.name} · ${p.durationMinutes} min`,
-                      p.priceCents,
-                    )
-                  }
-                  data-testid="quick-start-package"
-                >
-                  <Timer size={22} />
-                  <span className="start-tile__title">{p.name}</span>
-                  <span className="start-tile__sub">
-                    {p.durationMinutes} min · <strong>{fmt.money(p.priceCents)}</strong>
-                  </span>
-                </button>
-              ))}
+              {(packages.data ?? []).map((p, i) => {
+                const cents = packageCents(p, i);
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className="start-tile"
+                    disabled={start.isPending || quoting}
+                    onClick={() =>
+                      choose(
+                        { billingMode: 'prepaid', packageId: p.id },
+                        `${p.name} · ${p.durationMinutes} min`,
+                        cents,
+                      )
+                    }
+                    data-testid="quick-start-package"
+                  >
+                    <Timer size={22} />
+                    <span className="start-tile__title">{p.name}</span>
+                    <span className="start-tile__sub">
+                      {p.durationMinutes} min ·{' '}
+                      <strong>{cents === null ? '…' : fmt.money(cents)}</strong>
+                      {/* 0.42.0: cheaper for this member than the package's own price. */}
+                      {cents !== null && cents < p.priceCents && (
+                        <>
+                          {' '}
+                          <s className="faint" data-testid="quick-start-package-was">
+                            {fmt.money(p.priceCents)}
+                          </s>
+                        </>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
               {QUICK.map((minutes, i) => {
                 const q = quotes[i + 1]?.data;
                 return (

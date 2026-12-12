@@ -29,10 +29,13 @@ interface TimeQuote {
 const PRESETS = [30, 60, 90, 120];
 
 export function TimeItemDialog({
+  customerId,
   customerName,
   onClose,
   onAdd,
 }: {
+  /** 0.42.0: the customer of the sale — a member is quoted his own price for the hour. */
+  customerId?: string | null;
   customerName?: string | null;
   onClose: () => void;
   onAdd: (item: TimeItemPick) => void;
@@ -47,8 +50,11 @@ export function TimeItemDialog({
   const valid = Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440;
 
   const quote = useQuery({
-    queryKey: ['pos', 'time-quote', minutes],
-    queryFn: () => api<TimeQuote>('/sales/time-quote', { query: { minutes } }),
+    queryKey: ['pos', 'time-quote', minutes, customerId ?? null],
+    queryFn: () =>
+      api<TimeQuote>('/sales/time-quote', {
+        query: { minutes, customerId: customerId ?? undefined },
+      }),
     enabled: valid,
     staleTime: 15_000,
     retry: false,

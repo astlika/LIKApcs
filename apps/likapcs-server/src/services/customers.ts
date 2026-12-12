@@ -3,20 +3,23 @@
  * document sequence so they are unique and stable; a customer with history is archived, never
  * deleted (sales and sessions keep pointing at them).
  */
-import type {
-  CustomerDetail,
-  CustomerListQuery,
-  CustomerPatch,
-  CustomerRequest,
-  CustomerStatus,
-  CustomerSummary,
-  Paginated,
+import {
+  daysBetween,
+  type CustomerDetail,
+  type CustomerListQuery,
+  type CustomerMembership,
+  type CustomerPatch,
+  type CustomerRequest,
+  type CustomerStatus,
+  type CustomerSummary,
+  type Paginated,
 } from '@likapcs/shared';
 import type { DbClient, DbPool, Queryable } from '../db/pool.js';
 import { withTransaction } from '../db/pool.js';
-import { badRequest, conflict, notFound } from '../errors.js';
+import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import { hashPassword } from '../security/password.js';
 import { recordAudit, type AuditActor } from './audit.js';
+import type { MembershipsService } from './memberships.js';
 import type { SalesService } from './sales.js';
 import type { SessionsService } from './sessions.js';
 
@@ -28,6 +31,21 @@ export interface CustomerRow {
   email: string | null;
   membership: string | null;
   membership_until: string | null;
+  membership_type_id: string | null;
+  membership_since: string | null;
+  card_number: string;
+  /** 0.42.0: the customer's level as it is now, with the shop's today (see `CUSTOMER_SELECT`). */
+  membership_type: {
+    id: string;
+    name: string;
+    color: string;
+    pcRate: number | null;
+    discountBp: number;
+    wifiProductId: string | null;
+    wifiProductName: string | null;
+    today: string;
+    wifiUsed: boolean;
+  } | null;
   discount_bp: number;
   loyalty_points: number;
   wallet_balance_cents: string;
@@ -42,9 +60,39 @@ export interface CustomerRow {
   updated_at: Date;
 }
 
-/** The `CustomerSummary` projection — shared with the wallet / statement services. */
+/** What the signed-in user may do beyond `customers.manage`. */
+export interface CustomerWriteOptions {
+  /**
+   * 0.42.0: give a level, take it away or move its last day by hand, with no sale. Needs
+   * `pricing.manage` (owner, administrator, manager): a cashier sells the level at the till, so
+   * its price is in the drawer.
+   */
+  mayGiveLevels?: boolean;
+}
+
+const levelByHandRefused = () =>
+  forbidden('A membership level is sold at the till; setting it by hand needs pricing.manage', {
+    code: 'MEMBERSHIP_BY_HAND',
+    field: 'membershipTypeId',
+  });
+
+/**
+ * The `CustomerSummary` projection — shared with the wallet / statement services.
+ * 0.42.0: the level comes as one JSON column from a sub-select, so the statement stays a plain
+ * select of `customers c` (callers append `WHERE … FOR UPDATE`).
+ */
 export const CUSTOMER_SELECT = `
   SELECT c.id, c.code, c.name, c.phone, c.email, c.membership, to_char(c.membership_until, 'YYYY-MM-DD') AS membership_until,
+         c.membership_type_id, to_char(c.membership_since, 'YYYY-MM-DD') AS membership_since, c.card_number,
+         (SELECT json_build_object(
+                   'id', t.id, 'name', t.name, 'color', t.color,
+                   'pcRate', t.pc_rate_cents_per_hour, 'discountBp', t.product_discount_bp,
+                   'wifiProductId', t.wifi_product_id,
+                   'wifiProductName', (SELECT wp.name FROM products wp WHERE wp.id = t.wifi_product_id),
+                   'today', to_char(shop_today(), 'YYYY-MM-DD'),
+                   'wifiUsed', EXISTS (SELECT 1 FROM membership_wifi_grants g
+                                        WHERE g.customer_id = c.id AND g.day = shop_today()))
+            FROM membership_types t WHERE t.id = c.membership_type_id) AS membership_type,
          c.discount_bp, c.loyalty_points, c.wallet_balance_cents, c.balance_due_cents, c.credit_limit_cents, c.notes,
          c.status, c.login_username, c.login_enabled, c.last_login_at, c.created_at, c.updated_at
     FROM customers c`;
@@ -54,7 +102,31 @@ export function toCustomerSummary(r: CustomerRow): CustomerSummary {
   return toSummary(r);
 }
 
+/** The level as it counts today: null when there is none or its last day has passed. */
+function memberOf(r: CustomerRow): { member: CustomerMembership | null; expired: boolean } {
+  const t = r.membership_type;
+  if (!t) return { member: null, expired: false };
+  const until = r.membership_until;
+  if (until !== null && until < t.today) return { member: null, expired: true };
+  return {
+    expired: false,
+    member: {
+      typeId: t.id,
+      name: t.name,
+      color: t.color,
+      until,
+      daysLeft: until === null ? null : daysBetween(t.today, until) + 1,
+      pcRateCentsPerHour: t.pcRate === null ? null : Number(t.pcRate),
+      productDiscountBp: t.discountBp,
+      wifiProductId: t.wifiProductId,
+      wifiProductName: t.wifiProductName,
+      wifiUsedToday: t.wifiProductId ? t.wifiUsed : null,
+    },
+  };
+}
+
 function toSummary(r: CustomerRow): CustomerSummary {
+  const { member, expired } = memberOf(r);
   return {
     id: r.id,
     code: r.code,
@@ -63,6 +135,11 @@ function toSummary(r: CustomerRow): CustomerSummary {
     email: r.email,
     membership: r.membership,
     membershipUntil: r.membership_until,
+    membershipTypeId: r.membership_type_id,
+    membershipSince: r.membership_since,
+    member,
+    membershipExpired: expired,
+    cardNumber: r.card_number,
     discountBp: r.discount_bp,
     loyaltyPoints: r.loyalty_points,
     walletBalanceCents: Number(r.wallet_balance_cents),
@@ -160,6 +237,7 @@ export class CustomersService {
     private readonly pool: DbPool,
     private readonly sales: SalesService,
     private readonly sessions: SessionsService,
+    private readonly memberships: MembershipsService,
   ) {}
 
   async list(query: CustomerListQuery): Promise<Paginated<CustomerSummary>> {
@@ -173,8 +251,11 @@ export class CustomersService {
     }
     if (query.q) {
       params.push(`%${query.q}%`);
+      // 0.42.0: the number on the card finds its customer too (typed, with or without spaces).
+      params.push(query.q.replace(/\s+/g, ''));
       where.push(
-        `(c.name ILIKE $${params.length} OR c.code ILIKE $${params.length} OR c.phone ILIKE $${params.length} OR c.email ILIKE $${params.length})`,
+        `(c.name ILIKE $${params.length - 1} OR c.code ILIKE $${params.length - 1} OR c.phone ILIKE $${params.length - 1}
+          OR c.email ILIKE $${params.length - 1} OR c.card_number = $${params.length})`,
       );
     }
     const sql = `WHERE ${where.join(' AND ')}`;
@@ -197,6 +278,39 @@ export class CustomersService {
   async get(id: string, db: Queryable = this.pool): Promise<CustomerSummary | null> {
     const r = await db.query<CustomerRow>(`${SELECT} WHERE c.id = $1`, [id]);
     return r.rows[0] ? toSummary(r.rows[0]) : null;
+  }
+
+  /**
+   * 0.42.0: the customer a scanned card belongs to — by the number on the card, or by the
+   * customer code (an older card, or the code typed by hand). Archived customers are not found.
+   */
+  async byCard(code: string): Promise<CustomerSummary | null> {
+    const wanted = code.trim();
+    if (!wanted) return null;
+    const r = await this.pool.query<CustomerRow>(
+      `${SELECT} WHERE c.status <> 'archived' AND (c.card_number = $1 OR lower(c.code) = lower($1))
+        ORDER BY (c.card_number = $1) DESC LIMIT 1`,
+      [wanted],
+    );
+    return r.rows[0] ? toSummary(r.rows[0]) : null;
+  }
+
+  /** 0.42.0: a new number for a lost card. The old one stops finding the customer at once. */
+  async renewCard(id: string, actor: AuditActor): Promise<CustomerSummary> {
+    await withTransaction(this.pool, async (client) => {
+      const r = await client.query<{ card_number: string }>(
+        'UPDATE customers SET card_number = new_customer_card_number() WHERE id = $1 RETURNING card_number',
+        [id],
+      );
+      if (!r.rows[0]) throw notFound('Customer');
+      await recordAudit(client, actor, {
+        action: 'customer.card_renewed',
+        entityType: 'customer',
+        entityId: id,
+        severity: 'warning',
+      });
+    });
+    return (await this.get(id))!;
   }
 
   async detail(id: string): Promise<CustomerDetail | null> {
@@ -236,7 +350,12 @@ export class CustomersService {
     };
   }
 
-  async create(input: CustomerRequest, actor: AuditActor): Promise<CustomerSummary> {
+  async create(
+    input: CustomerRequest,
+    actor: AuditActor,
+    options: CustomerWriteOptions = {},
+  ): Promise<CustomerSummary> {
+    if (input.membershipTypeId && !options.mayGiveLevels) throw levelByHandRefused();
     const id = await withTransaction(this.pool, async (client) => {
       const code = input.code?.trim() || (await nextCustomerCode(client));
       const dup = await client.query('SELECT 1 FROM customers WHERE lower(code) = lower($1)', [
@@ -252,8 +371,9 @@ export class CustomersService {
           input.name,
           input.phone || null,
           input.email || null,
-          input.membership || null,
-          input.membershipUntil ?? null,
+          // With a level the label and the date are the level's (set below).
+          input.membershipTypeId ? null : input.membership || null,
+          input.membershipTypeId ? null : (input.membershipUntil ?? null),
           input.discountBp,
           input.notes || null,
           input.status,
@@ -262,6 +382,15 @@ export class CustomersService {
         ],
       );
       await applyLogin(client, r.rows[0]!.id, input, { login_username: null, has_hash: false });
+      // 0.42.0: a level chosen in the form — held from today, with no sale.
+      if (input.membershipTypeId) {
+        await this.memberships.setManually(client, {
+          customerId: r.rows[0]!.id,
+          typeId: input.membershipTypeId,
+          until: input.membershipUntil,
+          actor,
+        });
+      }
       await recordAudit(client, actor, {
         action: 'customer.create',
         entityType: 'customer',
@@ -273,13 +402,42 @@ export class CustomersService {
     return (await this.get(id))!;
   }
 
-  async update(id: string, patch: CustomerPatch, actor: AuditActor): Promise<CustomerSummary> {
+  async update(
+    id: string,
+    patch: CustomerPatch,
+    actor: AuditActor,
+    options: CustomerWriteOptions = {},
+  ): Promise<CustomerSummary> {
     await withTransaction(this.pool, async (client) => {
       const current = await client.query<CustomerRow & { has_hash: boolean }>(
-        `${SELECT.replace('c.last_login_at,', 'c.last_login_at, (c.login_password_hash IS NOT NULL) AS has_hash,')} WHERE c.id = $1 FOR UPDATE`,
+        `${SELECT.replace('c.last_login_at,', 'c.last_login_at, (c.login_password_hash IS NOT NULL) AS has_hash,')} WHERE c.id = $1 FOR UPDATE OF c`,
         [id],
       );
       if (!current.rows[0]) throw notFound('Customer');
+      // 0.42.0: the level first, from what the customer held before this change — set or taken
+      // away in the form, or only its last day moved (a program that does not send the level
+      // sends the date alone). It writes the level, the label, the dates and the history.
+      const held = current.rows[0].membership_type_id;
+      const level =
+        patch.membershipTypeId !== undefined
+          ? { typeId: patch.membershipTypeId, until: patch.membershipUntil }
+          : held && patch.membershipUntil !== undefined
+            ? { typeId: held, until: patch.membershipUntil }
+            : null;
+      // A level costs money: whoever may only register customers sells it at the till. The form
+      // sends back what it was given, so only a real change is refused.
+      const changes =
+        level !== null &&
+        (level.typeId !== held ||
+          // (Without a level the date is the free label's own, as it always was.)
+          (level.typeId !== null &&
+            level.until !== undefined &&
+            level.until !== current.rows[0].membership_until));
+      if (changes && !options.mayGiveLevels) throw levelByHandRefused();
+      if (level) await this.memberships.setManually(client, { customerId: id, ...level, actor });
+      // The label and the date of a customer who holds a level are the level's own: the free
+      // text of the form counts only for a customer without one.
+      const ownLabel = !(level ? level.typeId : held);
       if (patch.code !== undefined && patch.code.trim()) {
         const dup = await client.query(
           'SELECT 1 FROM customers WHERE lower(code) = lower($1) AND id <> $2',
@@ -309,9 +467,9 @@ export class CustomersService {
           patch.phone || null,
           patch.email !== undefined,
           patch.email || null,
-          patch.membership !== undefined,
+          ownLabel && patch.membership !== undefined,
           patch.membership || null,
-          patch.membershipUntil !== undefined,
+          ownLabel && patch.membershipUntil !== undefined,
           patch.membershipUntil ?? null,
           patch.discountBp ?? null,
           patch.notes !== undefined,

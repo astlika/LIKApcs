@@ -13,6 +13,10 @@
  * `pos.auto_print_receipt` is on. Tenders come from the shared `TenderPanel`: cash only unless
  * `pos.card_payments` is on; "pay later" (a customer debt with a due date) when the cashier's role
  * has `debts.give` and a customer is attached to the sale (a new customer can be added inline by name).
+ *
+ * 0.42.0 — memberships: a scanned customer card puts its customer on the sale (name and level
+ * shown); a member's prices are previewed line by line; a level is sold as a line of the sale
+ * and a member's free internet code of the day is a line at 0.00.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -30,13 +34,19 @@ import {
   X,
   Users,
   CalendarClock,
+  IdCard,
+  Tags,
+  Wifi,
 } from 'lucide-react';
 import {
   PERMISSIONS,
+  formatCardNumber,
+  isCustomerCardNumber,
   parseMoneyInput,
   customerDiscountCents,
   type CategorySummary,
   type CustomerSummary,
+  type OfferSummary,
   type ProductLookupResponse,
   type ProductSummary,
   type SettingsMap,
@@ -62,10 +72,18 @@ import { OfflineQueueBar } from '../components/pos/OfflineQueueBar';
 import { printOfflineSlip } from '../lib/offline-receipt';
 import {
   addFreeItem,
+  addMemberWifi,
+  addOfferChecked,
   addTimeItem,
   addToCart,
   addToCartChecked,
+  customerDiscounts,
+  isMemberWifiLine,
+  memberWifiOffer,
+  membershipLineOf,
+  setMembershipItem,
   setQuantityChecked,
+  withCustomer,
   type StockRefusal,
   cartItemCount,
   cartToRequest,
@@ -74,6 +92,9 @@ import {
   pcItemsFromCart,
   type PcTarget,
   emptyCart,
+  hasInternetAccess,
+  hasOffer,
+  isInternetAccess,
   lineKey,
   lineName,
   removeLine,
@@ -82,6 +103,17 @@ import {
   type CartLine,
   unitPriceOf,
 } from '../lib/cart';
+import { percentText, previewPeriod, shopToday } from '../lib/membership';
+import {
+  MemberBenefits,
+  useCardGreeting,
+  useCardLookup,
+  useMembershipTypes,
+} from '../components/memberships/Memberships';
+import {
+  MembershipSellDialog,
+  membershipErrorText,
+} from '../components/memberships/MembershipTypes';
 import { FreeItemDialog } from '../components/pos/FreeItemDialog';
 import { AddonDialog } from '../components/pos/AddonDialog';
 import { TimeItemDialog } from '../components/pos/TimeItemDialog';
@@ -106,6 +138,15 @@ import {
   Kbd,
   Loading,
 } from '../components/ui/primitives';
+import { AwaitingPaymentStrip } from '../components/sessions/AwaitingPayment';
+import { InternetBar } from '../components/pos/InternetBar';
+import {
+  announceOfferStarts,
+  announceOfferWaiting,
+  offerContents,
+  refreshAfterOfferSale,
+  useOffers,
+} from '../components/pos/Offers';
 
 /** 0.27.4: the PCs the desk can put products on: running, paused, or ended and not yet paid. */
 async function fetchPcTargets(): Promise<PcTarget[]> {
@@ -133,6 +174,7 @@ async function fetchPcTargets(): Promise<PcTarget[]> {
 
 const PC_BLOCK_KEYS = {
   notPc: 'pos.pcBlock.notPc',
+  internet: 'pos.pcBlock.internet',
   addons: 'pos.pcBlock.addons',
   whole: 'pos.pcBlock.whole',
   discount: 'pos.pcBlock.discount',
@@ -170,7 +212,7 @@ export function PosPage() {
   // The payment dialog's first mode: "Add to debt" (F7) opens it on pay later (0.20.8).
   const [payStart, setPayStart] = useState<TenderMode>('cash');
   const [dialog, setDialog] = useState<
-    'payment' | 'confirmNew' | 'suspended' | 'freeItem' | 'timeItem' | null
+    'payment' | 'confirmNew' | 'suspended' | 'freeItem' | 'timeItem' | 'membership' | null
   >(null);
   // 0.19.1: a product with extras opens the extras dialog before it is added to the cart.
   const [addonPick, setAddonPick] = useState<{
@@ -178,6 +220,9 @@ export function PosPage() {
     quantityMilli: number;
   } | null>(null);
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
+  // 0.36.0: offers. `offersOnly`: the "Ofertat" chip — the grid shows the offers alone.
+  const [offersOnly, setOffersOnly] = useState(false);
+  const offers = useOffers('active');
   const searchRef = useRef<HTMLInputElement>(null);
   // Keep the scan field focused whenever nothing else needs the keyboard, so the next scan (or
   // typed code) always has somewhere to go. Deferred: dialogs are still unmounting when called.
@@ -222,7 +267,6 @@ export function PosPage() {
     staleTime: 10_000,
   });
 
-  const totals = useMemo(() => cartTotals(cart, customer?.discountBp ?? 0), [cart, customer]);
   const canGiveDebt = can(PERMISSIONS.DEBTS_GIVE);
   // The customer as the server has him now: his debt and balance move with every sale, so the cart
   // never shows the numbers from when he was picked (0.20.8).
@@ -234,6 +278,25 @@ export function PosPage() {
   });
   const shownCustomer =
     customer && liveCustomer.data?.id === customer.id ? liveCustomer.data : customer;
+  // 0.42.0: the preview counts with what the customer holds today (his level's product discount
+  // line by line, or else his own discount on the sale), as the server will.
+  const totals = useMemo(
+    () => cartTotals(cart, ...customerDiscounts(shownCustomer)),
+    [cart, shownCustomer],
+  );
+  // The levels on sale (the "Anëtarësi" button shows only when there is one), and the shop's day.
+  const levels = useMembershipTypes('active');
+  const today = shopToday(useAppSettings()['locale.timezone']);
+  const membershipLine = membershipLineOf(cart);
+  const wifiOffer = memberWifiOffer(shownCustomer);
+  /** Another customer on the sale (or none): a free code goes with the member it was for. */
+  const changeCustomer = useCallback(
+    (c: CustomerSummary | null) => {
+      setCustomer(c);
+      setCart((prev) => withCustomer(prev, c));
+    },
+    [setCart, setCustomer],
+  );
   const resetCart = useCallback(() => {
     setCart(emptyCart());
     setCustomer(null);
@@ -253,6 +316,11 @@ export function PosPage() {
         toast.error(t('pos.staffNoFreeItems'));
         return;
       }
+      // 0.34.0: a staff purchase shows no code; internet access is an ordinary sale.
+      if (hasInternetAccess(cart)) {
+        toast.error(t('pos.staffNoInternet'));
+        return;
+      }
       setCart((c) => ({
         ...c,
         staff: true,
@@ -268,7 +336,17 @@ export function PosPage() {
   // 0.33.4: a product that may not go below zero is not put in the sale beyond its stock — by a
   // click, a search, a barcode or a typed quantity. Products allowed below zero are not limited.
   const stockRefused = useCallback(
-    (refusal: StockRefusal) => {
+    (refusal: StockRefusal, internet = false) => {
+      // 0.34.0: for internet access the stock is the codes that are left.
+      if (internet) {
+        toast.error(
+          refusal.stockMilli > 0
+            ? t('pos.codesOnly', { n: refusal.stockMilli / 1000, name: refusal.productName })
+            : t('pos.codesNone', { name: refusal.productName }),
+          t('pos.codesRefill'),
+        );
+        return;
+      }
       toast.error(
         refusal.stockMilli > 0
           ? t('pos.stockOnly', { n: refusal.stockMilli / 1000, name: refusal.productName })
@@ -299,9 +377,18 @@ export function PosPage() {
   const add = useCallback(
     (product: ProductSummary, quantityMilli = 1000) => {
       if (!product.isActive) return;
+      // 0.34.0: an internet code is handed over when a sale is paid at the till — so it never
+      // goes on a staff purchase or on a PC's bill.
+      if (isInternetAccess(product) && (latestCart.current.staff || latestCart.current.pc)) {
+        toast.error(
+          latestCart.current.staff ? t('pos.staffNoInternet') : t('pos.pcBlock.internet'),
+        );
+        focusSearch();
+        return;
+      }
       const checked = addToCartChecked(latestCart.current, product, quantityMilli);
       if (checked.refused) {
-        stockRefused(checked.refused);
+        stockRefused(checked.refused, isInternetAccess(product));
         focusSearch();
         return;
       }
@@ -313,13 +400,13 @@ export function PosPage() {
       setCart((c) => addToCartChecked(c, product, quantityMilli).cart);
       focusSearch();
     },
-    [focusSearch, setCart, stockRefused],
+    [focusSearch, setCart, stockRefused, t, toast],
   );
   const addWithExtras = useCallback(
     (product: ProductSummary, quantityMilli: number, addonIds: readonly string[]) => {
       const checked = addToCartChecked(latestCart.current, product, quantityMilli, addonIds);
       if (checked.refused) {
-        stockRefused(checked.refused);
+        stockRefused(checked.refused, isInternetAccess(product));
         return;
       }
       latestCart.current = checked.cart;
@@ -327,10 +414,35 @@ export function PosPage() {
     },
     [setCart, stockRefused],
   );
+  // 0.36.0: an offer goes in at its one price. 0.36.1: with one click, like a product — nothing
+  // is asked; its PC minutes wait at the desk as paid time until a PC is started with them.
+  const addOffer = useCallback(
+    (offer: OfferSummary) => {
+      // An offer is paid at the till: never on a staff purchase, never on a PC's bill.
+      if (latestCart.current.staff || latestCart.current.pc) {
+        toast.error(latestCart.current.staff ? t('offers.noStaff') : t('offers.noPcBill'));
+        focusSearch();
+        return;
+      }
+      const checked = addOfferChecked(latestCart.current, { offer, taxRateBp: defaultTaxBp });
+      if (checked.refused) {
+        stockRefused(checked.refused);
+        focusSearch();
+        return;
+      }
+      latestCart.current = checked.cart;
+      setCart((c) => addOfferChecked(c, { offer, taxRateBp: defaultTaxBp }).cart);
+      focusSearch();
+    },
+    [defaultTaxBp, focusSearch, setCart, stockRefused, t, toast],
+  );
   const changeQuantity = useCallback(
     (key: string, quantityMilli: number) => {
       const checked = setQuantityChecked(latestCart.current, key, quantityMilli);
-      if (checked.refused) stockRefused(checked.refused);
+      if (checked.refused) {
+        const line = latestCart.current.lines.find((l) => lineKey(l) === key);
+        stockRefused(checked.refused, line?.kind === 'product' && isInternetAccess(line.product));
+      }
       latestCart.current = checked.cart;
       setCart((c) => setQuantityChecked(c, key, quantityMilli).cart);
     },
@@ -360,11 +472,92 @@ export function PosPage() {
       setSearch('');
       toast.error(
         err instanceof ApiError && err.status === 404
-          ? t('pos.scanUnknown', { code })
+          ? isCustomerCardNumber(code)
+            ? t('memberships.scan.unknown', { code: formatCardNumber(code) })
+            : t('pos.scanUnknown', { code })
           : t('common.errorGeneric'),
       );
     },
   });
+
+  // 0.42.0: a customer card. A code with the shape of a card is asked about as a card first: the
+  // customer goes on the sale and the till says who he is and what he holds. A code nobody
+  // holds as a card may still be a product's, so it is looked up as one.
+  const lookupCard = useCardLookup();
+  const greetCard = useCardGreeting();
+  const scanCard = useCallback(
+    async (code: string) => {
+      const found = await lookupCard(code, { quietUnknown: true });
+      if (found === 'unknown') {
+        lookup.mutate(code);
+        return;
+      }
+      setSearch('');
+      if (!found) return;
+      if (latestCart.current.staff || latestCart.current.pc) {
+        toast.error(t('memberships.scan.notHere'), found.name);
+        return;
+      }
+      changeCustomer(found);
+      greetCard(found);
+    },
+    [changeCustomer, greetCard, lookup, lookupCard, t, toast],
+  );
+  // The member's free internet code of the day: a line at 0.00, paid with the rest of the sale.
+  const addFreeWifi = useCallback(async () => {
+    if (!wifiOffer || wifiOffer.usedToday) return;
+    try {
+      const product = await api<ProductSummary>(`/products/${wifiOffer.productId}`);
+      const checked = addMemberWifi(latestCart.current, product);
+      if (checked.refused) {
+        stockRefused(checked.refused, true);
+        return;
+      }
+      latestCart.current = checked.cart;
+      setCart((c) => addMemberWifi(c, product).cart);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+    } finally {
+      focusSearch();
+    }
+  }, [focusSearch, setCart, stockRefused, t, toast, wifiOffer]);
+  // PC time in the cart costs what its customer pays: it is quoted again when the customer of
+  // the sale changes (the server quotes it once more when the sale is made).
+  const timeLinesKey = cart.lines
+    .flatMap((l) => (l.kind === 'time' && !l.stationId ? [`${l.key}:${l.minutes}`] : []))
+    .join('|');
+  useEffect(() => {
+    const lines = latestCart.current.lines.flatMap((l) =>
+      l.kind === 'time' && !l.stationId ? [l] : [],
+    );
+    if (lines.length === 0) return;
+    let stale = false;
+    void Promise.all(
+      lines.map((l) =>
+        api<{ priceCents: number }>('/sales/time-quote', {
+          query: { minutes: l.minutes, customerId: cart.customerId ?? undefined },
+        })
+          .then((q) => [l.key, q.priceCents] as const)
+          .catch(() => null),
+      ),
+    ).then((quoted) => {
+      if (stale) return;
+      const prices = new Map(quoted.flatMap((q) => (q ? [q] : [])));
+      setCart((c) => {
+        let changed = false;
+        const next = c.lines.map((l) => {
+          const price = l.kind === 'time' ? prices.get(l.key) : undefined;
+          if (l.kind !== 'time' || price === undefined || price === l.unitPriceCents) return l;
+          changed = true;
+          return { ...l, unitPriceCents: price };
+        });
+        return changed ? { ...c, lines: next } : c;
+      });
+    });
+    return () => {
+      stale = true;
+    };
+  }, [cart.customerId, timeLinesKey, setCart]);
 
   // Scans are caught page-wide, whatever has the focus. A scan on the "sale completed" screen
   // starts the next sale with that product; a scan while a dialog asks a question dismisses it;
@@ -373,9 +566,10 @@ export function PosPage() {
     (code: string) => {
       if (receipt) finishSale();
       else if (dialog === 'confirmNew' || dialog === 'suspended') setDialog(null);
-      lookup.mutate(code);
+      if (isCustomerCardNumber(code)) void scanCard(code);
+      else lookup.mutate(code);
     },
-    [receipt, dialog, finishSale, lookup],
+    [receipt, dialog, finishSale, lookup, scanCard],
   );
   useBarcodeScanner({ onScan, focusTarget: searchRef });
 
@@ -469,7 +663,7 @@ export function PosPage() {
           if (value.trim()) return;
         }
         e.preventDefault();
-        if (cart.lines.length && !receipt && !dialog) {
+        if (cart.lines.length && !receipt && !dialog && !(membershipLine && !customer)) {
           // The payment dialog mounts synchronously (discrete event): stop the same Enter from
           // reaching its own listener and completing the sale in one go.
           e.stopPropagation();
@@ -480,7 +674,16 @@ export function PosPage() {
     };
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
-  }, [cart.lines.length, cart.staff, receipt, dialog, resetCart, customer, canGiveDebt]);
+  }, [
+    cart.lines.length,
+    cart.staff,
+    receipt,
+    dialog,
+    resetCart,
+    customer,
+    canGiveDebt,
+    membershipLine,
+  ]);
 
   // Typed text confirmed with Enter (scanner bursts never get here — `useBarcodeScanner` takes
   // them first): a code is looked up exactly, otherwise the single visible match is added.
@@ -489,7 +692,9 @@ export function PosPage() {
     e.preventDefault();
     const code = search.trim();
     if (!code) return;
-    if (/^[A-Za-z0-9._-]{3,64}$/.test(code)) {
+    if (isCustomerCardNumber(code)) {
+      void scanCard(code);
+    } else if (/^[A-Za-z0-9._-]{3,64}$/.test(code)) {
       lookup.mutate(code);
     } else if (products.data?.items.length === 1) {
       add(products.data.items[0]!);
@@ -545,16 +750,28 @@ export function PosPage() {
   // (the server decides at payment time), the grid is only the browsing surface.
   const hideOut = settings.data?.['pos.hide_out_of_stock'] ?? true;
   const list = useMemo(() => {
+    // "Ofertat" alone: no product tiles.
+    if (offersOnly) return [];
     const items = products.data?.items ?? [];
     return hideOut
       ? items.filter((p) => !(p.trackStock && !p.allowNegativeStock && p.stockMilli <= 0))
       : items;
-  }, [products.data, hideOut]);
+  }, [products.data, hideOut, offersOnly]);
+  // 0.36.0: the offers come first in the grid — under "All" and under "Ofertat", and by search.
+  const offerTiles = useMemo(() => {
+    if (cart.staff || cart.pc || (!offersOnly && categoryId !== null)) return [];
+    const wanted = gridSearch.toLowerCase();
+    return (offers.data ?? []).filter(
+      (o) => wanted === '' || o.name.toLowerCase().includes(wanted),
+    );
+  }, [offers.data, offersOnly, categoryId, gridSearch, cart.staff, cart.pc]);
 
   return (
     <div className="pos">
       <section className="pos__catalog">
         <OfflineQueueBar />
+        {/* 0.36.0: a PC bill that waits reaches the till here too, not only on the Stations page. */}
+        <AwaitingPaymentStrip testId="pos-awaiting" compact />
         <div className="pos__search">
           <ScanLine size={18} className="muted" />
           <input
@@ -582,11 +799,28 @@ export function PosPage() {
           <button
             type="button"
             className="chip"
-            aria-pressed={categoryId === null}
-            onClick={() => setCategoryId(null)}
+            aria-pressed={categoryId === null && !offersOnly}
+            onClick={() => {
+              setCategoryId(null);
+              setOffersOnly(false);
+            }}
           >
             {t('pos.allCategories')}
           </button>
+          {(offers.data?.length ?? 0) > 0 && !cart.staff && !cart.pc && (
+            <button
+              type="button"
+              className="chip chip--offers"
+              aria-pressed={offersOnly}
+              onClick={() => {
+                setCategoryId(null);
+                setOffersOnly(true);
+              }}
+              data-testid="pos-offers-chip"
+            >
+              <Tags size={13} /> {t('offers.chip')}
+            </button>
+          )}
           {(categories.data ?? [])
             .filter((c) => c.isActive)
             .map((c) => (
@@ -594,22 +828,78 @@ export function PosPage() {
                 key={c.id}
                 type="button"
                 className="chip"
-                aria-pressed={categoryId === c.id}
+                aria-pressed={categoryId === c.id && !offersOnly}
                 style={c.color ? { borderColor: c.color } : undefined}
-                onClick={() => setCategoryId(c.id)}
+                onClick={() => {
+                  setCategoryId(c.id);
+                  setOffersOnly(false);
+                }}
               >
                 {c.name}
               </button>
             ))}
         </div>
         {products.isLoading && <Loading />}
-        {products.isSuccess && list.length === 0 && (
+        {products.isSuccess && list.length === 0 && offerTiles.length === 0 && (
           <EmptyState
             icon={<ShoppingCart size={22} />}
             title={search ? t('pos.noMatches') : t('pos.noProducts')}
           />
         )}
         <div className="pos__grid">
+          {offerTiles.map((o) => (
+            <button
+              key={`offer:${o.id}`}
+              type="button"
+              className="tile tile--offer"
+              disabled={!o.available}
+              onClick={() => addOffer(o)}
+              data-testid="pos-offer-tile"
+            >
+              <div className="tile__head">
+                {o.items[0]?.imageUrl && (
+                  <div className="tile__image" aria-hidden>
+                    <img
+                      src={fileUrl(o.items[0].imageThumbUrl ?? o.items[0].imageUrl) ?? undefined}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  </div>
+                )}
+                <div className="tile__name" title={`${o.name} — ${offerContents(o)}`}>
+                  <span className="tile__offer">
+                    <Tags size={11} /> {t('offers.badge')}
+                  </span>
+                  {o.name}
+                </div>
+              </div>
+              <div className="tile__meta">
+                <span className="num">
+                  {o.minutes === 0 && o.productsCents > o.priceCents && (
+                    <>
+                      <s className="faint">{fmt.money(o.productsCents)}</s>{' '}
+                    </>
+                  )}
+                  <strong>{fmt.money(o.priceCents)}</strong>
+                </span>
+                {/* 0.36.1: how many of it the stock covers, like the stock on a product tile. */}
+                {!o.available ? (
+                  <span className="tile__stock text-danger">{t('offers.unavailable')}</span>
+                ) : (
+                  o.stockUnits !== null &&
+                  o.stockUnits !== undefined && (
+                    <span
+                      className={`tile__stock ${o.stockUnits <= 0 ? 'text-warning' : 'faint'}`}
+                      data-testid="pos-offer-stock"
+                    >
+                      {t('pos.stockLeft', { n: o.stockUnits })}
+                    </span>
+                  )
+                )}
+              </div>
+            </button>
+          ))}
           {list.map((p) => {
             const out = p.trackStock && !p.allowNegativeStock && p.stockMilli <= 0;
             return (
@@ -626,10 +916,19 @@ export function PosPage() {
                 <div className="tile__head">
                   {p.imageUrl && (
                     <div className="tile__image" aria-hidden>
-                      <img src={fileUrl(p.imageUrl) ?? undefined} alt="" loading="lazy" />
+                      {/* 0.37.0: the small copy when there is one (see lib/thumbs). */}
+                      <img
+                        src={fileUrl(p.imageThumbUrl ?? p.imageUrl) ?? undefined}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                      />
                     </div>
                   )}
                   <div className="tile__name" title={p.name}>
+                    {isInternetAccess(p) && (
+                      <Wifi size={13} className="tile__wifi" aria-label={t('internet.badge')} />
+                    )}
                     {p.name}
                   </div>
                 </div>
@@ -646,7 +945,13 @@ export function PosPage() {
                     <span
                       className={`tile__stock ${out ? 'text-danger' : p.lowStock ? 'text-warning' : 'faint'}`}
                     >
-                      {out ? t('pos.outOfStock') : t('pos.stockLeft', { n: p.stockMilli / 1000 })}
+                      {isInternetAccess(p)
+                        ? out
+                          ? t('pos.codesOut')
+                          : t('pos.codesLeft', { n: p.stockMilli / 1000 })
+                        : out
+                          ? t('pos.outOfStock')
+                          : t('pos.stockLeft', { n: p.stockMilli / 1000 })}
                     </span>
                   )}
                 </div>
@@ -654,6 +959,8 @@ export function PosPage() {
             );
           })}
         </div>
+        {/* 0.36.0: the internet packages, always in sight under the products. */}
+        {!cart.staff && <InternetBar onPick={(pkg) => add(pkg.product)} />}
       </section>
 
       <aside
@@ -679,6 +986,18 @@ export function PosPage() {
                 aria-label={t('pos.freeItem')}
               >
                 <Tag size={14} />
+              </Button>
+            )}
+            {!cart.staff && !cart.pc && (levels.data?.length ?? 0) > 0 && (
+              <Button
+                size="sm"
+                variant={membershipLine ? 'primary' : 'ghost'}
+                onClick={() => setDialog('membership')}
+                data-testid="pos-membership"
+                title={t('memberships.pos.sell')}
+                aria-label={t('memberships.pos.sell')}
+              >
+                <IdCard size={14} />
               </Button>
             )}
             {flags.timeItems && !cart.pc && (
@@ -752,13 +1071,39 @@ export function PosPage() {
           <div className="pos__customer" id="pos-cart-customer">
             <CustomerPicker
               value={shownCustomer}
-              onChange={(c) => {
-                setCustomer(c);
-                setCart((prev) => ({ ...prev, customerId: c?.id ?? null }));
-              }}
+              onChange={changeCustomer}
               placeholder={t('pos.customerPlaceholder')}
               showAccount
             />
+            {/* 0.42.0: what the customer holds, and his free internet code of the day. */}
+            {shownCustomer?.member && (
+              <div className="pos__member" data-testid="pos-member">
+                <span className="faint num">
+                  {shownCustomer.member.until
+                    ? t('memberships.pos.until', { date: fmt.date(shownCustomer.member.until) })
+                    : t('memberships.noEnd')}
+                </span>
+                <MemberBenefits
+                  level={shownCustomer.member}
+                  wifiUsed={shownCustomer.member.wifiUsedToday}
+                />
+                {wifiOffer && !wifiOffer.usedToday && !cart.lines.some(isMemberWifiLine) && (
+                  <Button size="sm" onClick={() => void addFreeWifi()} data-testid="pos-free-wifi">
+                    <Wifi size={13} /> {t('memberships.pos.freeWifi')}
+                  </Button>
+                )}
+              </div>
+            )}
+            {shownCustomer?.membershipExpired && (
+              <div className="pos__member pos__member--expired" data-testid="pos-member-expired">
+                {t('memberships.pos.expired', {
+                  name: shownCustomer.membership ?? '',
+                  date: shownCustomer.membershipUntil
+                    ? fmt.date(shownCustomer.membershipUntil)
+                    : '',
+                })}
+              </div>
+            )}
           </div>
         )}
         <div className="pos__lines">
@@ -778,6 +1123,12 @@ export function PosPage() {
                     {line.kind === 'time' && (
                       <span className="faint"> · {t('pos.timeItemTag')}</span>
                     )}
+                    {line.kind === 'membership' && (
+                      <span className="faint"> · {t('memberships.pos.lineTag')}</span>
+                    )}
+                    {isMemberWifiLine(line) && (
+                      <span className="text-success"> · {t('memberships.pos.freeTag')}</span>
+                    )}
                   </div>
                   <div className="pos-line__price faint num">
                     {line.kind === 'time' && cart.staff ? (
@@ -792,10 +1143,51 @@ export function PosPage() {
                       unit < line.product.sellingPriceCents && (
                         <span className="text-success"> · {t('pos.promo')}</span>
                       )}
+                    {/* 0.42.0: what the member's level took off this line. */}
+                    {line.kind === 'product' &&
+                      totals.levelDiscountCents > 0 &&
+                      line.discountCents === 0 &&
+                      computed.discountCents > 0 && (
+                        <span className="text-success" data-testid="pos-line-member">
+                          {' '}
+                          ·{' '}
+                          {t('memberships.pos.lineOff', {
+                            pct: percentText(shownCustomer?.member?.productDiscountBp ?? 0),
+                            amount: fmt.money(computed.discountCents),
+                          })}
+                        </span>
+                      )}
                   </div>
+                  {line.kind === 'membership' && (
+                    <div
+                      className={`pos-line__note ${shownCustomer ? 'faint' : 'text-warning'}`}
+                      data-testid="pos-line-membership"
+                    >
+                      <IdCard size={11} style={{ verticalAlign: '-1px' }} />{' '}
+                      {(() => {
+                        if (!shownCustomer) return t('memberships.pos.needsCustomer');
+                        const period = previewPeriod(line.type, shownCustomer, today);
+                        if (!period) return t('memberships.sell.hasNoEnd');
+                        return period.renewal
+                          ? t('memberships.sell.renewsTo', { date: fmt.date(period.endsOn) })
+                          : t('memberships.sell.validTo', { date: fmt.date(period.endsOn) });
+                      })()}
+                    </div>
+                  )}
+                  {line.kind === 'offer' && (
+                    <div className="pos-line__note faint" data-testid="pos-line-offer">
+                      <Tags size={11} style={{ verticalAlign: '-1px' }} /> {t('offers.badge')}:{' '}
+                      {offerContents(line.offer)}
+                    </div>
+                  )}
+                  {line.kind === 'product' && isInternetAccess(line.product) && (
+                    <div className="pos-line__note faint" data-testid="pos-line-internet">
+                      <Wifi size={11} style={{ verticalAlign: '-1px' }} /> {t('pos.internetNote')}
+                    </div>
+                  )}
                 </div>
                 <div className="pos-line__qty">
-                  {line.kind === 'time' ? (
+                  {line.kind === 'time' || line.kind === 'membership' || isMemberWifiLine(line) ? (
                     <span className="faint num">1</span>
                   ) : (
                     <>
@@ -828,20 +1220,27 @@ export function PosPage() {
                 </div>
                 <div className="pos-line__total num">
                   {fmt.money(computed.lineTotalCents)}
-                  {canDiscount && !cart.staff && !cart.pc && (
-                    <input
-                      className="input pos-line__discount"
-                      placeholder="−0.00"
-                      title={t('pos.lineDiscount')}
-                      inputMode="decimal"
-                      defaultValue={line.discountCents ? (line.discountCents / 100).toFixed(2) : ''}
-                      onBlur={(e) => {
-                        const cents = e.target.value.trim() ? parseMoneyInput(e.target.value) : 0;
-                        if (cents !== null) setCart(setLineDiscount(cart, key, cents));
-                      }}
-                      aria-label={t('pos.lineDiscount')}
-                    />
-                  )}
+                  {canDiscount &&
+                    !cart.staff &&
+                    !cart.pc &&
+                    line.kind !== 'offer' &&
+                    line.kind !== 'membership' &&
+                    !isMemberWifiLine(line) && (
+                      <input
+                        className="input pos-line__discount"
+                        placeholder="−0.00"
+                        title={t('pos.lineDiscount')}
+                        inputMode="decimal"
+                        defaultValue={
+                          line.discountCents ? (line.discountCents / 100).toFixed(2) : ''
+                        }
+                        onBlur={(e) => {
+                          const cents = e.target.value.trim() ? parseMoneyInput(e.target.value) : 0;
+                          if (cents !== null) setCart(setLineDiscount(cart, key, cents));
+                        }}
+                        aria-label={t('pos.lineDiscount')}
+                      />
+                    )}
                 </div>
                 <button
                   type="button"
@@ -875,8 +1274,22 @@ export function PosPage() {
           )}
           <div className="row row--between">
             <span className="muted">{t('pos.subtotal')}</span>
-            <span className="num">{fmt.money(totals.subtotalCents)}</span>
+            {/* 0.42.0: before the member's discount, which has a row of its own just below. */}
+            <span className="num" data-testid="pos-subtotal">
+              {fmt.money(totals.subtotalCents + totals.levelDiscountCents)}
+            </span>
           </div>
+          {totals.levelDiscountCents > 0 && (
+            <div className="row row--between text-success" data-testid="pos-member-discount">
+              <span>
+                {t('memberships.pos.included', {
+                  name: shownCustomer?.member?.name ?? '',
+                  pct: percentText(shownCustomer?.member?.productDiscountBp ?? 0),
+                })}
+              </span>
+              <span className="num">−{fmt.money(totals.levelDiscountCents)}</span>
+            </div>
+          )}
           {totals.discountCents > 0 && (
             <div className="row row--between">
               <span className="muted">
@@ -909,14 +1322,21 @@ export function PosPage() {
                   disabled={
                     cart.lines.length === 0 ||
                     !!cart.staff ||
-                    cart.lines.some((l) => l.kind === 'time')
+                    cart.lines.some((l) => l.kind === 'time') ||
+                    hasOffer(cart) ||
+                    !!membershipLine ||
+                    cart.lines.some(isMemberWifiLine)
                   }
                   title={
                     cart.staff
                       ? t('pos.staffNoPark')
                       : cart.lines.some((l) => l.kind === 'time')
                         ? t('pos.timeItemNotParkable')
-                        : undefined
+                        : hasOffer(cart)
+                          ? t('offers.notParkable')
+                          : membershipLine || cart.lines.some(isMemberWifiLine)
+                            ? t('memberships.errors.notParkable')
+                            : undefined
                   }
                   loading={suspend.isPending}
                   onClick={() => suspend.mutate()}
@@ -962,7 +1382,12 @@ export function PosPage() {
             variant="primary"
             size="lg"
             className="pos__pay"
-            disabled={cart.lines.length === 0 || (!!cart.pc && pcBlocker(cart) !== null)}
+            disabled={
+              cart.lines.length === 0 ||
+              (!!cart.pc && pcBlocker(cart) !== null) ||
+              (!!membershipLine && !customer)
+            }
+            title={membershipLine && !customer ? t('memberships.pos.needsCustomer') : undefined}
             onClick={() => {
               setPayStart('cash');
               setDialog('payment');
@@ -1007,10 +1432,7 @@ export function PosPage() {
           totalCents={totals.totalCents}
           customer={shownCustomer}
           startMode={payStart}
-          onCustomerChange={(c) => {
-            setCustomer(c);
-            setCart((prev) => ({ ...prev, customerId: c?.id ?? null }));
-          }}
+          onCustomerChange={changeCustomer}
           onClose={() => {
             setDialog(null);
             focusSearch();
@@ -1025,8 +1447,21 @@ export function PosPage() {
           onCompleted={(sale, receiptData) => {
             setDialog(null);
             setReceipt({ ...receiptData, claimPins: sale.claimPins });
+            // 0.36.1: the minutes of an offer wait at the desk as paid time — say so, and refresh
+            // the PCs and the stock. (`offerStarts`: an offer sold for a PC, as Stations does.)
+            if (hasOffer(cart)) {
+              announceOfferStarts(sale.offerStarts, toast, t);
+              announceOfferWaiting(
+                cart.lines.flatMap((l) => (l.kind === 'offer' ? [l] : [])),
+                toast,
+                t,
+              );
+              refreshAfterOfferSale(queryClient);
+            }
             // The customer's debt and balance moved: every view of them refetches.
             void queryClient.invalidateQueries({ queryKey: ['customers'] });
+            if (membershipLineOf(cart))
+              void queryClient.invalidateQueries({ queryKey: ['membership-types'] });
             // Customer display: "thank you" with what was paid / put on the tab.
             const paymentsNow = sale.payments.filter((p) => p.kind === 'sale');
             const creditCents = paymentsNow
@@ -1092,12 +1527,28 @@ export function PosPage() {
           }}
         />
       )}
+      {dialog === 'membership' && (
+        <MembershipSellDialog
+          customer={shownCustomer}
+          onCustomerChange={changeCustomer}
+          onClose={() => {
+            setDialog(null);
+            focusSearch();
+          }}
+          onPick={(type) => {
+            setCart((c) => setMembershipItem(c, { type, taxRateBp: defaultTaxBp }));
+            setDialog(null);
+            focusSearch();
+          }}
+        />
+      )}
       {dialog === 'timeItem' && (
         <TimeItemDialog
           onClose={() => {
             setDialog(null);
             focusSearch();
           }}
+          customerId={customer?.id ?? null}
           customerName={customer?.name ?? null}
           onAdd={(item) => {
             setCart((c) => addTimeItem(c, { ...item, taxRateBp: defaultTaxBp }));
@@ -1216,6 +1667,7 @@ function displayUnit(line: CartLine, staff: boolean): number {
   if (line.kind === 'product')
     return staff ? line.product.purchaseCostCents : unitPriceOf(line.product);
   if (line.kind === 'time' && staff) return 0;
+  if (line.kind === 'offer') return line.offer.priceCents;
   return line.unitPriceCents;
 }
 
@@ -1409,6 +1861,8 @@ function PaymentDialog({
   // Punkti 4 (0.28.0): a sale made while this PC cannot reach the server waits in the offline
   // queue with its own number. Anything the server could not settle later is refused here.
   const queueOffline = (request: OfflineSaleDraft['request']): QueuedSale => {
+    // 0.34.0: the code comes from the server — offline the customer would leave without one.
+    if (hasInternetAccess(cart)) throw new OfflineRefusedError(t('pos.offlineInternet'));
     if (!getOfflineSnapshot().deviceCode) throw new OfflineRefusedError(t('pos.offlineNoDevice'));
     if (cart.lines.some((l) => l.kind !== 'product')) {
       throw new OfflineRefusedError(t('pos.offlineItems'));
@@ -1448,7 +1902,8 @@ function PaymentDialog({
         const receipt = await api<ReceiptData>(`/sales/${order.saleId}/receipt`);
         return { sale, receipt };
       }
-      const body = { ...cartToRequest(cart), payments: tender.payments };
+      // `accessCodes`: this till shows the internet codes a sale hands out (0.34.0).
+      const body = { ...cartToRequest(cart), payments: tender.payments, accessCodes: true };
       if (!resumedId && getLiveStatus() !== 'connected') {
         return { offline: queueOffline(body as OfflineSaleDraft['request']) };
       }
@@ -1460,6 +1915,12 @@ function PaymentDialog({
       } catch (err) {
         // The connection broke during the sale: it goes to the queue with the same
         // clientRequestId, so a retry can never sell twice (the server answers `duplicate`).
+        // 0.34.0: with internet access the sale never goes to the offline queue (the cashier
+        // would not see the code). The answer was lost, the sale may have been made: the same
+        // request is sent again — it is made once, and its codes come back with it.
+        if (err instanceof ApiError && err.status === 0 && hasInternetAccess(cart)) {
+          throw new OfflineRefusedError(t('pos.internetRetry'));
+        }
         if (!resumedId && err instanceof ApiError && err.status === 0) {
           return { offline: queueOffline(body as OfflineSaleDraft['request']) };
         }
@@ -1483,12 +1944,37 @@ function PaymentDialog({
       if (shiftGuard.handle(err, () => complete.mutate())) return;
       const shortage = stockShortageOf(err);
       if (shortage) {
+        // 0.34.0: for internet access "no stock" means the codes ran out (another till sold them).
+        const internet = cart.lines.some(
+          (l) =>
+            l.kind === 'product' &&
+            isInternetAccess(l.product) &&
+            l.product.name === shortage.productName,
+        );
+        if (internet) {
+          toast.error(
+            shortage.availableMilli > 0
+              ? t('pos.codesOnly', {
+                  n: shortage.availableMilli / 1000,
+                  name: shortage.productName,
+                })
+              : t('pos.codesNone', { name: shortage.productName }),
+            t('pos.codesRefill'),
+          );
+          void queryClient.invalidateQueries({ queryKey: ['products'] });
+          return;
+        }
         // 0.33.4: the stock changed since the product was added: say it in the till's language.
         toast.error(stockShortageText(shortage, t), t('pos.stockHint'));
         void queryClient.invalidateQueries({ queryKey: ['products'] });
         return;
       }
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toast.error(
+        membershipErrorText(err, t) ??
+          (err instanceof ApiError ? err.message : t('common.errorGeneric')),
+      );
+      // The customer's membership or today's code may have changed meanwhile.
+      void queryClient.invalidateQueries({ queryKey: ['customers'] });
     },
   });
   const submit = () => {

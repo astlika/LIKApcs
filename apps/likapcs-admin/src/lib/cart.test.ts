@@ -1,16 +1,36 @@
 import { describe, expect, it } from 'vitest';
-import type { ProductSummary } from '@likapcs/shared';
+import type {
+  CustomerMembership,
+  CustomerSummary,
+  MembershipTypeSummary,
+  OfferSummary,
+  ProductSummary,
+} from '@likapcs/shared';
 import {
+  OFFER_MAX_UNITS,
   addFreeItem,
+  addMemberWifi,
+  customerDiscounts,
+  isMemberWifiLine,
+  memberWifiOffer,
+  membershipLineOf,
+  setMembershipItem,
+  withCustomer,
+  addOfferChecked,
+  addOfferItem,
+  hasOffer,
   pcBlocker,
   pcItemsFromCart,
   addTimeItem,
   addToCart,
   addToCartChecked,
+  cartItemCount,
   cartQuantityOf,
   cartToRequest,
   cartTotals,
   emptyCart,
+  hasInternetAccess,
+  isInternetAccess,
   lineKey,
   lineName,
   removeLine,
@@ -23,6 +43,7 @@ import {
 
 const product = (over: Partial<ProductSummary>): ProductSummary => ({
   id: 'p1',
+  kind: 'standard',
   parentId: null,
   parentName: null,
   variantLabel: null,
@@ -398,5 +419,467 @@ describe('stock at the till (0.33.4)', () => {
     const more = setQuantityChecked(shrunk, 'cola', 4000);
     expect(more.refused?.allowedMilli).toBe(1000);
     expect(cartQuantityOf(more.cart, 'cola')).toBe(3000);
+  });
+});
+
+describe('internet access at the till (0.34.0)', () => {
+  const wifi = (over: Partial<ProductSummary> = {}) =>
+    product({
+      id: 'wifi-1h',
+      name: 'Internet 1h',
+      kind: 'internet_access',
+      stockMilli: 3000,
+      ...over,
+    });
+
+  it('is an ordinary line in the cart, limited by the codes that are left', () => {
+    let cart = addToCartChecked(emptyCart(), wifi()).cart;
+    cart = addToCartChecked(cart, wifi()).cart;
+    expect(cart.lines).toHaveLength(1);
+    expect(cartQuantityOf(cart, 'wifi-1h')).toBe(2000);
+    expect(isInternetAccess(wifi())).toBe(true);
+    expect(isInternetAccess(product({}))).toBe(false);
+    expect(hasInternetAccess(cart)).toBe(true);
+    expect(hasInternetAccess(addToCart(emptyCart(), product({})))).toBe(false);
+    // Three codes left: the fourth is refused.
+    cart = addToCartChecked(cart, wifi()).cart;
+    const fourth = addToCartChecked(cart, wifi());
+    expect(fourth.refused).toEqual({
+      productName: 'Internet 1h',
+      stockMilli: 3000,
+      allowedMilli: 0,
+    });
+    expect(cartQuantityOf(fourth.cart, 'wifi-1h')).toBe(3000);
+    // No codes at all: nothing goes in.
+    const none = addToCartChecked(emptyCart(), wifi({ stockMilli: 0 }));
+    expect(none.refused?.allowedMilli).toBe(0);
+    expect(none.cart.lines).toHaveLength(0);
+  });
+
+  it('is sold by the piece: a typed fraction becomes a whole number of codes', () => {
+    const cart = addToCartChecked(emptyCart(), wifi({ stockMilli: 10_000 })).cart;
+    expect(cartQuantityOf(setQuantityChecked(cart, 'wifi-1h', 2500).cart, 'wifi-1h')).toBe(3000);
+    expect(cartQuantityOf(setQuantityChecked(cart, 'wifi-1h', 2400).cart, 'wifi-1h')).toBe(2000);
+    expect(cartQuantityOf(setQuantityChecked(cart, 'wifi-1h', 300).cart, 'wifi-1h')).toBe(1000);
+    // Zero still removes the line; an ordinary product keeps its fraction.
+    expect(setQuantityChecked(cart, 'wifi-1h', 0).cart.lines).toHaveLength(0);
+    const cola = addToCart(emptyCart(), product({ id: 'cola' }));
+    expect(cartQuantityOf(setQuantityChecked(cola, 'cola', 2500).cart, 'cola')).toBe(2500);
+  });
+
+  it('never goes to a PC bill: the code is handed over when the sale is paid', () => {
+    const cart = addToCart(addToCart(emptyCart(), product({ id: 'cola' })), wifi());
+    expect(pcBlocker(cart)).toBe('internet');
+    expect(pcBlocker(removeLine(cart, 'wifi-1h'))).toBeNull();
+  });
+
+  it('a product saved before this version has no kind and is an ordinary product', () => {
+    const old = { ...product({ id: 'old' }) } as Partial<ProductSummary>;
+    delete old.kind;
+    const cart = addToCart(emptyCart(), old as ProductSummary);
+    expect(hasInternetAccess(cart)).toBe(false);
+    expect(pcBlocker(cart)).toBeNull();
+  });
+});
+
+describe('offers at the till (0.36.0, one click since 0.36.1)', () => {
+  const item = (
+    over: Partial<OfferSummary['items'][number]> = {},
+  ): OfferSummary['items'][number] => ({
+    productId: 'cola',
+    name: 'Coca-Cola',
+    quantityMilli: 1000,
+    unitCode: 'pcs',
+    unitPriceCents: 150,
+    available: true,
+    imageUrl: null,
+    stockMilli: null,
+    stockLimited: false,
+    taxRateBp: 1800,
+    unitCostMills: 450,
+    ...over,
+  });
+  const offer = (over: Partial<OfferSummary> = {}): OfferSummary => ({
+    id: 'offer-1',
+    name: 'Coca-Cola + 60 min',
+    priceCents: 300,
+    minutes: 60,
+    isActive: true,
+    items: [item()],
+    productsCents: 150,
+    available: true,
+    stockUnits: null,
+    profit: null,
+    sold: null,
+    createdAt: '2026-11-20T10:00:00.000Z',
+    updatedAt: '2026-11-20T10:00:00.000Z',
+    ...over,
+  });
+  /** An offer whose Coca-Cola counts its stock and may not go below zero. */
+  const limited = (stockMilli: number, quantityMilli = 1000): OfferSummary =>
+    offer({ items: [item({ stockMilli, stockLimited: true, quantityMilli })] });
+
+  it('goes in with one click: one line at the offer price, nothing asked, sent as the offer alone', () => {
+    const cart = addOfferItem(emptyCart(), { offer: offer(), taxRateBp: 1800 });
+    expect(cart.lines).toHaveLength(1);
+    expect(hasOffer(cart)).toBe(true);
+    expect(lineName(cart.lines[0]!)).toBe('Coca-Cola + 60 min');
+    expect(cartTotals(cart).totalCents).toBe(300);
+    // No PC and no name: the minutes wait at the desk as paid time.
+    expect(cartToRequest(cart).items).toEqual([{ offerId: 'offer-1' }]);
+  });
+
+  it('the same offer again raises the quantity of its line; each unit is sent as its own item', () => {
+    let cart = addOfferItem(emptyCart(), { offer: offer(), taxRateBp: 1800 });
+    cart = addOfferItem(cart, { offer: offer(), taxRateBp: 1800 });
+    cart = addOfferItem(cart, {
+      offer: offer({ id: 'offer-2', name: 'Dy pije' }),
+      taxRateBp: 1800,
+    });
+    expect(cart.lines).toHaveLength(2);
+    expect(cart.lines[0]).toMatchObject({ kind: 'offer', quantityMilli: 2000 });
+    expect(cartTotals(cart).totalCents).toBe(900);
+    expect(cartItemCount(cart)).toBe(3);
+    expect(cartToRequest(cart).items).toEqual([
+      { offerId: 'offer-1' },
+      { offerId: 'offer-1' },
+      { offerId: 'offer-2' },
+    ]);
+  });
+
+  it('the line follows the offer as it is now (a price changed between two clicks)', () => {
+    let cart = addOfferItem(emptyCart(), { offer: offer(), taxRateBp: 1800 });
+    cart = addOfferItem(cart, { offer: offer({ priceCents: 250 }), taxRateBp: 1800 });
+    expect(cartTotals(cart).totalCents).toBe(500);
+  });
+
+  it('takes whole units and no line discount, sits beside products, never goes to a PC bill', () => {
+    let cart = addToCart(emptyCart(), product({ id: 'cola' }));
+    cart = addOfferItem(cart, { offer: offer({ minutes: 0 }), taxRateBp: 1800 });
+    const offerKey = lineKey(cart.lines[1]!);
+    expect(cartTotals(cart).totalCents).toBe(150 + 300);
+
+    cart = setQuantity(cart, offerKey, 2600);
+    cart = setLineDiscount(cart, offerKey, 100);
+    expect(cart.lines[1]).toMatchObject({ kind: 'offer', quantityMilli: 3000, discountCents: 0 });
+    expect(cartTotals(cart).totalCents).toBe(150 + 900);
+    cart = setQuantity(cart, offerKey, 1000);
+    expect(cartToRequest(cart).items).toEqual([
+      { productId: 'cola', quantityMilli: 1000, discountCents: 0 },
+      { offerId: 'offer-1' },
+    ]);
+    // Never more than the cap, however much is typed.
+    expect(setQuantity(cart, offerKey, 999_000).lines[1]).toMatchObject({
+      quantityMilli: OFFER_MAX_UNITS * 1000,
+    });
+
+    expect(pcBlocker(cart)).toBe('notPc');
+    const without = setQuantity(cart, offerKey, 0);
+    expect(hasOffer(without)).toBe(false);
+    expect(pcBlocker(without)).toBeNull();
+  });
+
+  it('is not added past the stock of its product', () => {
+    const two = limited(2000);
+    let step = addOfferChecked(emptyCart(), { offer: two, taxRateBp: 1800 });
+    expect(step.refused).toBeNull();
+    step = addOfferChecked(step.cart, { offer: two, taxRateBp: 1800 });
+    expect(step.refused).toBeNull();
+    expect(step.cart.lines[0]).toMatchObject({ quantityMilli: 2000 });
+    const third = addOfferChecked(step.cart, { offer: two, taxRateBp: 1800 });
+    expect(third.cart).toBe(step.cart);
+    // What the line may hold at most is said too: the whole stock, no other line takes of it.
+    expect(third.refused).toEqual({
+      productName: 'Coca-Cola',
+      stockMilli: 2000,
+      allowedMilli: 2000,
+    });
+
+    // Two of the product in every offer: a stock of three covers one offer.
+    const pair = limited(3000, 2000);
+    const one = addOfferChecked(emptyCart(), { offer: pair, taxRateBp: 1800 });
+    expect(one.refused).toBeNull();
+    expect(addOfferChecked(one.cart, { offer: pair, taxRateBp: 1800 }).refused).toMatchObject({
+      productName: 'Coca-Cola',
+      stockMilli: 3000,
+    });
+
+    // Nothing on the shelf: not even one.
+    const none = addOfferChecked(emptyCart(), { offer: limited(0), taxRateBp: 1800 });
+    expect(none.cart.lines).toHaveLength(0);
+    expect(none.refused).toMatchObject({ productName: 'Coca-Cola', stockMilli: 0 });
+  });
+
+  it('the stock is shared with the product sold on its own, both ways', () => {
+    const cola = product({ id: 'cola', name: 'Coca-Cola', trackStock: true, stockMilli: 3000 });
+    const three = limited(3000);
+    // Two on their own, then offers: only one more Coca-Cola is left.
+    let cart = addToCart(emptyCart(), cola, 2000);
+    const first = addOfferChecked(cart, { offer: three, taxRateBp: 1800 });
+    expect(first.refused).toBeNull();
+    expect(addOfferChecked(first.cart, { offer: three, taxRateBp: 1800 }).refused).toMatchObject({
+      productName: 'Coca-Cola',
+      stockMilli: 3000,
+      allowedMilli: 1000,
+    });
+    // An offer first: the product on its own is counted against what the offer took.
+    cart = addOfferItem(emptyCart(), { offer: three, taxRateBp: 1800 });
+    expect(cartQuantityOf(cart, 'cola')).toBe(1000);
+    expect(addToCartChecked(cart, cola, 2000).refused).toBeNull();
+    expect(addToCartChecked(cart, cola, 3000).refused).toMatchObject({ allowedMilli: 2000 });
+  });
+
+  it('a typed quantity is cut to what the stock allows; products not counted are never limited', () => {
+    const three = limited(3000);
+    const cart = addOfferItem(emptyCart(), { offer: three, taxRateBp: 1800 });
+    const offerKey = lineKey(cart.lines[0]!);
+    const cut = setQuantityChecked(cart, offerKey, 10_000);
+    expect(cut.cart.lines[0]).toMatchObject({ quantityMilli: 3000 });
+    expect(cut.refused).toMatchObject({ productName: 'Coca-Cola', stockMilli: 3000 });
+    // Down is always allowed; zero removes the line.
+    expect(setQuantityChecked(cut.cart, offerKey, 1000).cart.lines[0]).toMatchObject({
+      quantityMilli: 1000,
+    });
+    expect(setQuantityChecked(cut.cart, offerKey, 0).cart.lines).toHaveLength(0);
+
+    let free = addOfferItem(emptyCart(), { offer: offer(), taxRateBp: 1800 });
+    const typed = setQuantityChecked(free, lineKey(free.lines[0]!), 7400);
+    expect(typed.refused).toBeNull();
+    expect(typed.cart.lines[0]).toMatchObject({ quantityMilli: 7000 });
+    // The cap: one more click leaves the cart as it is, without a stock message.
+    free = setQuantity(free, lineKey(free.lines[0]!), OFFER_MAX_UNITS * 1000);
+    const capped = addOfferChecked(free, { offer: offer(), taxRateBp: 1800 });
+    expect(capped.cart).toBe(free);
+    expect(capped.refused).toBeNull();
+  });
+});
+
+describe('memberships at the till (0.42.0)', () => {
+  const level = (over: Partial<MembershipTypeSummary> = {}): MembershipTypeSummary => ({
+    id: 'lvl-standard',
+    name: 'Standard',
+    color: '#6366f1',
+    priceCents: 500,
+    durationCount: 1,
+    durationUnit: 'month',
+    pcRateCentsPerHour: 70,
+    productDiscountBp: 500,
+    wifiProductId: null,
+    wifiProductName: null,
+    isActive: true,
+    sortOrder: 0,
+    activeMembers: 0,
+    createdAt: '',
+    updatedAt: '',
+    ...over,
+  });
+  const member = (over: Partial<CustomerMembership> = {}): CustomerMembership => ({
+    typeId: 'lvl-standard',
+    name: 'Standard',
+    color: '#6366f1',
+    until: '2027-01-11',
+    daysLeft: 31,
+    pcRateCentsPerHour: 70,
+    productDiscountBp: 500,
+    wifiProductId: null,
+    wifiProductName: null,
+    wifiUsedToday: null,
+    ...over,
+  });
+  const customer = (over: Partial<CustomerSummary> = {}): CustomerSummary => ({
+    id: 'c1',
+    code: 'C-0001',
+    name: 'Arben',
+    phone: null,
+    email: null,
+    membership: 'Standard',
+    membershipUntil: '2027-01-11',
+    membershipTypeId: 'lvl-standard',
+    membershipSince: '2026-12-12',
+    member: member(),
+    membershipExpired: false,
+    cardNumber: '2012345670',
+    discountBp: 0,
+    loyaltyPoints: 0,
+    walletBalanceCents: 0,
+    balanceDueCents: 0,
+    creditLimitCents: 0,
+    notes: null,
+    status: 'active',
+    loginUsername: null,
+    loginEnabled: false,
+    lastLoginAt: null,
+    createdAt: '',
+    updatedAt: '',
+    ...over,
+  });
+  const wifi = product({
+    id: 'wifi',
+    name: 'WiFi 1 orë',
+    kind: 'internet_access',
+    sellingPriceCents: 100,
+    stockMilli: 2000,
+  });
+
+  it('the level takes its percentage off each product line and nothing else', () => {
+    // Cola 2 × 1.50 = 3.00 → −0.15; Chips 1.20 → −0.06; PC time, a typed item and a level: nothing.
+    let cart = addToCart(emptyCart(), product({}), 2000);
+    cart = addToCart(cart, product({ id: 'p2', name: 'Chips', sellingPriceCents: 120 }));
+    cart = addTimeItem(cart, {
+      stationId: 's1',
+      stationCode: 'PC-01',
+      minutes: 60,
+      unitPriceCents: 70,
+      taxRateBp: 1800,
+    });
+    cart = addFreeItem(cart, { name: 'Printim', unitPriceCents: 200, taxRateBp: 1800 });
+    const totals = cartTotals(cart, 0, 500);
+    expect(totals.levelDiscountCents).toBe(21);
+    expect(totals.lines.map((l) => l.discountCents)).toEqual([15, 6, 0, 0]);
+    expect(totals.totalCents).toBe(300 + 120 + 70 + 200 - 21);
+    expect(totals.memberDiscount).toBe(false);
+    // Without a level the same cart costs the whole amount.
+    expect(cartTotals(cart).totalCents).toBe(690);
+    expect(cartTotals(cart).levelDiscountCents).toBe(0);
+  });
+
+  it('gives way to what the cashier typed: a line with a discount, or a discount on the sale', () => {
+    let cart = addToCart(emptyCart(), product({}), 2000);
+    cart = addToCart(cart, product({ id: 'p2', name: 'Chips', sellingPriceCents: 120 }));
+    // A typed discount on the Cola line: only the Chips line takes the level's percentage.
+    const typedLine = setLineDiscount(cart, 'p1', 50);
+    const a = cartTotals(typedLine, 0, 500);
+    expect(a.lines.map((l) => l.discountCents)).toEqual([50, 6]);
+    expect(a.levelDiscountCents).toBe(6);
+    expect(a.totalCents).toBe(300 - 50 + 120 - 6);
+    // A typed discount on the whole sale: the level gives nothing here.
+    const b = cartTotals({ ...cart, discountCents: 100 }, 0, 500);
+    expect(b.levelDiscountCents).toBe(0);
+    expect(b.totalCents).toBe(320);
+  });
+
+  it("is never added to the customer's own discount, and a staff purchase takes neither", () => {
+    const cart = addToCart(emptyCart(), product({}), 2000);
+    // Own 10 % and a level with 5 %: the level's 5 % counts, line by line.
+    const both = cartTotals(cart, 1000, 500);
+    expect(both.levelDiscountCents).toBe(15);
+    expect(both.memberDiscount).toBe(false);
+    expect(both.totalCents).toBe(285);
+    // A level with no product discount leaves the customer's own 10 % on the sale.
+    const own = cartTotals(cart, 1000, 0);
+    expect(own.levelDiscountCents).toBe(0);
+    expect(own.memberDiscount).toBe(true);
+    expect(own.totalCents).toBe(270);
+    // Staff pay the purchase cost: 2 × 0.90.
+    const staff = cartTotals({ ...cart, staff: true }, 1000, 500);
+    expect(staff.levelDiscountCents).toBe(0);
+    expect(staff.totalCents).toBe(180);
+    expect(customerDiscounts(customer({ discountBp: 1000 }))).toEqual([1000, 500]);
+    expect(customerDiscounts(customer({ member: null, discountBp: 250 }))).toEqual([250, 0]);
+    expect(customerDiscounts(null)).toEqual([0, 0]);
+  });
+
+  it('a level is one line at its price: one per sale, no quantity, no discount, never to a PC', () => {
+    let cart = addToCart(emptyCart(), product({}));
+    cart = setMembershipItem(cart, { type: level(), taxRateBp: 1800 });
+    expect(membershipLineOf(cart)).toMatchObject({ kind: 'membership', unitPriceCents: 500 });
+    expect(lineName(cart.lines[1]!)).toBe('Standard');
+    // Another level takes the place of the first.
+    const vip = level({ id: 'lvl-vip', name: 'VIP', priceCents: 2500, productDiscountBp: 0 });
+    cart = setMembershipItem(cart, { type: vip, taxRateBp: 1800 });
+    expect(cart.lines).toHaveLength(2);
+    expect(membershipLineOf(cart)!.type.id).toBe('lvl-vip');
+    // The quantity and the discount stay as they are.
+    cart = setQuantity(cart, 'membership', 3000);
+    cart = setLineDiscount(cart, 'membership', 100);
+    expect(cart.lines[1]).toMatchObject({ quantityMilli: 1000, discountCents: 0 });
+    expect(cartItemCount(cart)).toBe(2);
+    // The level's percentage is not taken off the level itself: only off the Cola.
+    const totals = cartTotals(cart, 0, 500);
+    expect(totals.lines.map((l) => l.discountCents)).toEqual([8, 0]);
+    expect(totals.totalCents).toBe(150 - 8 + 2500);
+    expect(pcBlocker(cart)).toBe('notPc');
+    expect(cartToRequest(cart).items).toEqual([
+      { productId: 'p1', quantityMilli: 1000, discountCents: 0 },
+      { membershipTypeId: 'lvl-vip' },
+    ]);
+    expect(membershipLineOf(removeLine(cart, 'membership'))).toBeNull();
+  });
+
+  it('the free code of the day is one line at 0.00 beside the paid ones', () => {
+    // A paid code first, then the free one: two lines, each with its own key.
+    let cart = addToCart(emptyCart(), wifi);
+    const free = addMemberWifi(cart, wifi);
+    expect(free.refused).toBeNull();
+    cart = free.cart;
+    expect(cart.lines.map(lineKey)).toEqual(['wifi', 'wifi|member-wifi']);
+    expect(cart.lines.map(isMemberWifiLine)).toEqual([false, true]);
+    // The level's percentage comes off the paid code, never off the free one.
+    const totals = cartTotals(cart, 0, 500);
+    expect(totals.lines.map((l) => l.lineTotalCents)).toEqual([95, 0]);
+    expect(totals.totalCents).toBe(95);
+    // Once per sale; one code, whatever is typed; no discount.
+    expect(addMemberWifi(cart, wifi).cart).toBe(cart);
+    cart = setQuantity(cart, 'wifi|member-wifi', 4000);
+    cart = setLineDiscount(cart, 'wifi|member-wifi', 10);
+    expect(cart.lines[1]).toMatchObject({ quantityMilli: 1000, discountCents: 0 });
+    // Another paid code joins the paid line, not the free one.
+    expect(cartQuantityOf(cart, 'wifi')).toBe(2000);
+    expect(addToCartChecked(cart, wifi).refused).toMatchObject({ allowedMilli: 0 });
+    expect(cartToRequest(cart).items).toEqual([
+      { productId: 'wifi', quantityMilli: 1000, discountCents: 0 },
+      { productId: 'wifi', quantityMilli: 1000, memberWifi: true },
+    ]);
+    expect(hasInternetAccess(cart)).toBe(true);
+    expect(pcBlocker(cart)).toBe('internet');
+  });
+
+  it('no code left: the free one is refused like any other unit of that package', () => {
+    const cart = addToCart(emptyCart(), wifi, 2000);
+    const refused = addMemberWifi(cart, wifi);
+    expect(refused.cart).toBe(cart);
+    expect(refused.refused).toMatchObject({
+      productName: 'WiFi 1 orë',
+      stockMilli: 2000,
+      allowedMilli: 0,
+    });
+  });
+
+  it('the free code leaves the sale with the member it was for', () => {
+    const vip = customer({
+      id: 'c2',
+      member: member({
+        wifiProductId: 'wifi',
+        wifiProductName: 'WiFi 1 orë',
+        wifiUsedToday: false,
+      }),
+    });
+    expect(memberWifiOffer(vip)).toEqual({
+      productId: 'wifi',
+      productName: 'WiFi 1 orë',
+      usedToday: false,
+    });
+    expect(memberWifiOffer(customer())).toBeNull();
+    expect(memberWifiOffer(null)).toBeNull();
+
+    let cart = withCustomer(addToCart(emptyCart(), product({})), vip);
+    expect(cart.customerId).toBe('c2');
+    cart = addMemberWifi(cart, wifi).cart;
+    expect(cart.lines).toHaveLength(2);
+    // The same member again (a card scanned twice): the line stays.
+    expect(withCustomer(cart, vip).lines).toHaveLength(2);
+    // A member whose level gives another package, one who took it today, one without a level,
+    // and no customer at all: the free line goes, the Cola stays.
+    const others = [
+      customer({ member: member({ wifiProductId: 'other', wifiUsedToday: false }) }),
+      customer({ member: member({ wifiProductId: 'wifi', wifiUsedToday: true }) }),
+      customer({ member: null }),
+      null,
+    ];
+    for (const other of others) {
+      const next = withCustomer(cart, other);
+      expect(next.lines.map(lineKey)).toEqual(['p1']);
+      expect(next.customerId).toBe(other?.id ?? null);
+    }
   });
 });

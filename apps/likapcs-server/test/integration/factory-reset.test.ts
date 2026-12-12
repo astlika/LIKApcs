@@ -8,7 +8,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { LoginResponse, StationSummary } from '@likapcs/shared';
+import {
+  isCustomerCardNumber,
+  type CustomerSummary,
+  type LoginResponse,
+  type MembershipTypeSummary,
+  type StationSummary,
+} from '@likapcs/shared';
 import { authHeader, createTestContext, runSetup, type TestContext } from '../helpers.js';
 
 describe('factory reset', () => {
@@ -23,6 +29,12 @@ describe('factory reset', () => {
     );
     return Number(rows[0]!.n);
   };
+  const MEMBERSHIP_TABLES = [
+    'membership_types',
+    'customers',
+    'customer_memberships',
+    'membership_wifi_grants',
+  ];
   const reset = (payload: Record<string, unknown>, token = owner.token) =>
     ctx.app.inject({
       method: 'POST',
@@ -54,6 +66,26 @@ describe('factory reset', () => {
       `INSERT INTO units_of_measure (code, name_en, name_sq, is_decimal, is_system)
        VALUES ('box', 'Box', 'Kuti', false, false)`,
     );
+    // 0.42.0: a level, a customer who holds it (one row of history) and a free code of the day.
+    const level = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/membership-types',
+      headers: H(),
+      payload: { name: 'VIP', priceCents: 1000, pcRateCentsPerHour: 50 },
+    });
+    expect(level.statusCode).toBe(201);
+    const member = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/customers',
+      headers: H(),
+      payload: { name: 'Besa', membershipTypeId: level.json<MembershipTypeSummary>().id },
+    });
+    expect(member.statusCode).toBe(201);
+    await ctx.pool.query(
+      'INSERT INTO membership_wifi_grants (customer_id, day) VALUES ($1, shop_today())',
+      [member.json<CustomerSummary>().id],
+    );
+    for (const table of MEMBERSHIP_TABLES) expect(await count(table)).toBe(1);
   });
 
   afterAll(async () => {
@@ -100,6 +132,8 @@ describe('factory reset', () => {
     expect(await count('sales')).toBe(0);
     expect(await count('user_sessions')).toBe(0);
     expect(await count('audit_logs')).toBe(0);
+    // 0.42.0: the levels, the customers with their cards, the history and the free codes too.
+    for (const table of MEMBERSHIP_TABLES) expect(await count(table)).toBe(0);
 
     // System configuration stays so that first-run setup works again: roles, permissions,
     // built-in units; user-made units are gone. A fresh install's register and settings return.
@@ -145,5 +179,21 @@ describe('factory reset', () => {
     expect(await count('stations')).toBe(0);
     const status = await ctx.app.inject({ method: 'GET', url: '/api/v1/system/setup-status' });
     expect(status.json<{ needsSetup: boolean }>().needsSetup).toBe(false);
+    // 0.42.0: no level is left over, and a new customer gets a card number as before.
+    const levels = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/v1/membership-types',
+      headers: authHeader(fresh.token),
+    });
+    expect(levels.json<{ items: unknown[] }>().items).toEqual([]);
+    const customer = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/customers',
+      headers: authHeader(fresh.token),
+      payload: { name: 'Arben' },
+    });
+    expect(customer.statusCode).toBe(201);
+    expect(customer.json<CustomerSummary>()).toMatchObject({ member: null, membership: null });
+    expect(isCustomerCardNumber(customer.json<CustomerSummary>().cardNumber)).toBe(true);
   });
 });

@@ -5,7 +5,7 @@
  * "done" dialog with the change, the receipt and Print / Finish. All amounts and timers are
  * authoritative on the server; this panel only mirrors them and ticks locally between refreshes.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -19,12 +19,15 @@ import {
   Play,
   Plus,
   Square,
+  Timer,
+  Wallet,
   X,
   XCircle,
 } from 'lucide-react';
 import {
   PERMISSIONS,
   parseMoneyInput,
+  unpaidTimeDueCents,
   type GamingPackageSummary,
   type CustomerSummary,
   type SessionMutationResponse,
@@ -33,6 +36,7 @@ import {
   type SessionSummary,
   type StationPendingRequest,
   type StationSummary,
+  type TimeCreditSummary,
 } from '@likapcs/shared';
 import { api, ApiError } from '../../lib/api';
 import {
@@ -40,15 +44,23 @@ import {
   formatHms,
   liveSessionPrice,
   projectSession,
+  sessionDueNow,
 } from '../../lib/session-time';
+import { awaitingAmountCents } from '../../lib/pay-all';
+import { creditHolder, groupCredits } from '../../lib/time-credit-assign';
 import { useFormat } from '../../lib/format';
 import { useEnterSubmits } from '../../lib/enter-submit';
 import { useI18n } from '../../i18n';
 import { useAuth } from '../../state/auth';
 import { AddToSessionDialog } from './AddToSessionDialog';
+import { PaySessionsDialog } from './PaySessionsDialog';
+import { SessionBillItems } from './SessionBillItems';
+import { CustomerBillDialog, SessionCustomerDialog } from './SessionCustomer';
 import { useToast } from '../../state/toast';
 import { useShiftGuard } from '../../state/shift-guard';
 import { CustomerPicker } from '../customers/CustomerPicker';
+import { CardScan, MemberPriceNote, QuoteMemberNote } from '../memberships/Memberships';
+import { takeScannedCustomer } from '../../lib/membership';
 import { TenderPanel, useTender } from '../payments/TenderPanel';
 import { RejectRequestDialog, requestDuration } from '../requests/requests';
 import { SessionPaidDialog, type SessionPaid } from './SessionPaidDialog';
@@ -83,19 +95,58 @@ export function useNow(intervalMs = 1000): number {
  * may replace it for walk-in sessions.
  */
 export function useSessionCustomer(session: SessionSummary | null) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const queryClient = useQueryClient();
   const [picked, setPicked] = useState<CustomerSummary | null>(null);
   const customerId = session?.customerId ?? null;
+  const sessionId = session?.id ?? null;
   const attached = useQuery({
     queryKey: ['customers', customerId],
     queryFn: () => api<CustomerSummary>(`/customers/${customerId}`),
     enabled: customerId !== null,
     staleTime: 15_000,
   });
+  // 0.42.0: a member picked here (or his card scanned) pays his own price for the time that is
+  // not paid yet. The session takes him as its customer at once — the server prices it again —
+  // so the amounts on the screen are the amounts that will be taken.
+  const attach = useMutation({
+    mutationFn: (id: string) =>
+      api<SessionSummary>(`/sessions/${sessionId}/customer`, {
+        method: 'PATCH',
+        body: { customerId: id },
+      }),
+    // Waited for: `repricing` stays on until the screens hold the session as it is priced now.
+    onSuccess: () =>
+      Promise.all(
+        [['sessions'], ['stations'], ['customers']].map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      ),
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+  });
+  const { mutate: attachNow } = attach;
+  const setCustomer = useCallback(
+    (customer: CustomerSummary | null) => {
+      setPicked(customer);
+      if (
+        sessionId &&
+        customer &&
+        customer.id !== customerId &&
+        customer.member &&
+        customer.member.pcRateCentsPerHour !== null
+      )
+        attachNow(customer.id);
+    },
+    [attachNow, customerId, sessionId],
+  );
   return {
     customer: picked ?? attached.data ?? null,
     /** Set when the operator picked someone other than the attached customer. */
     pickedId: picked && picked.id !== customerId ? picked.id : undefined,
-    setCustomer: setPicked,
+    setCustomer,
+    /** The session is taking a member as its customer: its amounts are about to change. */
+    repricing: attach.isPending,
   };
 }
 
@@ -274,7 +325,10 @@ function StartSessionForm({
     request && !request.packageId ? String(request.durationMinutes) : '60',
   );
   const [customerName, setCustomerName] = useState('');
-  const [customer, setCustomer] = useState<CustomerSummary | null>(null);
+  // 0.42.0: a card scanned a moment ago on this page is the customer this form starts with.
+  const [customer, setCustomer] = useState<CustomerSummary | null>(() =>
+    request ? null : takeScannedCustomer(),
+  );
   const [notes, setNotes] = useState('');
   // One request id per form instance: a retried click can never start two sessions.
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
@@ -302,17 +356,23 @@ function StartSessionForm({
   });
   const minutesValue = Number.parseInt(minutes, 10);
   const minutesValid = Number.isInteger(minutesValue) && minutesValue > 0 && minutesValue <= 1440;
-  const quoteBody = useMemo(
-    () =>
-      mode === 'postpaid'
-        ? { stationId: station.id, billingMode: 'postpaid' as const }
-        : packageId
-          ? { stationId: station.id, billingMode: 'prepaid' as const, packageId }
-          : minutesValid
-            ? { stationId: station.id, billingMode: 'prepaid' as const, minutes: minutesValue }
-            : null,
-    [mode, packageId, minutesValid, minutesValue, station.id],
-  );
+  // 0.42.0: the price is the customer's — a member is quoted the price of his level.
+  const quoteCustomerId = customer?.id;
+  const quoteBody = useMemo(() => {
+    const who = quoteCustomerId ? { customerId: quoteCustomerId } : {};
+    return mode === 'postpaid'
+      ? { stationId: station.id, billingMode: 'postpaid' as const, ...who }
+      : packageId
+        ? { stationId: station.id, billingMode: 'prepaid' as const, packageId, ...who }
+        : minutesValid
+          ? {
+              stationId: station.id,
+              billingMode: 'prepaid' as const,
+              minutes: minutesValue,
+              ...who,
+            }
+          : null;
+  }, [mode, packageId, minutesValid, minutesValue, station.id, quoteCustomerId]);
   const quote = useQuery({
     queryKey: ['sessions', 'quote', quoteBody],
     queryFn: () =>
@@ -474,6 +534,7 @@ function StartSessionForm({
               text={customerName}
               onTextChange={setCustomerName}
               allowFreeText
+              scanCard
               placeholder={t('sessions.customerOptional')}
             />
           )}
@@ -513,6 +574,7 @@ function StartSessionForm({
               )}
             </span>
           </div>
+          <QuoteMemberNote quote={quote.data} />
           {endsAt && (
             <div className="quote__row">
               <span className="muted">{t('sessions.quoteUntil')}</span>
@@ -582,9 +644,9 @@ function ActiveSession({
   const shiftGuard = useShiftGuard();
   const queryClient = useQueryClient();
   const now = useNow();
-  const [dialog, setDialog] = useState<'end' | 'extend' | 'cancel' | 'remove' | 'addItems' | null>(
-    null,
-  );
+  const [dialog, setDialog] = useState<
+    'end' | 'extend' | 'cancel' | 'remove' | 'addItems' | 'pay' | 'customer' | 'bill' | null
+  >(null);
   const canControl = can(PERMISSIONS.STATIONS_CONTROL);
   const canGift = can(PERMISSIONS.STATIONS_GIFT);
   useEffect(() => {
@@ -616,7 +678,8 @@ function ActiveSession({
         'remove-time': t('sessions.timeRemoved'),
         end: result.session.awaitingPayment
           ? t('sessions.endedAwaiting', {
-              total: fmt.money(result.session.finalPriceCents ?? result.session.currentPriceCents),
+              // What still waits at the desk: unpaid time and the products on the bill.
+              total: fmt.money(awaitingAmountCents(result.session)),
             })
           : t('sessions.ended', {
               total: fmt.money(
@@ -644,6 +707,9 @@ function ActiveSession({
   const { elapsed, remaining } = projectSession(s, session.dataUpdatedAt, now);
   const livePrice = liveSessionPrice(s, Math.floor(elapsed));
   const expiringSoon = remaining !== null && remaining <= 300;
+  // 0.36.0: what this PC owes right now — time that is not paid yet and the products on its bill.
+  const dueTime = sessionDueNow(s, elapsed);
+  const dueNow = dueTime + s.openOrdersCents;
 
   return (
     <div className="stack">
@@ -665,7 +731,28 @@ function ActiveSession({
             {t(billingModeKey(s.billingMode))}
           </Badge>
         </div>
-        <span className="muted">{s.customerName ?? t('sessions.customerOptional')}</span>
+        <span className="row" style={{ gap: 8 }} data-testid="session-customer-row">
+          {s.customerId ? (
+            <button
+              type="button"
+              className="name-link"
+              onClick={() => setDialog('bill')}
+              title={t('customerBill.body')}
+              data-testid="session-customer-name"
+            >
+              {s.customerName}
+            </button>
+          ) : (
+            <span className="muted">{s.customerName ?? t('sessions.customerOptional')}</span>
+          )}
+          {canControl && (
+            <Button size="sm" onClick={() => setDialog('customer')} data-testid="session-customer">
+              {s.customerId || s.customerName
+                ? t('sessions.customerChange')
+                : t('sessions.customerSet')}
+            </Button>
+          )}
+        </span>
       </div>
 
       <div className="session-timers">
@@ -703,6 +790,12 @@ function ActiveSession({
             </span>
           </span>
         </div>
+        {s.memberRate && (
+          <div className="row row--between" data-testid="session-member-rate">
+            <span className="muted">{t('memberships.pc.member')}</span>
+            <MemberPriceNote member={s.memberRate} />
+          </div>
+        )}
         <div className="row row--between">
           <span className="muted">{t('common.created')}</span>
           <span className="num">{fmt.time(s.startedAt)}</span>
@@ -719,17 +812,24 @@ function ActiveSession({
             <span className="num">{s.receiptNo}</span>
           </div>
         )}
+        {dueNow > 0 && (
+          <div className="row row--between" data-testid="session-due-now">
+            <span className="muted">{t('sessions.dueNow')}</span>
+            <strong className="num">
+              <span className="due-pill">{fmt.money(dueNow)}</span>
+            </strong>
+          </div>
+        )}
         {s.openOrdersCount > 0 && (
           <div className="row row--between" data-testid="session-open-orders">
             <span className="muted">{t('sessions.openOrders')}</span>
-            <Link to="/orders" className="num">
-              {t('sessions.openOrdersN', {
-                n: s.openOrdersCount,
-                amount: fmt.money(s.openOrdersCents),
-              })}
+            <Link to="/orders" className="num" title={t('sessions.openOrdersLink')}>
+              {fmt.money(s.openOrdersCents)}
             </Link>
           </div>
         )}
+        {/* 0.40.0: every product of this PC with the time it was put on the bill, and by whom. */}
+        <SessionBillItems sessionId={s.id} showPaid />
       </div>
 
       {!station.device?.online && <Alert tone="warning">{t('sessions.offlineWarning')}</Alert>}
@@ -764,6 +864,11 @@ function ActiveSession({
               {t('addItems.button')}
             </Button>
           )}
+          {(dueNow > 0 || s.billingMode === 'postpaid') && (
+            <Button onClick={() => setDialog('pay')} data-testid="session-pay">
+              <Wallet size={14} /> {t('sessions.payNow')}
+            </Button>
+          )}
           <Button variant="primary" onClick={() => setDialog('end')} data-testid="session-end">
             <Square size={14} /> {t('sessions.end')}
           </Button>
@@ -775,6 +880,41 @@ function ActiveSession({
         </div>
       )}
 
+      {dialog === 'pay' && (
+        <PaySessionsDialog
+          sessionIds={[s.id]}
+          onClose={() => setDialog(null)}
+          onPaid={(paid) => {
+            setDialog(null);
+            onPaid(paid);
+            refresh();
+          }}
+        />
+      )}
+      {dialog === 'customer' && (
+        <SessionCustomerDialog
+          targets={[
+            {
+              sessionId: s.id,
+              code: s.stationCode,
+              customerId: s.customerId,
+              customerName: s.customerName,
+            },
+          ]}
+          onClose={() => setDialog(null)}
+          onDone={() => {
+            setDialog(null);
+            refresh();
+          }}
+        />
+      )}
+      {dialog === 'bill' && s.customerId && (
+        <CustomerBillDialog
+          customerId={s.customerId}
+          onClose={() => setDialog(null)}
+          onPay={() => setDialog('pay')}
+        />
+      )}
       {dialog === 'addItems' && (
         <AddToSessionDialog
           sessionId={s.id}
@@ -859,22 +999,54 @@ export function EndSessionDialog({
   const metered = postpaid || endpay;
   // Drinks / snacks accepted "on the bill" are settled on this receipt (prepaid too).
   const ordersCents = session.openOrdersCents;
-  const bills = metered || ordersCents > 0;
+  // 0.36.0: open time that was partly paid while it ran owes only the rest.
+  const alreadyPaid = postpaid ? session.advanceCents + session.discountCents : 0;
+  /** What the session owes for its time when stopped after `seconds`, as it is priced now. */
+  const amountsAt = (seconds: number, priceCents: number) => ({
+    priceCents: Math.max(0, priceCents - alreadyPaid),
+    // 0.36.0: a paid session's minutes added "to pay at the end" — by use when stopped early.
+    addedCents:
+      session.billingMode === 'prepaid'
+        ? unpaidTimeDueCents({
+            usedSeconds: seconds,
+            plannedSeconds: session.plannedSeconds ?? 0,
+            unpaidSeconds: session.unpaidSeconds ?? 0,
+            unpaidCents: session.dueCents ?? 0,
+            terms: session.terms,
+          })
+        : 0,
+  });
   // Frozen at open: the first render's live values and the moment they were taken.
-  const [stopped] = useState(() => ({
+  const [stopped, setStopped] = useState(() => ({
     at: Date.now(),
     elapsedSeconds,
-    priceCents: livePrice,
+    ...amountsAt(elapsedSeconds, livePrice),
   }));
+  // 0.42.0: the price of the session changed while this is open — a member's card was shown.
+  // The clock stays where it stopped; only what that time costs is taken again, from the session
+  // as the server prices it now.
+  const priceKey = `${session.rateCentsPerHour}|${session.memberRate?.typeId ?? ''}|${session.dueCents ?? ''}`;
+  const frozenFor = useRef(priceKey);
+  useEffect(() => {
+    if (frozenFor.current === priceKey) return;
+    frozenFor.current = priceKey;
+    setStopped((was) => ({
+      ...was,
+      ...amountsAt(was.elapsedSeconds, liveSessionPrice(session, was.elapsedSeconds)),
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the session is priced again
+  }, [priceKey]);
+  const addedCents = stopped.addedCents;
+  const bills = metered || ordersCents > 0 || addedCents > 0;
   const [discount, setDiscount] = useState('');
   const discountCents = discount.trim() ? parseMoneyInput(discount) : 0;
   const discountInvalid =
     discountCents === null || discountCents < 0 || discountCents > stopped.priceCents;
   const timeCents = metered ? Math.max(0, stopped.priceCents - (discountCents ?? 0)) : 0;
-  const total = timeCents + ordersCents;
-  const { customer, pickedId, setCustomer } = useSessionCustomer(session);
+  const total = timeCents + addedCents + ordersCents;
+  const { customer, pickedId, setCustomer, repricing } = useSessionCustomer(session);
   const tender = useTender({ totalCents: total, customer });
-  const ready = !bills || (!discountInvalid && tender.covered);
+  const ready = !repricing && (!bills || (!discountInvalid && tender.covered));
   const stoppedSecondsAgo = () => Math.max(0, Math.floor((Date.now() - stopped.at) / 1000));
   const submit = () => {
     if (!ready || busy) return;
@@ -887,7 +1059,12 @@ export function EndSessionDialog({
             customerId: pickedId,
           }
         : bills
-          ? { payments: tender.payments, customerId: pickedId }
+          ? {
+              payments: tender.payments,
+              customerId: pickedId,
+              // The added minutes are priced at the instant shown here.
+              ...(addedCents > 0 ? { stoppedSecondsAgo: stoppedSecondsAgo() } : {}),
+            }
           : {},
     );
   };
@@ -915,7 +1092,8 @@ export function EndSessionDialog({
             {t('common.cancel')} <Kbd>Esc</Kbd>
           </Button>
           {/* 0.28.0: a prepaid PC whose products are still on the bill can be left to collect later too. */}
-          {(endpay || (session.billingMode === 'prepaid' && ordersCents > 0)) && (
+          {(endpay ||
+            (session.billingMode === 'prepaid' && (ordersCents > 0 || addedCents > 0))) && (
             <Button
               variant="ghost"
               size="lg"
@@ -945,11 +1123,13 @@ export function EndSessionDialog({
       }
     >
       <div className="stack">
+        <CardScan onCustomer={setCustomer} />
         <div className="quote">
           <div className="quote__row">
             <span className="muted">{t('sessions.billable')}</span>
             <span className="num">{formatHms(stopped.elapsedSeconds)}</span>
           </div>
+          <MemberPriceNote member={session.memberRate} />
           {endpay && stopped.priceCents < session.currentPriceCents && (
             <div className="quote__row" data-testid="session-end-reserved">
               <span className="muted">{t('sessions.reserved')}</span>
@@ -968,27 +1148,41 @@ export function EndSessionDialog({
               </span>
             </div>
           )}
+          {alreadyPaid > 0 && (
+            <div className="quote__row" data-testid="session-end-advance">
+              <span className="muted">{t('sessions.paidWhileRunning')}</span>
+              <span className="num">{fmt.money(alreadyPaid)}</span>
+            </div>
+          )}
           {!metered && (
-            <div className={`quote__row ${ordersCents > 0 ? '' : 'quote__row--total'}`}>
+            <div
+              className={`quote__row ${ordersCents > 0 || addedCents > 0 ? '' : 'quote__row--total'}`}
+            >
               <span>{t('sessions.paid')}</span>
               <strong className="num">{fmt.money(session.currentPriceCents)}</strong>
             </div>
           )}
+          {addedCents > 0 && (
+            <div className="quote__row" data-testid="session-end-added">
+              <span className="muted">{t('sessions.addedMinutesDue')}</span>
+              <span className="num">{fmt.money(addedCents)}</span>
+            </div>
+          )}
           {ordersCents > 0 && (
-            <>
-              <div className="quote__row" data-testid="session-end-orders">
-                <span className="muted">
-                  {t('sessions.ordersOnBill', { n: session.openOrdersCount })}
-                </span>
-                <span className="num">{fmt.money(ordersCents)}</span>
-              </div>
-              <div className="quote__row quote__row--total">
-                <span>{t('sessions.totalDue')}</span>
-                <strong className="num" data-testid="session-end-total">
-                  {fmt.money(total)}
-                </strong>
-              </div>
-            </>
+            <div className="quote__row" data-testid="session-end-orders">
+              <span className="muted">{t('sessions.openOrders')}</span>
+              <span className="num">{fmt.money(ordersCents)}</span>
+            </div>
+          )}
+          {/* 0.40.0: what those products are, each with the time it was put on the bill. */}
+          {ordersCents > 0 && <SessionBillItems sessionId={session.id} variant="quote" />}
+          {(ordersCents > 0 || addedCents > 0) && (
+            <div className="quote__row quote__row--total">
+              <span>{t('sessions.totalDue')}</span>
+              <strong className="num" data-testid="session-end-total">
+                {fmt.money(total)}
+              </strong>
+            </div>
           )}
         </div>
         {ordersCents > 0 && (
@@ -1201,20 +1395,54 @@ export function ExtendSessionDialog({
     staleTime: 30_000,
   });
   const body = packageId ? { packageId } : minutesValid ? { minutes: minutesValue } : null;
+  const { customer, pickedId, setCustomer, repricing } = useSessionCustomer(session);
+  // 0.42.0: the added minutes cost what the customer of the session pays (a member: his price).
+  const quoteCustomerId = customer?.id ?? session.customerId ?? null;
   const quote = useQuery({
-    queryKey: ['sessions', 'quote', session.stationId, body],
+    queryKey: ['sessions', 'quote', session.stationId, body, quoteCustomerId],
     queryFn: () =>
       api<SessionQuoteResponse>('/sessions/quote', {
         method: 'POST',
-        body: { stationId: session.stationId, billingMode: 'prepaid', ...body },
+        body: {
+          stationId: session.stationId,
+          billingMode: 'prepaid',
+          ...body,
+          ...(quoteCustomerId ? { customerId: quoteCustomerId } : {}),
+        },
       }),
     enabled: body !== null && !useGift,
   });
-  const { customer, setCustomer } = useSessionCustomer(session);
-  const tender = useTender({ totalCents: quote.data?.priceCents ?? 0, customer });
+  // 0.36.1: minutes already paid at the till that this PC can take — the minutes of an offer
+  // ("Coca-Cola + 60 min") sold with one click, or PC time sold for this PC. One click adds them;
+  // nothing is paid here. Always asked fresh: a credit is used once.
+  const credits = useQuery({
+    queryKey: ['time-credits', session.stationId, 'extend'],
+    queryFn: () =>
+      api<{ credits: TimeCreditSummary[] }>('/time-credits', {
+        query: { stationId: session.stationId },
+      }),
+    enabled: !request && session.billingMode !== 'postpaid',
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const paid = groupCredits(credits.data?.credits ?? []);
+  const addPaid = (credit: TimeCreditSummary) => {
+    if (busy) return;
+    onConfirm({
+      minutes: credit.minutesRemaining,
+      creditId: credit.id,
+      clientRequestId: requestId,
+    });
+  };
   // End pay: the added time goes on the bill collected at the end — nothing is paid now.
   const endpay = session.billingMode === 'endpay';
-  const ready = !!body && (useGift || (!!quote.data && (endpay || tender.covered)));
+  // 0.36.0: a paid session can take the minutes "to pay at the end" too (the End Pay chip).
+  const tender = useTender({
+    totalCents: quote.data?.priceCents ?? 0,
+    customer,
+    allowEndPay: session.billingMode === 'prepaid',
+  });
+  const ready = !!body && !repricing && (useGift || (!!quote.data && (endpay || tender.covered)));
   const submit = () => {
     if (!ready || busy) return;
     if (useGift) {
@@ -1223,7 +1451,10 @@ export function ExtendSessionDialog({
     }
     onConfirm({
       ...body,
-      ...(endpay ? {} : { payments: tender.payments }),
+      ...(endpay ? {} : tender.endPay ? { later: true } : { payments: tender.payments }),
+      // 0.36.0: the customer picked here goes with the request — pay later needs one, and the
+      // session keeps it.
+      ...(pickedId ? { customerId: pickedId } : {}),
       clientRequestId: requestId,
       ...(request ? { requestId: request.id } : {}),
     });
@@ -1262,6 +1493,37 @@ export function ExtendSessionDialog({
       }
     >
       <div className="stack">
+        {paid.length > 0 && !useGift && (
+          <div className="paid-credits" data-testid="session-extend-credits">
+            <span className="paid-credits__title">{t('sessions.paidCreditsTitle')}</span>
+            <div className="paid-credits__list">
+              {paid.map(({ credit: cr, count }) => (
+                <button
+                  key={cr.id}
+                  type="button"
+                  className="paid-credit"
+                  disabled={busy}
+                  onClick={() => addPaid(cr)}
+                  data-testid="session-extend-credit"
+                >
+                  <Timer size={18} />
+                  <span className="paid-credit__text">
+                    <strong>{cr.offerName ?? t('map.useCredit')}</strong>
+                    <span className="faint">
+                      {[
+                        `+${cr.minutesRemaining} min`,
+                        creditHolder(cr),
+                        count > 1 ? t('map.useCreditCount', { n: count }) : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="chips">
           {(packages.data ?? []).map((p) => (
             <button
@@ -1333,6 +1595,7 @@ export function ExtendSessionDialog({
             )}
           </Field>
         )}
+        <CardScan onCustomer={setCustomer} />
         {!useGift && quote.data && (
           <>
             <div className="quote">
@@ -1343,6 +1606,7 @@ export function ExtendSessionDialog({
                   {quote.data.package && ` · ${quote.data.package.name}`}
                 </span>
               </div>
+              <QuoteMemberNote quote={quote.data} />
               {endpay && (
                 <>
                   <div className="quote__row">
