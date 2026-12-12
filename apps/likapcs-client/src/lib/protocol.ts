@@ -631,6 +631,23 @@ function formatHost(ip: string): string {
   return ip.includes(':') && !ip.startsWith('[') ? `[${ip}]` : ip;
 }
 
+/**
+ * 0.42.1: the servers that answered discovery, in the order an unpaired PC tries them. The
+ * installation this PC was last taken off goes to the end: with the old and the new main PC both
+ * switched on, the PC would otherwise return to the old one whenever it happened to answer first.
+ * It is still tried when no other server can be reached (a pairing forgotten by mistake).
+ */
+export function discoveryOrder<T extends { installationId: string }>(
+  found: T[],
+  leftInstallation: string | null,
+): T[] {
+  if (!leftInstallation) return found;
+  return [
+    ...found.filter((s) => s.installationId !== leftInstallation),
+    ...found.filter((s) => s.installationId === leftInstallation),
+  ];
+}
+
 // ─── Customer session requests (0.9.0) ──────────────────────────────────────────
 /** How long an answered request stays on screen before it fades on its own. */
 export const REQUEST_RESULT_MS = 60_000;

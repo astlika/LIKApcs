@@ -132,6 +132,25 @@ export function App() {
     else void openSettings();
   }, [closeSettings, openSettings]);
 
+  // 0.42.1: this PC's admin signed in at the lock screen (Ctrl+Alt+A, checked on the PC, no
+  // server). The sign-in lives exactly as long as the settings panel it opens: closing the panel
+  // ends it, and when its few minutes are over the panel closes.
+  const adminMode = snap.adminUntil !== null;
+  const openAdminSettings = useCallback(() => {
+    setUnlockOpen(false);
+    setCustomerOpen(false);
+    setOrderOpen(false);
+    setSettingsOpen(true);
+  }, []);
+  useEffect(() => {
+    if (!settingsOpen) agent.adminSignOut();
+  }, [settingsOpen]);
+  const wasAdminRef = useRef(false);
+  useEffect(() => {
+    if (wasAdminRef.current && !adminMode) closeSettings();
+    wasAdminRef.current = adminMode;
+  }, [adminMode, closeSettings]);
+
   // 0.17.1 handshake: tell the native side the UI mounted. If this never arrives (blank window,
   // broken WebView2…), the Rust guard shows a native message instead of leaving a silent PC.
   useEffect(() => {
@@ -490,8 +509,14 @@ export function App() {
       )}
 
       {settingsOpen && <SettingsPanel snap={snap} t={t} onClose={closeSettings} />}
-      {unlockOpen && snap.paired && (
-        <StaffUnlockDialog snap={snap} t={t} onClose={() => setUnlockOpen(false)} />
+      {/* 0.42.1: also on a PC that is not paired — its admin signs in without any server. */}
+      {unlockOpen && (
+        <StaffUnlockDialog
+          snap={snap}
+          t={t}
+          onClose={() => setUnlockOpen(false)}
+          onAdmin={openAdminSettings}
+        />
       )}
       {customerOpen && snap.paired && <CustomerDialog snap={snap} t={t} onClose={closeCustomer} />}
       {orderOpen && snap.paired && (
@@ -1062,29 +1087,48 @@ function CustomerDialog({ snap, t, onClose }: { snap: AgentSnapshot; t: T; onClo
  * which verifies them and — when allowed — sends the `unlock` command; the dialog only relays and
  * reports. The owner can pre-fill the username (Settings › Client screen) so staff type only the
  * password.
+ *
+ * 0.42.1: the same two fields also take this PC's admin sign-in, which is looked at on the PC
+ * first and needs no server (`agent.adminSignIn`): it opens the settings with the connection
+ * unlocked, so a PC whose server is gone can be taken off it. Nothing on the dialog says so; a
+ * customer sees the dialog he always saw. Every other name goes to the server exactly as before.
  */
 function StaffUnlockDialog({
   snap,
   t,
   onClose,
+  onAdmin,
 }: {
   snap: AgentSnapshot;
   t: T;
   onClose: () => void;
+  onAdmin: () => void;
 }) {
   const presetUser = snap.state.display?.staffLoginUsername?.trim() ?? '';
   const [username, setUsername] = useState(presetUser);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<Key | null>(null);
+  const [error, setError] = useState<{ key: Key; vars?: Record<string, number> } | null>(null);
   const [until, setUntil] = useState<string | null>(null);
   const connected = snap.phase.phase === 'online';
 
   const submit = async () => {
-    if (!username.trim() || !password || busy) return;
+    const name = username.trim();
+    if (!name || !password || busy) return;
     setBusy(true);
     setError(null);
-    const result = await agent.staffUnlock(username.trim(), password);
+    const admin = await agent.adminSignIn(name, password);
+    if (admin.kind === 'granted') {
+      setBusy(false);
+      setPassword('');
+      onAdmin();
+      return;
+    }
+    // The staff unlock needs the live connection (the server answers with a command over it):
+    // without one there is nothing to ask, as before 0.42.1 when the button was simply off.
+    const result = connected
+      ? await agent.staffUnlock(name, password)
+      : ({ ok: false, error: 'not_connected' } as const);
     setBusy(false);
     if (result.ok) {
       setUntil(result.until);
@@ -1102,8 +1146,30 @@ function StaffUnlockDialog({
       rate_limited: 'errRateLimited',
       network: 'errNetwork',
       not_paired: 'errNetwork',
+      not_connected: 'errNotConnected',
     };
-    setError(map[result.error] ?? 'errGeneric');
+    if (admin.kind === 'other_user') {
+      setError({ key: map[result.error] ?? 'errGeneric' });
+      return;
+    }
+    // The admin's name. These three answers mean the server knows a staff account by this name
+    // and password (it only may not unlock right now): not a wrong admin password.
+    if (['forbidden', 'session_active', 'conflict'].includes(result.error)) {
+      setError({ key: map[result.error] ?? 'errGeneric' });
+      return;
+    }
+    const waitMs = admin.kind === 'blocked' ? admin.waitMs : await agent.adminFailed();
+    if (waitMs > 0) {
+      setError({ key: 'errAdminWait', vars: { minutes: Math.ceil(waitMs / 60_000) } });
+      return;
+    }
+    // Wrong admin password and no server to say otherwise: "wrong", not "server not reached".
+    const wrong = ['unauthorized', 'network', 'not_paired', 'not_connected'];
+    setError({
+      key: wrong.includes(result.error)
+        ? 'errInvalidCredentials'
+        : (map[result.error] ?? 'errGeneric'),
+    });
   };
 
   const hhmm = (iso: string) => {
@@ -1154,8 +1220,8 @@ function StaffUnlockDialog({
             />
           </label>
           {error && (
-            <div className="card__error" role="alert">
-              {t(error)}
+            <div className="card__error" role="alert" data-testid="staff-error">
+              {t(error.key, error.vars)}
             </div>
           )}
           {!connected && !error && <div className="card__error">{t('errNotConnected')}</div>}
@@ -1163,10 +1229,12 @@ function StaffUnlockDialog({
             <button className="btn btn--ghost" type="button" onClick={onClose} disabled={busy}>
               {t('cancel')}
             </button>
+            {/* 0.42.1: no longer off without a connection — this PC's admin needs no server. */}
             <button
               className="btn btn--primary"
               type="submit"
-              disabled={busy || !connected || !username.trim() || !password}
+              disabled={busy || !username.trim() || !password}
+              data-testid="staff-submit"
             >
               {busy ? t('unlocking') : t('unlock')}
             </button>
@@ -1411,16 +1479,121 @@ function ManualConnect({
 }
 
 /**
- * Settings panel (Ctrl+Alt+S, or the tray). Connection settings are editable only before pairing
- * or while staff unlocked the PC — a customer must never be able to re-point the client.
+ * 0.42.1: the admin of this PC chooses another name and password for the lock screen's sign-in.
+ * Kept on this PC only (a salted hash in the client's secret store); no server takes part.
+ */
+function AdminLoginForm({ t }: { t: T }) {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; key: Key } | null>(null);
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setMessage(null);
+    const result = await agent.adminChangeLogin(username, password, repeat);
+    setBusy(false);
+    if (result === 'ok') {
+      setUsername('');
+      setPassword('');
+      setRepeat('');
+      setMessage({
+        ok: true,
+        key: agent.getSnapshot().adminDefault ? 'adminSavedDefault' : 'adminSaved',
+      });
+      return;
+    }
+    const problems: Record<typeof result, Key> = {
+      expired: 'adminErrExpired',
+      not_saved: 'adminErrNotSaved',
+      username_empty: 'adminErrUsername',
+      username_long: 'adminErrUsername',
+      password_short: 'adminErrPasswordShort',
+      password_long: 'adminErrPasswordLong',
+      mismatch: 'adminErrMismatch',
+    };
+    setMessage({ ok: false, key: problems[result] });
+  };
+
+  return (
+    <form onSubmit={(e) => void save(e)} data-testid="admin-login-form">
+      <label className="field">
+        <span>{t('adminNewUsername')}</span>
+        <input
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          disabled={busy}
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={80}
+          data-testid="admin-new-username"
+        />
+      </label>
+      <label className="field">
+        <span>{t('adminNewPassword')}</span>
+        <input
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          disabled={busy}
+          autoComplete="new-password"
+          data-testid="admin-new-password"
+        />
+      </label>
+      <label className="field">
+        <span>{t('adminRepeatPassword')}</span>
+        <input
+          type="password"
+          value={repeat}
+          onChange={(e) => setRepeat(e.target.value)}
+          disabled={busy}
+          autoComplete="new-password"
+          data-testid="admin-repeat-password"
+        />
+      </label>
+      {message && (
+        <div
+          className={message.ok ? 'unlock-ok' : 'card__error'}
+          role={message.ok ? 'status' : 'alert'}
+          data-testid="admin-login-message"
+        >
+          {t(message.key)}
+        </div>
+      )}
+      <div className="row">
+        <button
+          className="btn btn--primary"
+          type="submit"
+          disabled={busy || !username.trim() || !password || !repeat}
+          data-testid="admin-save"
+        >
+          {t('adminSave')}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Settings panel (Ctrl+Alt+S, or the tray). Connection settings are editable only before pairing,
+ * while staff unlocked the PC, or (0.42.1) for this PC's admin signed in at the lock screen — a
+ * customer must never be able to re-point the client.
  */
 function SettingsPanel({ snap, t, onClose }: { snap: AgentSnapshot; t: T; onClose: () => void }) {
   const unlockedByStaff = snap.state.mode === 'free';
-  const canEditConnection = !snap.paired || unlockedByStaff;
+  // 0.42.1: signed in on the PC itself (Ctrl+Alt+A), with or without a server.
+  const admin = snap.adminUntil !== null;
+  const canEditConnection = !snap.paired || unlockedByStaff || admin;
   // Never under a customer session; a paired, locked PC needs the staff unlock first.
   const canQuit = unlockedByStaff || !snap.paired;
   const [checking, setChecking] = useState(false);
   const [quitMsg, setQuitMsg] = useState<string | null>(null);
+  // 0.42.1: asked inside the panel. A browser confirm box on the full-screen lock window is
+  // one more thing that can end up behind it.
+  const [forgetAsk, setForgetAsk] = useState(false);
   const updating = snap.phase.phase === 'updating';
 
   const checkNow = async () => {
@@ -1432,7 +1605,7 @@ function SettingsPanel({ snap, t, onClose }: { snap: AgentSnapshot; t: T; onClos
     }
   };
   const forget = async () => {
-    if (!window.confirm(t('forgetConfirm'))) return;
+    setForgetAsk(false);
     await agent.forgetPairing();
   };
   const quit = async () => {
@@ -1459,12 +1632,26 @@ function SettingsPanel({ snap, t, onClose }: { snap: AgentSnapshot; t: T; onClos
   return (
     <div className="panel panel--settings" role="dialog" aria-labelledby="settings-title">
       <div className="panel__head">
-        <strong id="settings-title">{t('settingsTitle')}</strong>
+        <strong id="settings-title">
+          {t('settingsTitle')}
+          {admin ? ` · ${t('adminTitle')}` : ''}
+        </strong>
         <button className="btn btn--ghost" onClick={onClose}>
           {t('close')}
         </button>
       </div>
       <div className="panel__body">
+        {admin && (
+          <p className="admin-note small" role="status" data-testid="admin-note">
+            {t('adminModeNote')}
+          </p>
+        )}
+        {/* First thing the admin reads: a PC still on the sign-in every client starts with. */}
+        {admin && snap.adminDefault && (
+          <div className="card__warn" role="status" data-testid="admin-default-warning">
+            {t('adminDefaultWarning')}
+          </div>
+        )}
         <section className="section">
           <h3>{t('sectionConnection')}</h3>
           <dl className="facts">
@@ -1481,19 +1668,52 @@ function SettingsPanel({ snap, t, onClose }: { snap: AgentSnapshot; t: T; onClos
           {canEditConnection ? (
             <>
               <ManualConnect t={t} snap={snap} />
-              {snap.paired && (
-                <div className="row">
-                  <button className="btn" type="button" onClick={() => void forget()}>
-                    {t('forgetPairing')}
-                  </button>
-                  <span className="muted small">{t('forgetPairingHint')}</span>
-                </div>
-              )}
+              {snap.paired &&
+                (forgetAsk ? (
+                  <div className="row" role="alertdialog" aria-label={t('forgetConfirm')}>
+                    <span>{t('forgetConfirm')}</span>
+                    <button
+                      className="btn btn--danger"
+                      type="button"
+                      onClick={() => void forget()}
+                      data-testid="forget-yes"
+                    >
+                      {t('forgetYes')}
+                    </button>
+                    <button
+                      className="btn btn--ghost"
+                      type="button"
+                      onClick={() => setForgetAsk(false)}
+                    >
+                      {t('cancel')}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="row">
+                    <button
+                      className="btn"
+                      type="button"
+                      onClick={() => setForgetAsk(true)}
+                      data-testid="forget-pairing"
+                    >
+                      {t('forgetPairing')}
+                    </button>
+                    <span className="muted small">{t('forgetPairingHint')}</span>
+                  </div>
+                ))}
             </>
           ) : (
             <p className="muted small">{t('pairedOnlyWhenUnlocked')}</p>
           )}
         </section>
+
+        {admin && (
+          <section className="section" data-testid="admin-section">
+            <h3>{t('sectionAdmin')}</h3>
+            <p className="muted small">{t('adminHint')}</p>
+            <AdminLoginForm t={t} />
+          </section>
+        )}
 
         <section className="section">
           <h3>{t('sectionUpdates')}</h3>

@@ -89,6 +89,29 @@ const en = {
   forgetConfirm: 'Forget the pairing with this server?',
   pairedOnlyWhenUnlocked:
     'Connection settings can be changed only while the PC is unlocked by staff (Ctrl+Alt+A) or before pairing.',
+  forgetYes: 'Yes, forget it',
+  // ─── this PC's admin (0.42.1) ───
+  adminTitle: 'Admin',
+  adminModeNote:
+    'Signed in as the admin of this PC. The connection settings are open, with or without the server. This panel closes by itself after 5 minutes.',
+  adminDefaultWarning:
+    'The admin name and password of this PC are still the ones every LIKApcs Client starts with. Anyone who knows them can take this PC off its server. Change them below, under “Admin sign-in of this PC”.',
+  sectionAdmin: 'Admin sign-in of this PC',
+  adminHint:
+    'This name and password open these settings from the lock screen (Ctrl+Alt+A), also when the server cannot be reached. They are kept on this PC only: change them on every PC.',
+  adminNewUsername: 'New name',
+  adminNewPassword: 'New password',
+  adminRepeatPassword: 'New password again',
+  adminSave: 'Save the new sign-in',
+  adminSaved: 'Saved. From now on sign in with the new name and password.',
+  adminSavedDefault: 'Saved. This PC is back on the starting name and password.',
+  adminErrUsername: 'Type a name (up to 40 characters).',
+  adminErrPasswordShort: 'The password needs at least 4 characters.',
+  adminErrPasswordLong: 'The password is too long (128 characters at most).',
+  adminErrMismatch: 'The two passwords are not the same.',
+  adminErrExpired: 'The admin time is over. Sign in again with Ctrl+Alt+A.',
+  adminErrNotSaved: 'Not saved: this PC could not store the new sign-in. The old one still counts.',
+  errAdminWait: 'Too many attempts. Try again in {minutes} min.',
   // ─── settings panel ───
   sectionConnection: 'Connection',
   sectionUpdates: 'Updates',
@@ -343,6 +366,29 @@ const sq: typeof en = {
   forgetConfirm: 'Të harrohet çiftimi me këtë server?',
   pairedOnlyWhenUnlocked:
     'Cilësimet e lidhjes mund të ndryshohen vetëm kur PC-ja është zhbllokuar nga stafi (Ctrl+Alt+A) ose para çiftimit.',
+  forgetYes: 'Po, harroje',
+  // ─── this PC's admin (0.42.1) ───
+  adminTitle: 'Admin',
+  adminModeNote:
+    'Keni hyrë si admin i këtij PC-je. Cilësimet e lidhjes janë të hapura, me ose pa server. Ky panel mbyllet vetë pas 5 minutash.',
+  adminDefaultWarning:
+    'Emri dhe fjalëkalimi i adminit të këtij PC-je janë ende ata me të cilët nis çdo LIKApcs Client. Kushdo që i di mund ta shkëputë këtë PC nga serveri. Ndryshojini më poshtë, te «Hyrja e adminit të këtij PC-je».',
+  sectionAdmin: 'Hyrja e adminit të këtij PC-je',
+  adminHint:
+    'Me këtë emër dhe fjalëkalim hapen këto cilësime nga ekrani i kyçur (Ctrl+Alt+A), edhe kur serveri nuk arrihet. Ruhen vetëm në këtë PC: ndryshojini në secilin PC.',
+  adminNewUsername: 'Emri i ri',
+  adminNewPassword: 'Fjalëkalimi i ri',
+  adminRepeatPassword: 'Fjalëkalimi i ri përsëri',
+  adminSave: 'Ruaj hyrjen e re',
+  adminSaved: 'U ruajt. Tani e tutje hyni me emrin dhe fjalëkalimin e ri.',
+  adminSavedDefault: 'U ruajt. Ky PC është përsëri me emrin dhe fjalëkalimin fillestar.',
+  adminErrUsername: 'Shkruani një emër (deri në 40 shenja).',
+  adminErrPasswordShort: 'Fjalëkalimi duhet të ketë të paktën 4 shenja.',
+  adminErrPasswordLong: 'Fjalëkalimi është shumë i gjatë (më së shumti 128 shenja).',
+  adminErrMismatch: 'Dy fjalëkalimet nuk janë të njëjta.',
+  adminErrExpired: 'Koha e adminit mbaroi. Hyni përsëri me Ctrl+Alt+A.',
+  adminErrNotSaved: 'Nuk u ruajt: ky PC nuk e ruajti dot hyrjen e re. Vlen ende e vjetra.',
+  errAdminWait: 'Shumë përpjekje. Provoni përsëri pas {minutes} min.',
   // ─── settings panel ───
   sectionConnection: 'Lidhja',
   sectionUpdates: 'Përditësimet',

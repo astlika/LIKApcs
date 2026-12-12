@@ -34,8 +34,18 @@ type AgentSnapshot = {
   };
   paired: boolean;
   machineId: string | null;
+  pairing: { serverUrl: string } | null;
+  adminUntil: number | null;
+  adminDefault: boolean;
 };
-type ClientAgent = { start(): Promise<void>; stop(): void; getSnapshot(): AgentSnapshot };
+type ClientAgent = {
+  start(): Promise<void>;
+  stop(): void;
+  getSnapshot(): AgentSnapshot;
+  forgetPairing(): Promise<void>;
+  adminSignIn(username: string, password: string): Promise<{ kind: string }>;
+  adminSignOut(): void;
+};
 
 function installBrowserShims(origin: string): void {
   const store = new Map<string, string>();
@@ -298,6 +308,64 @@ describe('LIKApcs-Client agent ↔ server', () => {
     );
     expect(tokenState.rows[0]?.collected).toBe(true);
   }, 40_000);
+
+  it("0.42.1: the PC's own admin signs in without a word to the server", async () => {
+    await waitFor(() => snap().phase.phase === 'online' || null, 5000, 'phase online');
+    const loginsBefore = await ctx.pool.query<{ n: string }>(
+      "SELECT count(*) AS n FROM audit_logs WHERE action LIKE 'auth.%' OR action LIKE 'station.maintenance%'",
+    );
+    // A staff account of the server is none of the PC's business.
+    expect(await agent.adminSignIn('owner', 'Owner12345')).toEqual({ kind: 'other_user' });
+    expect(await agent.adminSignIn('admin', 'not-this')).toEqual({ kind: 'wrong_password' });
+    expect(snap().adminUntil).toBeNull();
+    expect(await agent.adminSignIn('Admin', 'admin')).toEqual({ kind: 'granted' });
+    expect(snap().adminUntil).toBeGreaterThan(Date.now());
+    expect(snap().adminDefault).toBe(true);
+    // The PC stays what it was for the server: locked, connected, nobody signed in or unlocked.
+    expect(snap().state.mode).toBe('locked');
+    expect(ctx.app.hub.listDevices().some((d) => d.stationId === station.id)).toBe(true);
+    const loginsAfter = await ctx.pool.query<{ n: string }>(
+      "SELECT count(*) AS n FROM audit_logs WHERE action LIKE 'auth.%' OR action LIKE 'station.maintenance%'",
+    );
+    expect(loginsAfter.rows[0]?.n).toBe(loginsBefore.rows[0]?.n);
+  });
+
+  it('0.42.1: a forgotten pairing takes the PC off the server at once, and it does not come back with its old token', async () => {
+    const presence = ctx.app.hub.listDevices().find((d) => d.stationId === station.id)!;
+    await agent.forgetPairing();
+    await waitFor(
+      () => !ctx.app.hub.listDevices().some((d) => d.deviceId === presence.deviceId),
+      5000,
+      'the server sees the PC gone',
+    );
+    expect(snap().paired).toBe(false);
+    expect(snap().state.station).toBeNull();
+    expect(snap().state.businessName).toBe('');
+    // Still signed in as the PC's admin: the PC never left its lock screen.
+    expect(snap().state.mode).toBe('locked');
+    expect(snap().adminUntil).not.toBeNull();
+    // Up to 0.42.0 the connection loop came back about a second later with the token it still
+    // held in memory, and the PC stayed with its server until the client was restarted.
+    await sleep(3000);
+    expect(ctx.app.hub.listDevices().some((d) => d.deviceId === presence.deviceId)).toBe(false);
+    expect(snap().paired).toBe(false);
+
+    // In this browser-like run the PC finds the same server again (its own origin). The server
+    // still knows the machine as approved, with its token handed out: the staff re-issue it.
+    await waitFor(() => snap().phase.phase === 'needs_reissue' || null, 15_000, 'needs_reissue');
+    const reissue = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/v1/devices/${presence.deviceId}/reissue-token`,
+      headers: authHeader(owner.token),
+    });
+    expect(reissue.statusCode).toBe(200);
+    await waitFor(() => snap().phase.phase === 'online' || null, 30_000, 'online again');
+    expect(snap().paired).toBe(true);
+    expect(snap().state.station?.code).toBe('PC 07');
+    expect(ctx.app.hub.listDevices().some((d) => d.deviceId === presence.deviceId)).toBe(true);
+    agent.adminSignOut();
+    expect(snap().adminUntil).toBeNull();
+  }, 60_000);
 
   it('re-registers automatically after staff revoke the device', async () => {
     const presence = ctx.app.hub.listDevices().find((d) => d.stationId === station.id)!;

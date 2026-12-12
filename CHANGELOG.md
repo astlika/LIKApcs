@@ -1,5 +1,29 @@
 ## [Unreleased]
 
+## [0.42.1] - 2026-12-12
+
+### Added
+
+- **A gaming PC can be taken off its server at the PC itself, with no server at all** (LIKApcs Client). A shop that put LIKApcs on a new main PC found its PCs still «I çiftuar» with the old one: the connection settings open only for staff, and the staff sign-in is checked by the very server that no longer answers. The only way out was Windows Safe Mode; reinstalling the client did not help, because the pairing is kept in the Windows Credential Manager, which an uninstall does not touch.
+  - On the locked screen press **Ctrl+Alt+A** (the dialog «Admin» that staff already use) and type **the admin name and password of that PC**. They are checked on the PC before anything is sent anywhere. «Cilësimet e LIKApcs Client · Admin» opens with the connection unlocked: the address field with «Lidhu», and **«Harro çiftimin»**.
+  - «Harro çiftimin» → «Po, harroje»: the PC leaves its server at once and looks for a server again («Duke kërkuar serverin LIKApcs në rrjet…»; or type the address shown in LIKApcs Admin › Stacionet e Lojërave › «Lidh një PC»). The new main PC then lists it there to be put on a station, as with a new PC.
+  - A server that only got another address needs no forgetting: type the new address and «Lidhu». The PC keeps its place and connects straight away.
+  - **Every PC starts with the same admin name and password; the owner has been told them.** The same panel has **«Hyrja e adminit të këtij PC-je»**: «Emri i ri», «Fjalëkalimi i ri», «Fjalëkalimi i ri përsëri», «Ruaj hyrjen e re». The sign-in is kept on that PC only (a salted hash, never the password), so it is changed on every PC. While a PC is still on the starting one, the panel says so first thing, in yellow.
+  - Nothing on the lock screen or in the dialog mentions any of this, and staff accounts work as they did: every other name goes to the server as before.
+  - What it opens: the client's settings with the connection unlocked, for 5 minutes, on the lock screen only. The PC stays locked and no time starts. **Whoever has this sign-in can forget the pairing, and a PC that is not paired can be closed from its settings («Mbyll LIKApcs Client»), as it always could** — which is why the starting sign-in should not stay on a PC that customers sit at.
+  - Five wrong passwords in a row and the admin sign-in answers nothing for 5 minutes, also after the PC is restarted.
+  - Ctrl+Alt+A now also opens on a PC that is not paired yet, and «Zhblloko» is no longer greyed out while the PC has no connection; a staff name typed then gets the sentence the dialog showed before («PC-ja ende nuk është lidhur me serverin…») and nothing is sent.
+  - How it is stored, and the way back for an owner who forgot the sign-in he chose: `docs/network-protocol.md` (server pinning).
+
+### Fixed
+
+- **«Harro çiftimin» only took effect when the client was started the next time.** The PC deleted its credentials, but the connection that was running still held the address and the token it had been started with and connected again a second later: the Admin went on showing the PC online, and a PC whose server was gone went on calling the old address. It now leaves at once, whatever the connection was doing, and the old shop's name, PC name, wallpaper and ads leave the screen with it.
+- **A server address typed on the PC could lose against the automatic search.** If the search of the network was under way at that moment, the server it found replaced the typed one; a PC waiting for approval at one server went on asking that server after another address was typed; and a paired PC went on trying its dead address, up to the sixth failure in a row, before it used the new one. The typed address now wins at once in all three cases.
+- **With the old and the new main PC both switched on, a PC taken off the old one could go straight back to it**, whichever answered first. It now tries every other LIKApcs first and returns to the one it left only when nothing else answers.
+- «Të harrohet çiftimi me këtë server?» is asked inside the panel, with «Po, harroje» and «Anulo», instead of in a message box of its own.
+
+Nothing changed in the server, the Admin, the phone app or the tablet (the version number only): no migration, and a PC on 0.42.1 works with a main PC on 0.42.0 and the other way round.
+
 ## [0.42.0] - 2026-12-12
 
 ### Added

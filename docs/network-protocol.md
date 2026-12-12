@@ -954,6 +954,35 @@ Command rules (enforced by the server and mirrored by the client agent,
    to that server; rediscovery (after 6 failed connection attempts) accepts a new address only if it
    announces the same `installationId`. A client that must move to another installation is revoked in
    the Admin app (or “Forget pairing” in the client settings while staff-unlocked) and re-paired.
+   - **When that server is gone (0.42.1).** Both ways above need the old server: it revokes, and it
+     verifies the staff unlock that opens the connection settings. A shop that put LIKApcs on a
+     new main PC was left with PCs pinned to a server that would never answer again. The way out
+     is **this PC's admin**: a name and password typed into the same dialog as the staff unlock
+     (Ctrl+Alt+A, lock screen only) and checked **on the PC itself** before anything is sent. A
+     match opens the client settings with the connection unlocked (address field, “Forget
+     pairing”) for 5 minutes; no request leaves the PC, the server is not told and nothing is
+     unlocked. Any other name goes to the server exactly as before; the admin's name with
+     another password is passed on too (a staff account may carry the same name), and only when
+     the server does not accept it either does it count as a wrong admin password. Five of those
+     in a row shut the admin sign-in for 5 minutes (kept across restarts). The dialog shows
+     nothing of this.
+   - **The admin sign-in is per PC.** Every client starts with the same pair (constants in
+     `apps/likapcs-client/src/lib/admin-login.ts`; in a public repository that is public
+     knowledge, and the admin's panel warns while a PC is still on it). The owner changes it in
+     that panel; what is stored is a salted PBKDF2-SHA256 hash (150 000 rounds) in the client's
+     secret store, entry `admin-login`, next to the wrong-password count `admin-guard`. A missing
+     or unreadable `admin-login` entry means the starting pair again: an owner who forgot his own
+     removes the entry (Windows, as the user the client runs under, with the client not running:
+     `cmdkey /delete:admin-login.LIKApcs-Client`). The same reasoning as for the pairing applies:
+     this guards the lock screen, not a Windows account somebody already has in his hands.
+   - **Forgetting takes effect at once (0.42.1).** The connection and registration loops stop as
+     soon as the pairing is forgotten or another address is typed (before, a connected PC came
+     back a second later with the token it still held in memory and stayed with its server until
+     the client was restarted). What the old server had put on the screen is cleared, and the
+     installation just left is remembered (`left-installation`): discovery tries every other
+     installation first, so with the old and the new main PC both switched on the PC goes to the
+     new one. It still returns to the old one when nothing else answers; a typed address or a
+     completed approval clears the entry.
 7. **Address selection.** A discovery reply carries every IPv4 address of the main PC (`urls`),
    including virtual adapters (VirtualBox, Hyper-V, VPN). The client never trusts the order: it
    probes `GET /system/health` on the address the UDP reply _came from_ first, then on the advertised

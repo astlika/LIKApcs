@@ -2272,9 +2272,28 @@ html[data-widget-pos$='left'] .overlay--dot .overlay__anchor {
 .btn--ghost {
   background: transparent;
 }
+.btn--danger {
+  background: var(--danger);
+  border-color: transparent;
+  color: #fff;
+}
 .btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+/* 0.42.1: the settings opened by this PC's admin say so at the top. */
+.admin-note {
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text);
+  line-height: 1.45;
+}
+.panel__body > .card__warn {
+  margin: 0 0 10px;
+  font-size: 13px;
 }
 
 /* ─── pairing: manual address + hints ───────────────────────────────────── */

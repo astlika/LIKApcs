@@ -5,6 +5,7 @@ import {
   mergeRequestPush,
   requestResultExpired,
   candidateServerUrls,
+  discoveryOrder,
   normalizeServerUrl,
   Clock,
   CommandGuard,
@@ -864,5 +865,30 @@ describe('money on the PC when a bill is partly open (0.36.0)', () => {
     expect(sessionView(open, T0 + 3_600_000).owedCents).toBe(60);
     // Never below zero right after the payment.
     expect(sessionView(open, T0 + 600_000).owedCents).toBe(0);
+  });
+});
+
+describe('discoveryOrder() — which server an unpaired PC tries first (0.42.1)', () => {
+  const a = { installationId: 'old', name: 'Old main PC' };
+  const b = { installationId: 'new', name: 'New laptop' };
+  const c = { installationId: 'third', name: 'Another shop' };
+
+  it('keeps the order of the answers for a PC that was never taken off a server', () => {
+    expect(discoveryOrder([a, b], null)).toEqual([a, b]);
+    expect(discoveryOrder([], null)).toEqual([]);
+  });
+
+  it('puts the installation the PC was taken off last, whatever answered first', () => {
+    expect(discoveryOrder([a, b], 'old')).toEqual([b, a]);
+    expect(discoveryOrder([b, a], 'old')).toEqual([b, a]);
+    expect(discoveryOrder([a, b, c], 'old')).toEqual([b, c, a]);
+  });
+
+  it('still offers that installation when it is the only one that answered', () => {
+    expect(discoveryOrder([a], 'old')).toEqual([a]);
+  });
+
+  it('changes nothing when the installation left is not among the answers', () => {
+    expect(discoveryOrder([b, c], 'old')).toEqual([b, c]);
   });
 });

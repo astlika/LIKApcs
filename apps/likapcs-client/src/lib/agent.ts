@@ -69,6 +69,19 @@ import { RemoteStreamer } from './remote-stream';
 import { voicePlayer } from './voice';
 import { applyDesktopWallpaper } from './desktop-wallpaper';
 import {
+  ADMIN_GRANT_MS,
+  adminBlockedFor,
+  adminLoginProblem,
+  afterAdminFailure,
+  checkAdminLogin,
+  createAdminLogin,
+  isAdminUsername,
+  isDefaultAdminLogin,
+  parseAdminGuard,
+  parseAdminLogin,
+  type AdminLoginProblem,
+} from './admin-login';
+import {
   Clock,
   CommandGuard,
   applyDisplay,
@@ -77,6 +90,7 @@ import {
   backoffMs,
   baseWindowModeOf,
   candidateServerUrls,
+  discoveryOrder,
   initialState,
   mergeRequestPush,
   normalizeServerUrl,
@@ -145,7 +159,26 @@ export interface AgentSnapshot {
   orders: OrderView[];
   /** A just-decided order the widget shows for a few seconds ("Order #3 accepted"). */
   orderFlash: { order: OrderView; untilMs: number } | null;
+  /**
+   * 0.42.1: this PC's admin signed in at the lock screen (Ctrl+Alt+A, checked on the PC itself,
+   * no server): until this instant of the PC's clock the connection settings are open. Null =
+   * nobody signed in.
+   */
+  adminUntil: number | null;
+  /** The admin sign-in is still the one every PC starts with (shown to the admin only). */
+  adminDefault: boolean;
 }
+
+/** What the lock screen's sign-in dialog learns about a name and password typed into it. */
+export type AdminSignIn =
+  /** This PC's admin: the settings open. */
+  | { kind: 'granted' }
+  /** The admin's name with a wrong password. The server may still know a staff account by it. */
+  | { kind: 'wrong_password' }
+  /** The admin's name after too many wrong passwords: not even looked at for `waitMs`. */
+  | { kind: 'blocked'; waitMs: number }
+  /** Somebody else's name: a matter for the server alone. */
+  | { kind: 'other_user' };
 
 /** Who is signed in at the PC. The token only lets this device create requests (20 min). */
 export interface CustomerLoginState {
@@ -194,6 +227,12 @@ const KEYS = {
   machineFallback: 'machine-id-fallback',
   language: 'language',
   autoUpdate: 'auto-update',
+  /** 0.42.1: salted hash of the admin sign-in the owner chose (absent = the starting one). */
+  adminLogin: 'admin-login',
+  /** 0.42.1: wrong admin passwords so far / blocked until. */
+  adminGuard: 'admin-guard',
+  /** 0.42.1: the installation this PC was last taken off: discovery looks at the others first. */
+  leftInstallation: 'left-installation',
 } as const;
 
 const REGISTRATION_POLL_MS = 5000;
@@ -257,6 +296,8 @@ export class Agent {
     request: null,
     orders: [],
     orderFlash: null,
+    adminUntil: null,
+    adminDefault: false,
   };
   private readonly listeners = new Set<Listener>();
   private updateTimer: ReturnType<typeof setTimeout> | null = null;
@@ -313,7 +354,9 @@ export class Agent {
     const orders = modeChanged && state.mode === 'locked' ? [] : this.snapshot.orders;
     const orderFlash = modeChanged && state.mode === 'locked' ? null : this.snapshot.orderFlash;
     const account = modeChanged && state.mode === 'locked' ? null : this.snapshot.account;
-    this.set({ state, customer, request, orders, orderFlash, account });
+    // 0.42.1: the admin's sign-in belongs to the lock screen and ends when the PC leaves it.
+    const adminUntil = state.mode === 'locked' ? this.snapshot.adminUntil : null;
+    this.set({ state, customer, request, orders, orderFlash, account, adminUntil });
     // A session just started (approved request, staff start): find out whose it is so the widget
     // can show their balance. Nothing is shown until the server answers.
     if (modeChanged && state.mode === 'session') void this.refreshAccount();
@@ -481,7 +524,10 @@ export class Agent {
       installationId: probe.installationId ?? null,
       source: 'manual',
     });
+    // A typed address is the staff's own choice: it wins over "not that server again".
+    await secretDelete(KEYS.leftInstallation);
     this.set({ lastError: null, discoveryHint: null });
+    this.pairingEpoch += 1;
     this.closeSocket(4000, 'server changed');
     this.wake?.();
     return { ok: true, url, name: probe.name ?? 'LIKApcs', version: probe.version ?? '' };
@@ -489,15 +535,136 @@ export class Agent {
 
   /**
    * Forgets the pairing, device token and registration so this PC registers again (used to
-   * move a PC to another server). Only offered while the PC is unlocked by staff or unpaired.
+   * move a PC to another server). Offered while the PC is unlocked by staff, and since 0.42.1 to
+   * this PC's admin at the lock screen (no server needed: the old one may be gone for good).
+   *
+   * 0.42.1: it takes effect at once. Before, the running connection kept the token it had been
+   * started with and simply connected again; the PC only left its server at the next restart.
+   * Whatever the old server had put on the screen goes with it, and discovery looks at other
+   * installations before it returns to the one just left.
    */
   async forgetPairing(): Promise<void> {
+    const left = this.snapshot.pairing?.installationId ?? null;
+    this.pairingEpoch += 1;
     await secretDelete(KEYS.token);
     await secretDelete(KEYS.registration);
     await secretDelete(KEYS.pairing);
-    this.set({ pairing: null, paired: false, lastError: null, discoveryHint: null });
+    if (left) await secretSet(KEYS.leftInstallation, left);
+    const { state } = this.snapshot;
+    // A PC unlocked by staff stays unlocked until that unlock runs out, as before.
+    const kept = state.mode === 'free' ? { mode: state.mode, maintenance: state.maintenance } : {};
+    this.setState({ ...initialState, language: state.language, ...kept });
+    this.setAds([], []);
+    if (this.adsNextChangeTimer) clearTimeout(this.adsNextChangeTimer);
+    this.adsNextChangeTimer = null;
+    this.set({
+      pairing: null,
+      paired: false,
+      lastError: null,
+      discoveryHint: null,
+      customer: null,
+      account: null,
+      request: null,
+      orders: [],
+      orderFlash: null,
+    });
+    this.setPhase({ phase: 'no_server', attempt: 0 });
+    void applyDesktopWallpaper(null);
     this.closeSocket(4000, 'pairing reset');
     this.wake?.();
+  }
+
+  // ─── this PC's admin (0.42.1) ─────────────────────────────────────────────
+  /**
+   * Counts every change of the pairing (forgotten, another address typed). The connection and
+   * registration loops remember the count they started with and stop when it has moved on.
+   */
+  private pairingEpoch = 0;
+
+  /**
+   * The name and password typed at the lock screen (Ctrl+Alt+A), looked at on this PC before
+   * anything goes to the server. A match opens the connection settings for a few minutes; no
+   * server is asked, so it also works on a PC whose server will never answer again.
+   */
+  async adminSignIn(username: string, password: string): Promise<AdminSignIn> {
+    // The lock screen only: a running session or a staff unlock is the server's business.
+    if (this.snapshot.state.mode !== 'locked') return { kind: 'other_user' };
+    try {
+      const stored = parseAdminLogin(await secretGet(KEYS.adminLogin));
+      if (!isAdminUsername(stored, username)) return { kind: 'other_user' };
+      const guard = parseAdminGuard(await secretGet(KEYS.adminGuard));
+      const waitMs = adminBlockedFor(guard, Date.now());
+      if (waitMs > 0) return { kind: 'blocked', waitMs };
+      if ((await checkAdminLogin(stored, username, password)) !== 'ok')
+        return { kind: 'wrong_password' };
+      if (this.snapshot.state.mode !== 'locked') return { kind: 'other_user' };
+      await secretDelete(KEYS.adminGuard);
+      this.set({ adminUntil: Date.now() + ADMIN_GRANT_MS, adminDefault: stored === null });
+      return { kind: 'granted' };
+    } catch {
+      // The secret store did not answer: the dialog goes on to the server, as before 0.42.1.
+      return { kind: 'other_user' };
+    }
+  }
+
+  /**
+   * A wrong admin password that the server did not accept as a staff account either. Counted
+   * across restarts; answers how long the sign-in now stays shut (0 = not yet).
+   */
+  async adminFailed(): Promise<number> {
+    const now = Date.now();
+    try {
+      const guard = afterAdminFailure(parseAdminGuard(await secretGet(KEYS.adminGuard)), now);
+      await secretSet(KEYS.adminGuard, JSON.stringify(guard));
+      return adminBlockedFor(guard, now);
+    } catch {
+      return 0;
+    }
+  }
+
+  adminSignOut(): void {
+    if (this.snapshot.adminUntil !== null) this.set({ adminUntil: null });
+  }
+
+  private adminActive(): boolean {
+    const { adminUntil } = this.snapshot;
+    return adminUntil !== null && adminUntil > Date.now();
+  }
+
+  /**
+   * The admin chooses another name and password for this PC. Typing the starting pair again
+   * removes the record, so the PC says truthfully that it is back on the starting sign-in.
+   */
+  async adminChangeLogin(
+    username: string,
+    password: string,
+    repeat: string,
+  ): Promise<'ok' | 'expired' | 'not_saved' | AdminLoginProblem> {
+    if (!this.adminActive()) return 'expired';
+    const problem = adminLoginProblem(username, password, repeat);
+    if (problem) return problem;
+    try {
+      if (isDefaultAdminLogin(username, password)) {
+        await secretDelete(KEYS.adminLogin);
+        this.set({ adminDefault: true });
+        return 'ok';
+      }
+      const record = await createAdminLogin(username, password);
+      await secretSet(KEYS.adminLogin, JSON.stringify(record));
+      // Read back: "saved" must mean the next sign-in really is the new one.
+      if (
+        (await checkAdminLogin(
+          parseAdminLogin(await secretGet(KEYS.adminLogin)),
+          username,
+          password,
+        )) !== 'ok'
+      )
+        return 'not_saved';
+      this.set({ adminDefault: false });
+      return 'ok';
+    } catch {
+      return 'not_saved';
+    }
   }
 
   // ─── self-update ──────────────────────────────────────────────────────────
@@ -588,16 +755,21 @@ export class Agent {
   private async loop(): Promise<void> {
     let noServerAttempt = 0;
     while (!this.stopped) {
+      // 0.42.1: one round works with the pairing as it stood when the round began. Forgetting
+      // it or typing another address moves `pairingEpoch` on; whatever this round still holds
+      // (an address, a registration, a token) is then history and the next round starts over.
+      const epoch = this.pairingEpoch;
       const pairing = await this.resolveServer(noServerAttempt);
+      if (this.pairingEpoch !== epoch) continue;
       if (!pairing) {
         noServerAttempt += 1;
         await this.sleep(NO_SERVER_RETRY_MS);
         continue;
       }
       noServerAttempt = 0;
-      const token = await this.ensureToken(pairing);
+      const token = await this.ensureToken(pairing, epoch);
       if (!token) continue; // server unreachable or registration state changed → re-resolve
-      await this.runConnection(pairing, token);
+      await this.runConnection(pairing, token, epoch);
     }
   }
 
@@ -633,12 +805,19 @@ export class Agent {
       return pairing;
     }
     this.setPhase({ phase: 'no_server', attempt });
-    const found = await discoverServers(2500).catch(() => []);
+    const epoch = this.pairingEpoch;
+    const answered = await discoverServers(2500).catch(() => []);
+    // 0.42.1: a PC taken off a server looks at every other installation first.
+    const found = discoveryOrder(answered, await secretGet(KEYS.leftInstallation));
     for (const server of found) {
+      // The staff typed an address (or forgot the pairing again) while the search ran: what
+      // they chose stands, a discovered server must not replace it (`loop()` starts over).
+      if (this.pairingEpoch !== epoch) return null;
       // A server may advertise several addresses (virtual adapters, Wi-Fi + Ethernet); only an
       // address that actually answers HTTP is saved — the reply's source address is tried first.
       const candidates = candidateServerUrls(server);
       const probe = await firstReachable(candidates, PROBE_TIMEOUT_MS);
+      if (this.pairingEpoch !== epoch) return null;
       if (!probe) {
         this.set({
           discoveryHint: { name: server.name, url: candidates[0] ?? '' },
@@ -661,10 +840,13 @@ export class Agent {
   /** After repeated failures, look for the pinned installation again (its IP may have changed). */
   private async rediscover(pairing: Pairing): Promise<void> {
     if (pairing.source !== 'discovery' || !pairing.installationId) return;
+    const epoch = this.pairingEpoch;
     const found = await discoverServers(2500).catch(() => []);
     const same = found.find((s) => s.installationId === pairing.installationId);
     if (!same) return;
     const probe = await firstReachable(candidateServerUrls(same), PROBE_TIMEOUT_MS);
+    // Forgotten or changed while the search ran: the old pairing must not come back.
+    if (this.pairingEpoch !== epoch) return;
     if (probe && probe.url !== pairing.serverUrl) {
       await this.savePairing({ ...pairing, serverUrl: probe.url });
     }
@@ -690,8 +872,14 @@ export class Agent {
     }
   }
 
-  private async ensureToken(pairing: Pairing): Promise<string | null> {
+  /**
+   * 0.42.1 (`epoch`): a pairing forgotten or changed while this waits ends the wait; nothing the
+   * old server still answers is stored or acted on, and a token read a moment before it was
+   * deleted is not used.
+   */
+  private async ensureToken(pairing: Pairing, epoch: number): Promise<string | null> {
     const existing = await secretGet(KEYS.token);
+    if (this.pairingEpoch !== epoch) return null;
     if (existing) {
       this.set({ paired: true });
       return existing;
@@ -726,6 +914,7 @@ export class Agent {
             registrationSecret: secret,
           }),
         });
+        if (this.pairingEpoch !== epoch) return null;
         if (!res.body || (res.status !== 202 && res.status !== 200))
           throw new Error(`registration failed (${res.status})`);
         registration = { id: res.body.registrationId, secret };
@@ -734,10 +923,12 @@ export class Agent {
       this.setPhase({ phase: 'registering', registrationId: registration.id });
 
       while (!this.stopped) {
+        if (this.pairingEpoch !== epoch) return null;
         const poll = await this.api<RegistrationPollResponse>(
           pairing,
           `/client/registration/${registration.id}?secret=${encodeURIComponent(registration.secret)}`,
         );
+        if (this.pairingEpoch !== epoch) return null;
         if (poll.status === 401 || poll.status === 404) {
           // Secret no longer matches (reinstalled PC whose token is still outstanding elsewhere).
           await secretDelete(KEYS.registration);
@@ -751,6 +942,7 @@ export class Agent {
         if (body.status === 'approved' && body.deviceToken) {
           await secretSet(KEYS.token, body.deviceToken);
           await secretDelete(KEYS.registration);
+          await secretDelete(KEYS.leftInstallation);
           this.set({ paired: true, lastError: null });
           return body.deviceToken;
         }
@@ -772,6 +964,7 @@ export class Agent {
       }
       return null;
     } catch (err) {
+      if (this.pairingEpoch !== epoch) return null;
       this.set({ lastError: err instanceof Error ? err.message : String(err) });
       this.setPhase({ phase: 'no_server', attempt: 0 });
       await this.rediscover(pairing);
@@ -801,16 +994,22 @@ export class Agent {
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
   }
 
-  private async runConnection(pairing: Pairing, token: string): Promise<void> {
+  /**
+   * 0.42.1 (`epoch`): this loop holds the address and token it was started with. Once the
+   * pairing is forgotten or another address is typed they are history, whatever the socket was
+   * doing (open, still connecting, or waiting to try again): leave, and `loop()` starts over.
+   */
+  private async runConnection(pairing: Pairing, token: string, epoch: number): Promise<void> {
     let attempt = 0;
     let wasOnline = false;
     let offlineSince = 0;
     while (!this.stopped) {
+      if (this.pairingEpoch !== epoch) return;
       if (wasOnline) this.setPhase({ phase: 'offline', sinceMs: offlineSince, attempt });
       else this.setPhase({ phase: 'connecting', attempt });
 
       const outcome = await this.connectOnce(pairing, token);
-      if (this.stopped) return;
+      if (this.stopped || this.pairingEpoch !== epoch) return;
 
       switch (outcome.kind) {
         case 'reregister':
@@ -886,6 +1085,9 @@ export class Agent {
       };
 
       socket.onmessage = (ev) => {
+        // A socket this agent already let go of (pairing forgotten, address changed) may still
+        // deliver what was on its way: none of it may reach the screen any more.
+        if (this.socket !== socket) return;
         let message: ServerToClientMessage;
         try {
           message = JSON.parse(String(ev.data)) as ServerToClientMessage;
@@ -1582,6 +1784,9 @@ export class Agent {
     if (requestResultExpired(this.snapshot.request, now)) this.set({ request: null });
     if (this.snapshot.orderFlash && this.snapshot.orderFlash.untilMs <= now)
       this.set({ orderFlash: null });
+    // 0.42.1: the admin's few minutes are over (the PC's own clock: no server is involved).
+    if (this.snapshot.adminUntil !== null && this.snapshot.adminUntil <= Date.now())
+      this.set({ adminUntil: null });
     this.set({ serverNowMs: now });
     // Periodic slideshow refresh while locked (new products / photos appear without a reconnect).
     if (next.mode === 'locked' && this.snapshot.phase.phase === 'online') this.refreshAds();
