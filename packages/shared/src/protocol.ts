@@ -272,6 +272,8 @@ export const STATION_COMMANDS = [
   'tasks.end',
   /** Set the default Windows output endpoint volume (0–100). */
   'volume.set',
+  /** Fixed Steam app ID for Counter-Strike 2; no arbitrary executable or arguments. */
+  'game.cs2',
   /** 0.18.0: gifted minutes — the widget throws a party-popper celebration (`payload.minutes`). */
   'celebrate',
 ] as const;

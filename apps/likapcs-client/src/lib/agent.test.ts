@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   discover: vi.fn(),
   probe: vi.fn(),
   volume: vi.fn(),
+  launchCs2: vi.fn(),
   /** The secret store of the PC refuses to read / to write (a broken Credential Manager). */
   failReads: false,
   failWrites: false,
@@ -37,6 +38,7 @@ vi.mock('./native', async (importOriginal) => {
     },
     setWindowMode: async () => undefined,
     setSystemVolume: (level: number) => h.volume(level) as Promise<void>,
+    launchCs2: () => h.launchCs2() as Promise<void>,
     trayUpdate: async () => undefined,
     hardwareInfo: async () => null,
     hardwareMetrics: async () => null,
@@ -171,6 +173,8 @@ beforeEach(() => {
   h.discover.mockReset();
   h.discover.mockResolvedValue([]);
   h.probe.mockReset();
+  h.launchCs2.mockReset();
+  h.launchCs2.mockResolvedValue(undefined);
   h.volume.mockReset();
   h.volume.mockResolvedValue(undefined);
   h.probe.mockImplementation(async (url: string) => ({ ok: true, url, version: '0.42.1' }));
@@ -711,5 +715,58 @@ describe('Windows volume commands', () => {
         error: expect.stringContaining('no output device'),
       }),
     );
+  });
+});
+
+describe('local administrator maintenance unlock', () => {
+  it('opens without a server or a session and locks again after 15 minutes', async () => {
+    const res = await agent.localAdminUnlock('admin', 'admin');
+    expect(res.kind).toBe('granted');
+    expect(agent.getSnapshot().state.mode).toBe('free');
+    expect(agent.getSnapshot().state.session).toBeNull();
+    expect(agent.getSnapshot().state.maintenance?.untilServerMs).toBe(T0 + 15 * 60_000);
+    await vi.advanceTimersByTimeAsync(15 * 60_000);
+    agent['onTick']();
+    expect(agent.getSnapshot().state.mode).toBe('locked');
+  });
+  it('refuses the wrong password without opening the PC', async () => {
+    const result = await agent.localAdminUnlock('admin', 'wrong');
+    expect(result.kind).toBe('wrong_password');
+    expect(agent.getSnapshot().state.mode).toBe('locked');
+  });
+});
+
+describe('CS2 request', () => {
+  it('asks the native client to launch and reports a launch failure to the server', async () => {
+    pairedWithOld();
+    await agent.start();
+    await settle();
+    const socket = FakeSocket.all[0]!;
+    socket.welcome(welcome);
+    await settle();
+    h.launchCs2.mockRejectedValueOnce(new Error('Steam unavailable'));
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: 'server.command',
+        command: 'game.cs2',
+        commandId: 'cs2-1',
+        seq: 1,
+        payload: {},
+        issuedAt: new Date(T0).toISOString(),
+        expiresAt: new Date(T0 + 30000).toISOString(),
+      }),
+    });
+    await settle();
+    expect(h.launchCs2).toHaveBeenCalledTimes(1);
+    const acks = socket.sent.map((m) => JSON.parse(m)).filter((m) => m.type === 'client.ack');
+    expect(acks).toContainEqual(
+      expect.objectContaining({
+        commandId: 'cs2-1',
+        ok: false,
+        error: expect.stringContaining('Steam unavailable'),
+      }),
+    );
+    expect(agent.getSnapshot().state.mode).toBe('locked');
+    expect(agent.getSnapshot().state.session).toBeNull();
   });
 });

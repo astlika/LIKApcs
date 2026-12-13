@@ -560,6 +560,7 @@ export const DIRECT_STATION_COMMANDS = [
   'wol.configure',
   'tasks.end',
   'volume.set',
+  'game.cs2',
 ] as const;
 export type DirectStationCommand = (typeof DIRECT_STATION_COMMANDS)[number];
 
@@ -578,6 +579,7 @@ export const stationCommandSchema = z.discriminatedUnion('command', [
   /** The list of programs comes from the settings on the server, never from the request. */
   z.object({ command: z.literal('tasks.end') }),
   z.object({ command: z.literal('volume.set'), level: z.number().int().min(0).max(100) }),
+  z.object({ command: z.literal('game.cs2') }),
 ]);
 export type StationCommandRequest = z.infer<typeof stationCommandSchema>;
 

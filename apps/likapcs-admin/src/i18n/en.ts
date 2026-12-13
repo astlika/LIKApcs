@@ -401,6 +401,7 @@ export const en = {
     sessionControls: 'Session',
     commandsHint: 'Commands are acknowledged by the client PC within seconds.',
     commandsOffline: 'The client PC is offline — commands are available when it reconnects.',
+    cs2: { title: 'Open CS2' },
     volume: {
       title: 'Volume',
       description: 'Set Windows volume on {n} selected PCs.',

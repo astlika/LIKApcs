@@ -156,6 +156,9 @@ const en = {
   customerButton: 'Client',
   menuButton: 'Menu',
   staffLink: 'admin',
+  localUnlockLink: 'unlock',
+  localUnlockHint:
+    'Use this PC’s admin sign-in. Opens without starting a session for up to 15 minutes.',
   customerTitle: 'Client login',
   customerHint: 'Sign in with the username and PIN the staff gave you.',
   customerPin: 'PIN',
@@ -433,6 +436,8 @@ const sq: typeof en = {
   customerButton: 'Klient',
   menuButton: 'Menu',
   staffLink: 'admin',
+  localUnlockLink: 'zhbllokim',
+  localUnlockHint: 'Hyr me adminin e këtij PC-je. Hapet pa nisur seancë, deri në 15 minuta.',
   customerTitle: 'Hyrja e klientit',
   customerHint: 'Hyni me emrin e përdoruesit dhe PIN-in që ju dha stafi.',
   customerPin: 'PIN',

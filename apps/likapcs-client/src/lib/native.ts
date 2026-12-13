@@ -49,6 +49,12 @@ export async function deviceIdentity(): Promise<DeviceIdentity> {
   return { machineId: null, hostname: 'browser-dev', osInfo: navigator.userAgent.slice(0, 120) };
 }
 
+/** Ask Windows to launch the fixed CS2 Steam application. */
+export async function launchCs2(): Promise<void> {
+  if (!isDesktopApp()) throw new Error('launching CS2 requires the Windows app');
+  return invoke<void>('launch_cs2');
+}
+
 /** Apply a volume request to the Windows output endpoint. Browser previews cannot do this. */
 export async function setSystemVolume(level: number): Promise<void> {
   if (!isDesktopApp()) throw new Error('system volume is only available in the Windows app');

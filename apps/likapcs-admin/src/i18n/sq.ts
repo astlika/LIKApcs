@@ -414,6 +414,7 @@ export const sq: Dictionary = {
     commandsHint: 'Komandat konfirmohen nga PC-ja e klientit brenda sekondash.',
     commandsOffline:
       'PC-ja e klientit është offline — komandat janë të disponueshme kur të rilidhet.',
+    cs2: { title: 'Hap CS2' },
     volume: {
       title: 'Volumi',
       description: 'Vendos volumin e Windows-it për {n} PC të zgjedhura.',

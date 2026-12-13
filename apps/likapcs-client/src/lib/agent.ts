@@ -56,6 +56,7 @@ import {
   secretSet,
   setWindowMode,
   setSystemVolume,
+  launchCs2,
   captureScreenFrame,
   sendRemoteInput,
   sha256Hex,
@@ -607,6 +608,22 @@ export class Agent {
       // The secret store did not answer: the dialog goes on to the server, as before 0.42.1.
       return { kind: 'other_user' };
     }
+  }
+
+  /** Local emergency maintenance unlock: no session and no server request are created. */
+  async localAdminUnlock(username: string, password: string): Promise<AdminSignIn> {
+    const result = await this.adminSignIn(username, password);
+    if (result.kind !== 'granted') return result;
+    if (this.snapshot.state.mode !== 'locked' || this.snapshot.state.session) {
+      this.adminSignOut();
+      return { kind: 'other_user' };
+    }
+    this.setState({
+      ...this.snapshot.state,
+      mode: 'free',
+      maintenance: { untilServerMs: this.clock.now() + 15 * 60_000, byName: username.trim() },
+    });
+    return result;
   }
 
   /**
@@ -1317,6 +1334,19 @@ export class Agent {
           ok: false,
           error: decision.reason,
         });
+      return;
+    }
+    if (command.command === 'game.cs2') {
+      void launchCs2().then(
+        () => this.send({ type: 'client.ack', commandId: command.commandId, ok: true }),
+        (error: unknown) =>
+          this.send({
+            type: 'client.ack',
+            commandId: command.commandId,
+            ok: false,
+            error: String(error),
+          }),
+      );
       return;
     }
     if (command.command === 'volume.set') {

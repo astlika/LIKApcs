@@ -77,6 +77,7 @@ export function App() {
   const t: T = (key, vars) => translate(snap.state.language, key, vars);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [unlockOpen, setUnlockOpen] = useState(false);
+  const [localUnlock, setLocalUnlock] = useState(false);
   // Customer login / "request time" dialog (lock screen) or "+ time" panel (during a session).
   const [customerOpen, setCustomerOpen] = useState(false);
   // "Order" panel (drinks / snacks from the seat, 0.10.0).
@@ -166,6 +167,7 @@ export function App() {
       }
       if (e.ctrlKey && e.altKey && e.key.toLowerCase() === 'a' && locked) {
         e.preventDefault();
+        setLocalUnlock(false);
         setUnlockOpen((v) => !v);
         setSettingsOpen(false);
       }
@@ -469,11 +471,25 @@ export function App() {
           <button
             type="button"
             className="customer-link customer-link--staff"
-            onClick={() => setUnlockOpen(true)}
+            onClick={() => {
+              setLocalUnlock(false);
+              setUnlockOpen(true);
+            }}
             data-testid="staff-link"
             aria-label={t('staffLink')}
           >
             {t('staffLink')}
+          </button>
+          <button
+            type="button"
+            className="customer-link customer-link--staff"
+            onClick={() => {
+              setLocalUnlock(true);
+              setUnlockOpen(true);
+            }}
+            data-testid="local-unlock-link"
+          >
+            {t('localUnlockLink')}
           </button>
           <span className="lock__links-spacer" />
           {ordersLocked && (
@@ -516,6 +532,7 @@ export function App() {
           t={t}
           onClose={() => setUnlockOpen(false)}
           onAdmin={openAdminSettings}
+          localUnlock={localUnlock}
         />
       )}
       {customerOpen && snap.paired && <CustomerDialog snap={snap} t={t} onClose={closeCustomer} />}
@@ -1098,13 +1115,15 @@ function StaffUnlockDialog({
   t,
   onClose,
   onAdmin,
+  localUnlock,
 }: {
   snap: AgentSnapshot;
   t: T;
   onClose: () => void;
   onAdmin: () => void;
+  localUnlock: boolean;
 }) {
-  const presetUser = snap.state.display?.staffLoginUsername?.trim() ?? '';
+  const presetUser = localUnlock ? '' : (snap.state.display?.staffLoginUsername?.trim() ?? '');
   const [username, setUsername] = useState(presetUser);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1117,6 +1136,22 @@ function StaffUnlockDialog({
     if (!name || !password || busy) return;
     setBusy(true);
     setError(null);
+    if (localUnlock) {
+      const result = await agent.localAdminUnlock(name, password);
+      setBusy(false);
+      setPassword('');
+      if (result.kind === 'granted') {
+        onClose();
+        return;
+      }
+      const waitMs = result.kind === 'blocked' ? result.waitMs : await agent.adminFailed();
+      setError(
+        waitMs > 0
+          ? { key: 'errAdminWait', vars: { minutes: Math.ceil(waitMs / 60_000) } }
+          : { key: 'errInvalidCredentials' },
+      );
+      return;
+    }
     const admin = await agent.adminSignIn(name, password);
     if (admin.kind === 'granted') {
       setBusy(false);
@@ -1183,7 +1218,7 @@ function StaffUnlockDialog({
         <strong id="staff-unlock-title">{t('staffUnlockTitle')}</strong>
       </div>
       <p className="muted small" style={{ marginTop: 0 }}>
-        {t('staffUnlockHint')}
+        {t(localUnlock ? 'localUnlockHint' : 'staffUnlockHint')}
       </p>
       {until ? (
         <div className="unlock-ok" role="status">
@@ -1224,7 +1259,9 @@ function StaffUnlockDialog({
               {t(error.key, error.vars)}
             </div>
           )}
-          {!connected && !error && <div className="card__error">{t('errNotConnected')}</div>}
+          {!localUnlock && !connected && !error && (
+            <div className="card__error">{t('errNotConnected')}</div>
+          )}
           <div className="row">
             <button className="btn btn--ghost" type="button" onClick={onClose} disabled={busy}>
               {t('cancel')}

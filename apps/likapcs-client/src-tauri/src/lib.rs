@@ -1489,6 +1489,24 @@ fn quit_app(app: AppHandle, state: tauri::State<'_, KioskState>, force: Option<b
     Ok(())
 }
 
+/// Ask Steam to open the fixed CS2 app id; never accepts an arbitrary path or command line.
+#[tauri::command]
+async fn launch_cs2() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::UI::Shell::ShellExecuteW;
+            use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+            let verb: Vec<u16> = "open\0".encode_utf16().collect();
+            let uri: Vec<u16> = "steam://run/730\0".encode_utf16().collect();
+            let code = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), uri.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) } as isize;
+            if code <= 32 { Err(format!("Windows could not open Steam (error {code})")) } else { Ok(()) }
+        }
+        #[cfg(not(windows))]
+        { Err("Launching CS2 is only supported on Windows".to_string()) }
+    }).await.map_err(|e| e.to_string())?
+}
+
 /// Set the current Windows default playback endpoint, returning the actual error to the desk.
 #[tauri::command]
 async fn set_system_volume(level: u8) -> Result<(), String> {
@@ -1707,6 +1725,7 @@ pub fn run() {
             set_window_mode,
             power_action,
             set_system_volume,
+            launch_cs2,
             tray_update,
             quit_app
         ])
