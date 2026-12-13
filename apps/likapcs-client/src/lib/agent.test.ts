@@ -824,3 +824,69 @@ describe('per-PC keyboard policy', () => {
     expect(h.store.has('keyboard-policy')).toBe(false);
   });
 });
+
+describe('CS2 maintenance safety', () => {
+  it('opens a temporary unbilled grant after Steam accepts the request', async () => {
+    pairedWithOld();
+    await agent.start();
+    await settle();
+    const socket = FakeSocket.all[0]!;
+    socket.welcome(welcome);
+    await settle();
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: 'server.command',
+        command: 'game.cs2',
+        commandId: 'cs2-success',
+        seq: 1,
+        payload: { maintenance: { until: new Date(T0 + 900_000).toISOString(), byName: 'owner' } },
+        issuedAt: new Date(T0).toISOString(),
+        expiresAt: new Date(T0 + 30000).toISOString(),
+      }),
+    });
+    await settle();
+    expect(agent.getSnapshot().state.mode).toBe('free');
+    expect(agent.getSnapshot().state.session).toBeNull();
+    expect(agent.getSnapshot().state.maintenance?.untilServerMs).toBe(T0 + 900_000);
+    expect(socket.sent.map((m) => JSON.parse(m))).toContainEqual(
+      expect.objectContaining({ type: 'client.ack', commandId: 'cs2-success', ok: true }),
+    );
+  });
+  it('never replaces a session that starts while Steam is opening', async () => {
+    pairedWithOld();
+    await agent.start();
+    await settle();
+    const socket = FakeSocket.all[0]!;
+    socket.welcome(welcome);
+    await settle();
+    let resolve!: () => void;
+    h.launchCs2.mockReturnValueOnce(
+      new Promise<void>((r) => {
+        resolve = r;
+      }),
+    );
+    const send = (command: string, commandId: string, seq: number, payload: object) =>
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: 'server.command',
+          command,
+          commandId,
+          seq,
+          payload,
+          issuedAt: new Date(T0).toISOString(),
+          expiresAt: new Date(T0 + 30000).toISOString(),
+        }),
+      });
+    send('game.cs2', 'cs2-race', 1, {
+      maintenance: { until: new Date(T0 + 900_000).toISOString(), byName: 'owner' },
+    });
+    send('session.start', 'start-race', 2, {
+      sessionId: 'paying-session',
+      startedAt: new Date(T0).toISOString(),
+    });
+    resolve();
+    await settle();
+    expect(agent.getSnapshot().state.mode).toBe('session');
+    expect(agent.getSnapshot().state.session?.id).toBe('paying-session');
+  });
+});

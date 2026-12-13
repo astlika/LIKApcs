@@ -608,6 +608,7 @@ export class Agent {
     await secretDelete(KEYS.pairing);
     await secretDelete(KEYS.keyboardPolicy).catch(() => undefined);
     this.applyKeyboard({ rules: [] }, 0, false);
+    this.queueKeyboard(() => secretDelete(KEYS.keyboardPolicy));
     if (left) await secretSet(KEYS.leftInstallation, left);
     const { state } = this.snapshot;
     // A PC unlocked by staff stays unlocked until that unlock runs out, as before.

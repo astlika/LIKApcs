@@ -1,5 +1,21 @@
 ## [Unreleased]
 
+## [0.42.3] - 2026-11-11
+
+### Added
+
+- **Windows volume for one or several PCs.** Select stations, right-click and choose «Volumi»; choose 0–100% or «Pa zë» and apply. The client changes the default Windows multimedia output, not only LIKApcs. Results name offline PCs and failures. The customer may change the volume afterwards. A successful request means Windows accepted the change, not that speakers are working.
+- **Block selected physical keys for one or several PCs.** Right-click and choose «Blloko tastet». Select physical positions in the keyboard picture, set an immediate or delayed block independently for each key, and save. The delay is counted from saving, not from session start. Policies are stored per station, included in backups and sent when a PC reconnects. Only active sessions are affected; the lock screen and maintenance remain usable. Saving one design to several PCs replaces their individual selections. The Windows hook cannot block Ctrl+Alt+Delete; some games, anti-cheat software or hardware may bypass a low-level hook, and shortcuts involving blocked keys may not work during play.
+- **Local maintenance unlock.** The quiet «zhbllokim» link next to «admin» opens with this PC's local administrator name and password, even offline. It starts no session and automatically locks after 15 minutes, on restart, or on a server lock / authoritative reconnect. The default login is shared and publicly known: change it on each PC. Ctrl+Alt+A still opens the admin settings login, and Ctrl+Alt+S opens settings.
+- **Open CS2 from the station menu.** Select one or several online PCs and choose «Hap CS2». Steam receives the fixed application ID 730: no arbitrary executable or arguments are accepted. An active session continues; a paused session is refused. Without a session a normal time-limited, unbilled maintenance grant opens the PC. The dialog warns that this is free, and reports each failed / offline PC. Windows accepting the Steam request does not prove the game started; Steam, CS2, login and any game updates remain the PC's responsibility.
+
+### Changed
+
+- The station right-click menu scrolls when it is taller than the screen, so its lower actions remain reachable.
+- Database migration `0067_station_keyboard_policy` adds the per-station keyboard policy. Backups from 0.42.3 require 0.42.3 or newer to restore. The patch version remains compatible with 0.42.x servers: gaming PCs can update before the main PC without losing their connection. New controls still require the main PC and the client to be updated.
+- The keyboard hook and system volume / game-launch APIs are Windows-specific. Windows, the actual keyboard, CS2, Steam, anti-cheat behavior and real gaming PCs have not been tested in this environment.
+
+
 ## [0.42.2] - 2026-11-11
 
 ### Added

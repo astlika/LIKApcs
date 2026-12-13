@@ -907,7 +907,9 @@ export function StationsPage() {
           role="menu"
           style={{
             left: Math.min(menu.x, window.innerWidth - 240),
-            top: Math.min(menu.y, window.innerHeight - 380),
+            top: Math.max(8, Math.min(menu.y, window.innerHeight - 380)),
+            maxHeight: `calc(100vh - ${Math.max(8, Math.min(menu.y, window.innerHeight - 380)) + 8}px)`,
+            overflowY: 'auto',
           }}
           onClick={(e) => e.stopPropagation()}
         >
