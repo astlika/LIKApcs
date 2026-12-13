@@ -20,3 +20,5 @@ export * from './voice.js';
 export * from './offers.js';
 export * from './code128.js';
 export * from './memberships.js';
+export * from './keyboard-control.js';
+export * from './volume-control.js';

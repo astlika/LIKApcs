@@ -10,6 +10,8 @@ import {
   type ServerToClientMessage,
   type SettingsMap,
   type StationLook,
+  keyboardPolicySchema,
+  type KeyboardPolicy,
   type StationSummary,
 } from '@likapcs/shared';
 import fs from 'node:fs';
@@ -52,6 +54,38 @@ export class LooksService {
     /** Wallpapers are stored like product pictures (random names, sniffed formats). */
     readonly wallpapers: ProductImageStore,
   ) {}
+
+  /** Persistent station keyboard policy, included in the station table's normal backups. */
+  async keyboardFor(stationId: string): Promise<KeyboardPolicy> {
+    const result = await this.pool.query<{ keyboard_policy: unknown }>(
+      'SELECT keyboard_policy FROM stations WHERE id = $1',
+      [stationId],
+    );
+    if (!result.rowCount) throw notFound('Station');
+    return keyboardPolicySchema.parse(result.rows[0]!.keyboard_policy);
+  }
+
+  async setKeyboard(
+    stationId: string,
+    policy: KeyboardPolicy,
+    actor: AuditActor,
+  ): Promise<KeyboardPolicy> {
+    const clean = keyboardPolicySchema.parse(policy);
+    const result = await this.pool.query(
+      'UPDATE stations SET keyboard_policy = $2::jsonb WHERE id = $1 RETURNING id',
+      [stationId, JSON.stringify(clean)],
+    );
+    if (!result.rowCount) throw notFound('Station');
+    await recordAudit(this.pool, actor, {
+      action: 'station.keyboard.updated',
+      entityType: 'station',
+      entityId: stationId,
+      details: { policy: clean },
+    });
+    for (const device of this.hub.listDevices().filter((d) => d.stationId === stationId))
+      this.hub.sendToDevice(device.deviceId, { type: 'server.keyboard', policy: clean });
+    return clean;
+  }
 
   /** What one PC shows: house settings with its overrides and wallpaper applied. */
   async displayFor(stationId: string, all: SettingsMap): Promise<ClientDisplayConfig> {

@@ -1,3 +1,4 @@
+import type { KeyboardPolicy } from './keyboard-control.js';
 import { z } from 'zod';
 import type { PricingTerms } from './billing.js';
 import type { ClientCustomerInfo } from './dto.js';
@@ -269,6 +270,8 @@ export const STATION_COMMANDS = [
   'wol.configure',
   /** End Task (0.17.0): close the owner-listed programs (`payload.exes`), never the client itself. */
   'tasks.end',
+  /** Set the default Windows output endpoint volume (0–100). */
+  'volume.set',
   /** 0.18.0: gifted minutes — the widget throws a party-popper celebration (`payload.minutes`). */
   'celebrate',
 ] as const;
@@ -286,6 +289,8 @@ export interface ServerWelcomeToClient {
   welcomeMessage: string;
   businessName: string;
   /** null when no session is active; the client must be locked in that case … */
+  /** Per-PC physical keyboard policy, present on 0.43+ servers. */
+  keyboardPolicy?: KeyboardPolicy;
   session: null | {
     id: string;
     status: 'active' | 'paused';
@@ -563,11 +568,17 @@ export interface ServerInput {
   event: RemoteInputEvent;
 }
 
+export interface ServerKeyboardPolicy {
+  type: 'server.keyboard';
+  policy: KeyboardPolicy;
+}
+
 export type ServerToClientMessage =
   | ServerWelcomeToClient
   | ServerHeartbeatAck
   | ServerCommand
   | ServerDisplay
+  | ServerKeyboardPolicy
   | ServerRequestUpdate
   | ServerOrderUpdate
   | ServerCustomerUpdate

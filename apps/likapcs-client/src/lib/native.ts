@@ -49,6 +49,12 @@ export async function deviceIdentity(): Promise<DeviceIdentity> {
   return { machineId: null, hostname: 'browser-dev', osInfo: navigator.userAgent.slice(0, 120) };
 }
 
+/** Apply a volume request to the Windows output endpoint. Browser previews cannot do this. */
+export async function setSystemVolume(level: number): Promise<void> {
+  if (!isDesktopApp()) throw new Error('system volume is only available in the Windows app');
+  return invoke<void>('set_system_volume', { level });
+}
+
 /** Live control (phase 2): sends one input event to this PC. Desktop app only. */
 export async function sendRemoteInput(event: RemoteInputEvent): Promise<void> {
   if (!isDesktopApp()) return;

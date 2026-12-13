@@ -153,6 +153,7 @@ export const clientSocketRoutes: FastifyPluginAsync = async (app) => {
             welcomeMessage: settings['stations.client_welcome_message'],
             businessName: settings['business.name'],
             session: await services.sessions.welcomePayload(device.station.id),
+            keyboardPolicy: await services.looks.keyboardFor(device.station.id),
             maintenance: await services.stations.maintenanceOf(device.station.id),
             display: await services.looks.displayFor(device.station.id, settings),
             request: await services.requests.pendingForStation(device.station.id).then((r) =>

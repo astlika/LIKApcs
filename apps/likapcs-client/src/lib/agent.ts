@@ -33,6 +33,7 @@ import {
   type StationOrder,
   type ClientDisplayConfig,
   VOICE_SLOT_UP,
+  volumeControlSchema,
 } from '@likapcs/shared';
 import {
   APP_VERSION,
@@ -54,6 +55,7 @@ import {
   secretGet,
   secretSet,
   setWindowMode,
+  setSystemVolume,
   captureScreenFrame,
   sendRemoteInput,
   sha256Hex,
@@ -1315,6 +1317,30 @@ export class Agent {
           ok: false,
           error: decision.reason,
         });
+      return;
+    }
+    if (command.command === 'volume.set') {
+      const parsed = volumeControlSchema.safeParse(command.payload);
+      if (!parsed.success) {
+        this.send({
+          type: 'client.ack',
+          commandId: command.commandId,
+          ok: false,
+          error: 'invalid volume',
+        });
+        return;
+      }
+      // Unlike fire-and-forget effects, acknowledge only after Windows has applied the level.
+      void setSystemVolume(parsed.data.level).then(
+        () => this.send({ type: 'client.ack', commandId: command.commandId, ok: true }),
+        (error: unknown) =>
+          this.send({
+            type: 'client.ack',
+            commandId: command.commandId,
+            ok: false,
+            error: String(error),
+          }),
+      );
       return;
     }
     const result = reduce(this.snapshot.state, command, now);

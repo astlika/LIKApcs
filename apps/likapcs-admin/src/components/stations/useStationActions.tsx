@@ -5,8 +5,8 @@
  *
  * With several PCs selected (marquee / Ctrl+click on the map) the stateless actions — start,
  * lock/unlock, message, restart, shutdown — are sent to every selected PC in parallel and the
- * outcome is summarised in one toast. Session actions that need a bill (end, extend, cancel,
- * cancel) stay single-PC: each one has its own amount and payment.
+ * outcome is summarised in one toast. Session actions that need a bill (end, extend,
+ * cancellation) stay single-PC: each one has its own amount and payment.
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -35,6 +35,7 @@ import {
   Square,
   Image as ImageIcon,
   Timer,
+  Volume2,
   Wallet,
   XCircle,
   Zap,
@@ -80,6 +81,7 @@ import { SessionCustomerDialog } from '../sessions/SessionCustomer';
 import { BulkRemoveTimeDialog } from '../sessions/BulkRemoveTimeDialog';
 import { BulkSettleDialog } from '../sessions/BulkSettleDialog';
 import { BulkWallpaperDialog } from './BulkWallpaperDialog';
+import { VolumeDialog } from './VolumeDialog';
 import { BulkStopDialog } from '../sessions/BulkStopDialog';
 import { SessionPaidDialog, type SessionPaid } from '../sessions/SessionPaidDialog';
 import {
@@ -106,6 +108,7 @@ export type StationActionId =
   | 'pay'
   | 'customer'
   | 'wallpaper'
+  | 'volume'
   | 'gift'
   | 'pc-name'
   | 'cancel'
@@ -157,6 +160,7 @@ type Flow =
   | { kind: 'bulk-remove-time' }
   | { kind: 'bulk-settle' }
   | { kind: 'bulk-wallpaper' }
+  | { kind: 'volume' }
   /** 0.36.0: one receipt for these sessions (running or ended), at any time. */
   | { kind: 'pay'; sessionIds: string[] }
   /** 0.36.0: the registered customer of the running session(s). */
@@ -587,6 +591,14 @@ export function useStationActions(
           hint: noneOnline ? offlineHint : undefined,
         },
         {
+          id: 'volume',
+          label: t('stations.volume.title'),
+          icon: Volume2,
+          bar: false,
+          enabled: canControl && groupOnline > 0,
+          hint: noneOnline ? offlineHint : undefined,
+        },
+        {
           id: 'message',
           label: `${t('map.message')} (${groupOnline})`,
           icon: MessageSquare,
@@ -736,6 +748,14 @@ export function useStationActions(
         label: unlockable ? t('stations.commands.unlock') : t('stations.commands.lock'),
         icon: unlockable ? LockOpen : Lock,
         bar: true,
+        enabled: canControl && online,
+        hint: online ? undefined : offlineHint,
+      },
+      {
+        id: 'volume',
+        label: t('stations.volume.title'),
+        icon: Volume2,
+        bar: false,
         enabled: canControl && online,
         hint: online ? undefined : offlineHint,
       },
@@ -907,6 +927,9 @@ export function useStationActions(
           if (multi) commandMany.mutate({ command: id });
           else command.mutate({ stationId: station.id, body: { command: id } });
           break;
+        case 'volume':
+          setFlow({ kind: 'volume' });
+          break;
         case 'message':
           setFlow({ kind: 'message' });
           break;
@@ -972,6 +995,7 @@ export function useStationActions(
   const close = () => setFlow(null);
   const dialogs: ReactNode = station && flow && (
     <>
+      {flow.kind === 'volume' && <VolumeDialog stations={group} onClose={close} />}
       {flow.kind === 'start' && (
         <QuickStartDialog
           station={station}

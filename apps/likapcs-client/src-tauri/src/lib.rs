@@ -6,6 +6,7 @@
 //! store, LAN discovery of the server, staff-requested power actions and the signed
 //! auto-updater. All protocol logic lives in the TypeScript agent (`src/lib/agent.ts`).
 
+mod volume;
 mod hardware;
 mod kiosk;
 mod remote_input;
@@ -1488,6 +1489,14 @@ fn quit_app(app: AppHandle, state: tauri::State<'_, KioskState>, force: Option<b
     Ok(())
 }
 
+/// Set the current Windows default playback endpoint, returning the actual error to the desk.
+#[tauri::command]
+async fn set_system_volume(level: u8) -> Result<(), String> {
+    if level > 100 { return Err("Volume must be between 0 and 100".into()); }
+    tauri::async_runtime::spawn_blocking(move || volume::set_volume(level))
+        .await.map_err(|e| e.to_string())?
+}
+
 /// Staff-requested power action. Only reachable through an authenticated, acknowledged server
 /// command (see agent.ts); the OS still shows its normal shutdown notice.
 #[tauri::command]
@@ -1697,6 +1706,7 @@ pub fn run() {
             discover_servers,
             set_window_mode,
             power_action,
+            set_system_volume,
             tray_update,
             quit_app
         ])

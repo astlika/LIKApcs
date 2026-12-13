@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   store: new Map<string, string>(),
   discover: vi.fn(),
   probe: vi.fn(),
+  volume: vi.fn(),
   /** The secret store of the PC refuses to read / to write (a broken Credential Manager). */
   failReads: false,
   failWrites: false,
@@ -35,6 +36,7 @@ vi.mock('./native', async (importOriginal) => {
       h.store.delete(name);
     },
     setWindowMode: async () => undefined,
+    setSystemVolume: (level: number) => h.volume(level) as Promise<void>,
     trayUpdate: async () => undefined,
     hardwareInfo: async () => null,
     hardwareMetrics: async () => null,
@@ -169,6 +171,8 @@ beforeEach(() => {
   h.discover.mockReset();
   h.discover.mockResolvedValue([]);
   h.probe.mockReset();
+  h.volume.mockReset();
+  h.volume.mockResolvedValue(undefined);
   h.probe.mockImplementation(async (url: string) => ({ ok: true, url, version: '0.42.1' }));
   FakeSocket.all = [];
   http.calls = [];
@@ -665,5 +669,47 @@ describe("this PC's admin", () => {
     expect(agent.getSnapshot().adminUntil).not.toBeNull();
     expect(h.store.has('admin-login')).toBe(true);
     expect([...h.store.keys()].sort()).toEqual(['admin-login', 'left-installation']);
+  });
+});
+
+describe('Windows volume commands', () => {
+  it('acknowledges only after the native volume call, and reports invalid values and native errors', async () => {
+    pairedWithOld();
+    await agent.start();
+    await settle();
+    const socket = FakeSocket.all[0]!;
+    socket.welcome(welcome);
+    await settle();
+    const send = (id: string, seq: number, level: unknown) =>
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: 'server.command',
+          command: 'volume.set',
+          commandId: id,
+          seq,
+          payload: { level },
+          issuedAt: new Date(T0).toISOString(),
+          expiresAt: new Date(T0 + 30000).toISOString(),
+        }),
+      });
+    const acks = () => socket.sent.map((m) => JSON.parse(m)).filter((m) => m.type === 'client.ack');
+    send('volume-1', 1, 75);
+    await settle();
+    expect(h.volume).toHaveBeenCalledWith(75);
+    expect(acks()).toContainEqual(expect.objectContaining({ commandId: 'volume-1', ok: true }));
+    send('volume-2', 2, 101);
+    await settle();
+    expect(h.volume).toHaveBeenCalledTimes(1);
+    expect(acks()).toContainEqual(expect.objectContaining({ commandId: 'volume-2', ok: false }));
+    h.volume.mockRejectedValueOnce(new Error('no output device'));
+    send('volume-3', 3, 0);
+    await settle();
+    expect(acks()).toContainEqual(
+      expect.objectContaining({
+        commandId: 'volume-3',
+        ok: false,
+        error: expect.stringContaining('no output device'),
+      }),
+    );
   });
 });

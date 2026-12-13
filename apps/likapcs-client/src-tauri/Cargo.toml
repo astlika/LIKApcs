@@ -39,6 +39,8 @@ base64 = "0.22"
 [target.'cfg(windows)'.dependencies]
 # Device token and pairing data live in the Windows Credential Manager (DPAPI, per user).
 keyring = { version = "3", features = ["windows-native"] }
+# Windows Core Audio for the default output endpoint.
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Variant"] }
 # Low-level keyboard hook for the lock screen (src/kiosk.rs).
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",

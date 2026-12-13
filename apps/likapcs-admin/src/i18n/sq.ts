@@ -414,6 +414,28 @@ export const sq: Dictionary = {
     commandsHint: 'Komandat konfirmohen nga PC-ja e klientit brenda sekondash.',
     commandsOffline:
       'PC-ja e klientit është offline — komandat janë të disponueshme kur të rilidhet.',
+    volume: {
+      title: 'Volumi',
+      description: 'Vendos volumin e Windows-it për {n} PC të zgjedhura.',
+      level: 'Volumi',
+      mute: 'Pa zë',
+      apply: 'Vendose volumin',
+      offline: 'PC-ja është offline',
+      result: '{ok} u vendosën, {failed} nuk u vendosën.',
+    },
+    keyboardEditor: {
+      title: 'Blloko tastet',
+      hint: 'Kliko tastin për ta zgjedhur ose larguar. Koha nis kur e ruan.',
+      selected: 'Tastet e zgjedhura',
+      empty: 'Asnjë tast nuk është zgjedhur.',
+      delay: 'Blloko pas (minuta)',
+      immediate: 'Menjëherë',
+      remove: 'Largo',
+      clear: 'Liro të gjitha',
+      save: 'Ruaj tastet',
+      scheduled: 'Ruajtur për: {time}',
+      invalid: 'Vendos një numër të plotë nga 0 deri në 10080 minuta.',
+    },
     commands: {
       lock: 'Kyç ekranin',
       unlock: 'Zhblloko për mirëmbajtje',

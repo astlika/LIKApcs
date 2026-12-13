@@ -2168,6 +2168,7 @@ const COMMAND_LABEL = {
   'update.apply': 'stations.commands.updateApply',
   'wol.configure': 'stations.commands.wolConfigure',
   'tasks.end': 'stations.commands.tasksEnd',
+  'volume.set': 'stations.volume.title',
 } as const;
 
 /** Lock / unlock / message / power / update — each one is a server command acknowledged by the PC. */

@@ -8892,3 +8892,44 @@ button.ads-album .ads-album__meta {
 .pos__member--expired {
   color: var(--warning);
 }
+
+/* Staff keyboard editor: horizontal scroll keeps physical keys usable on smaller screens. */
+.keyboard-editor__scroll {
+  overflow-x: auto;
+}
+.keyboard-editor {
+  min-width: 900px;
+  display: grid;
+  gap: 5px;
+}
+.keyboard-editor__row {
+  display: flex;
+  gap: 4px;
+}
+.keyboard-editor__key {
+  min-width: 32px;
+  min-height: 38px;
+  padding: 4px 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  cursor: pointer;
+}
+.keyboard-editor__key[aria-pressed='true'] {
+  background: var(--accent);
+  color: white;
+}
+.keyboard-editor__rules {
+  display: grid;
+  gap: 8px;
+}
+.keyboard-editor__rule {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.keyboard-editor__rule input {
+  width: 92px;
+}
