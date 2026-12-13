@@ -825,8 +825,8 @@ describe('per-PC keyboard policy', () => {
   });
 });
 
-describe('CS2 maintenance safety', () => {
-  it('opens a temporary unbilled grant after Steam accepts the request', async () => {
+describe('CS2 background launch safety', () => {
+  it('stays locked even if an older server sends a maintenance grant', async () => {
     pairedWithOld();
     await agent.start();
     await settle();
@@ -845,11 +845,75 @@ describe('CS2 maintenance safety', () => {
       }),
     });
     await settle();
-    expect(agent.getSnapshot().state.mode).toBe('free');
+    expect(agent.getSnapshot().state.mode).toBe('locked');
     expect(agent.getSnapshot().state.session).toBeNull();
-    expect(agent.getSnapshot().state.maintenance?.untilServerMs).toBe(T0 + 900_000);
+    expect(agent.getSnapshot().state.maintenance).toBeNull();
     expect(socket.sent.map((m) => JSON.parse(m))).toContainEqual(
       expect.objectContaining({ type: 'client.ack', commandId: 'cs2-success', ok: true }),
+    );
+  });
+  it('launches with no grant while keeping the idle PC locked', async () => {
+    pairedWithOld();
+    await agent.start();
+    await settle();
+    const socket = FakeSocket.all[0]!;
+    socket.welcome(welcome);
+    await settle();
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: 'server.command',
+        command: 'game.cs2',
+        commandId: 'idle',
+        seq: 1,
+        payload: {},
+        issuedAt: new Date(T0).toISOString(),
+        expiresAt: new Date(T0 + 30000).toISOString(),
+      }),
+    });
+    await settle();
+    expect(h.launchCs2).toHaveBeenCalledTimes(1);
+    expect(agent.getSnapshot().state).toMatchObject({
+      mode: 'locked',
+      session: null,
+      maintenance: null,
+    });
+    expect(socket.sent.map((m) => JSON.parse(m))).toContainEqual(
+      expect.objectContaining({ commandId: 'idle', ok: true }),
+    );
+  });
+  it('does not resume a paused session', async () => {
+    pairedWithOld();
+    await agent.start();
+    await settle();
+    const socket = FakeSocket.all[0]!;
+    socket.welcome(welcome);
+    await settle();
+    const send = (command: string, commandId: string, seq: number, payload: object) =>
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: 'server.command',
+          command,
+          commandId,
+          seq,
+          payload,
+          issuedAt: new Date(T0).toISOString(),
+          expiresAt: new Date(T0 + 30000).toISOString(),
+        }),
+      });
+    send('session.start', 'start', 1, {
+      sessionId: 'paying-session',
+      startedAt: new Date(T0).toISOString(),
+    });
+    send('session.pause', 'pause', 2, { sessionId: 'paying-session' });
+    await settle();
+    expect(agent.getSnapshot().state.session?.status).toBe('paused');
+    const before = agent.getSnapshot().state;
+    send('game.cs2', 'paused-cs2', 3, {});
+    await settle();
+    expect(h.launchCs2).toHaveBeenCalledTimes(1);
+    expect(agent.getSnapshot().state).toEqual(before);
+    expect(socket.sent.map((m) => JSON.parse(m))).toContainEqual(
+      expect.objectContaining({ commandId: 'paused-cs2', ok: true }),
     );
   });
   it('never replaces a session that starts while Steam is opening', async () => {

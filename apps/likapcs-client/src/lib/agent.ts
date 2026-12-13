@@ -1399,68 +1399,10 @@ export class Agent {
       return;
     }
     if (command.command === 'game.cs2') {
-      const maintenance = command.payload.maintenance as
-        { until?: unknown; byName?: unknown } | undefined;
-      if (this.snapshot.state.session?.status === 'paused') {
-        this.send({
-          type: 'client.ack',
-          commandId: command.commandId,
-          ok: false,
-          error: 'session paused',
-        });
-        return;
-      }
-      const gameState = this.snapshot.state;
-      if (
-        this.snapshot.state.mode === 'locked' &&
-        (!maintenance ||
-          typeof maintenance.until !== 'string' ||
-          !Number.isFinite(Date.parse(maintenance.until)) ||
-          Date.parse(maintenance.until) <= now)
-      ) {
-        this.send({
-          type: 'client.ack',
-          commandId: command.commandId,
-          ok: false,
-          error: 'maintenance grant missing',
-        });
-        return;
-      }
+      // Launching is independent of session/maintenance state. Never change the lock state,
+      // including when talking to an older server that sends a maintenance payload.
       void launchCs2().then(
-        () => {
-          // Never replace a customer session that started while Steam was launching.
-          if (
-            this.snapshot.state === gameState &&
-            this.snapshot.state.mode === 'locked' &&
-            !this.snapshot.state.session &&
-            maintenance &&
-            typeof maintenance.until === 'string'
-          ) {
-            const until = Date.parse(maintenance.until);
-            if (Number.isFinite(until) && until > this.clock.now())
-              this.setState({
-                ...this.snapshot.state,
-                mode: 'free',
-                maintenance: {
-                  untilServerMs: until,
-                  byName: typeof maintenance.byName === 'string' ? maintenance.byName : null,
-                },
-              });
-          }
-          if (
-            this.snapshot.state.mode === 'locked' ||
-            this.snapshot.state.session?.status === 'paused'
-          ) {
-            this.send({
-              type: 'client.ack',
-              commandId: command.commandId,
-              ok: false,
-              error: 'PC locked while Steam was starting',
-            });
-            return;
-          }
-          this.send({ type: 'client.ack', commandId: command.commandId, ok: true });
-        },
+        () => this.send({ type: 'client.ack', commandId: command.commandId, ok: true }),
         (error: unknown) =>
           this.send({
             type: 'client.ack',

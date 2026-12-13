@@ -4,7 +4,7 @@ import type { WebSocket } from 'ws';
 import type { LoginResponse, StationSummary } from '@likapcs/shared';
 import { authHeader, createTestContext, runSetup, type TestContext } from '../helpers.js';
 
-describe('CS2 command and maintenance safety', () => {
+describe('CS2 background command safety', () => {
   let ctx: TestContext;
   let owner: LoginResponse;
   let station: StationSummary;
@@ -39,7 +39,7 @@ describe('CS2 command and maintenance safety', () => {
       deviceId,
       stationId: station.id,
       machineId: 'test',
-      appVersion: '0.42.2',
+      appVersion: '0.42.4',
       ip: null,
       socket: socket as unknown as WebSocket,
       connectedAt: new Date(),
@@ -54,7 +54,22 @@ describe('CS2 command and maintenance safety', () => {
   afterAll(async () => {
     await ctx.close();
   });
-  it('without a session grants temporary maintenance, sends fixed CS2 command and creates no billable time', async () => {
+  it('rejects an older client rather than risk unlocking it', async () => {
+    const device = ctx.app.hub.listDevices()[0]!;
+    device.appVersion = '0.42.3';
+    const before = messages.length;
+    const r = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/v1/stations/${station.id}/command`,
+      headers: authHeader(owner.token),
+      payload: { command: 'game.cs2' },
+    });
+    expect(r.statusCode).toBe(409);
+    expect(messages).toHaveLength(before);
+    expect(await ctx.app.services.stations.maintenanceOf(station.id)).toBeNull();
+    device.appVersion = '0.42.4';
+  });
+  it('without a session sends CS2 without maintenance or billable time', async () => {
     const r = await ctx.app.inject({
       method: 'POST',
       url: `/api/v1/stations/${station.id}/command`,
@@ -64,15 +79,15 @@ describe('CS2 command and maintenance safety', () => {
     expect(r.statusCode).toBe(200);
     expect(r.json()).toMatchObject({ ok: true, command: 'game.cs2' });
     const command = messages.find((m) => m.command === 'game.cs2');
-    expect(command).toMatchObject({ payload: { maintenance: { until: expect.any(String) } } });
-    expect(await ctx.app.services.stations.maintenanceOf(station.id)).not.toBeNull();
+    expect(command).toMatchObject({ payload: {} });
+    expect(await ctx.app.services.stations.maintenanceOf(station.id)).toBeNull();
     const live = await ctx.pool.query(
       "SELECT id FROM gaming_sessions WHERE station_id=$1 AND status IN ('active','paused')",
       [station.id],
     );
     expect(live.rowCount).toBe(0);
   });
-  it('does not unlock or launch through a paused session', async () => {
+  it('launches without unlocking a paused session', async () => {
     const start = await ctx.app.inject({
       method: 'POST',
       url: '/api/v1/sessions',
@@ -98,7 +113,10 @@ describe('CS2 command and maintenance safety', () => {
       headers: authHeader(owner.token),
       payload: { command: 'game.cs2' },
     });
-    expect(r.statusCode).toBe(409);
-    expect(messages.filter((m) => m.command === 'game.cs2')).toHaveLength(before);
+    expect(r.statusCode).toBe(200);
+    expect(messages.filter((m) => m.command === 'game.cs2')).toHaveLength(before + 1);
+    expect(await ctx.app.services.stations.maintenanceOf(station.id)).toBeNull();
+    const session = await ctx.pool.query('SELECT status FROM gaming_sessions WHERE id=$1', [id]);
+    expect(session.rows[0]?.status).toBe('paused');
   });
 });

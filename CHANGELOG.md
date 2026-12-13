@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+## [0.42.4] - 2026-11-11
+
+### Changed
+
+- CS2 is requested without starting a session, timer or maintenance grant and without changing the client lock state, including during paused sessions. Update the main PC first, then every gaming PC; the new server rejects older clients for this command. The previous server may still grant maintenance, so do not use this command until the server is upgraded. Steam acceptance does not guarantee the game launched. The existing always-on-top focus guard is best-effort: fullscreen games and Windows behavior must be verified on a physical PC before relying on the lock.
+
 ## [0.42.3] - 2026-11-11
 
 ### Added

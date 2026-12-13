@@ -405,7 +405,7 @@ export const en = {
       title: 'Open CS2',
       hint: 'Send a request to {n} selected PCs.',
       warning:
-        'Without a session the PC is unlocked for unpaid maintenance until its configured time limit. Steam must be installed. Acceptance does not guarantee the game started.',
+        'Without a session, the PC remains locked and no timer starts. Update the main PC first, then all clients to 0.42.4 or newer. Steam must be installed. Acceptance does not guarantee the game started or that fullscreen cannot cover the lock screen; verify on Windows.',
       result: '{ok} requests accepted, {failed} failed.',
     },
     volume: {

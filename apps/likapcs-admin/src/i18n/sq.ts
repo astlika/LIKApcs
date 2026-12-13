@@ -418,7 +418,7 @@ export const sq: Dictionary = {
       title: 'Hap CS2',
       hint: 'Dërgo kërkesë për {n} PC të zgjedhura.',
       warning:
-        'Pa seancë, PC-ja hapet për mirëmbajtje pa pagesë deri në kufirin e caktuar. Steam duhet të jetë i instaluar. Pranimi i kërkesës nuk garanton që loja është hapur.',
+        'Pa seancë, PC-ja mbetet e bllokuar dhe nuk nis koha. Përditëso fillimisht PC-në kryesore, pastaj klientët në 0.42.4 ose më të ri. Steam duhet të jetë i instaluar. Pranimi nuk garanton hapjen e lojës ose që fullscreen nuk mbulon ekranin e bllokimit; provoje në Windows.',
       result: '{ok} kërkesa u pranuan, {failed} dështuan.',
     },
     volume: {
