@@ -466,7 +466,7 @@ export function App() {
       {/* Corner words, deliberately quiet (they brighten on hover): "Client" and "Menu" on the
           right — a click anywhere does the same as "Client" — and the staff's "admin" on the
           left. Nothing on the screen says "administrator". */}
-      {snap.paired && !customerOpen && !settingsOpen && !unlockOpen && !orderOpen && (
+      {!customerOpen && !settingsOpen && !unlockOpen && !orderOpen && (
         <div className="lock__links">
           <button
             type="button"

@@ -49,6 +49,14 @@ export async function deviceIdentity(): Promise<DeviceIdentity> {
   return { machineId: null, hostname: 'browser-dev', osInfo: navigator.userAgent.slice(0, 120) };
 }
 
+/** Set validated scan-code rules and enable them only for a running customer session. */
+export async function setKeyboardPolicy(rules: { scan: number; blockAt: number }[]): Promise<void> {
+  if (isDesktopApp()) await invoke<void>('set_keyboard_policy', { rules });
+}
+export async function setKeyboardActive(active: boolean): Promise<void> {
+  if (isDesktopApp()) await invoke<void>('set_keyboard_active', { active });
+}
+
 /** Ask Windows to launch the fixed CS2 Steam application. */
 export async function launchCs2(): Promise<void> {
   if (!isDesktopApp()) throw new Error('launching CS2 requires the Windows app');

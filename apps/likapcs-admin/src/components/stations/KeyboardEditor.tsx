@@ -12,12 +12,16 @@ export function KeyboardEditor({
   saving,
   onSave,
   onClose,
+  notice,
+  failures,
 }: {
   initial: KeyboardPolicy;
   serverNow: () => number;
   saving: boolean;
   onSave: (policy: KeyboardPolicy) => void;
   onClose: () => void;
+  notice?: string;
+  failures: string[];
 }) {
   const { t } = useI18n();
   const [rules, setRules] = useState<DraftRule[]>(() =>
@@ -64,6 +68,13 @@ export function KeyboardEditor({
         </>
       }
     >
+      <div role="note">{t('stations.keyboardEditor.warning')}</div>
+      {notice && <div role="note">{notice}</div>}
+      {failures.length > 0 && (
+        <div role="alert" className="text-danger">
+          {t('stations.keyboardEditor.failed', { codes: failures.join(', ') })}
+        </div>
+      )}
       <div className="keyboard-editor__scroll">
         <div
           className="keyboard-editor"

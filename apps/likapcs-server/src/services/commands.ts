@@ -155,6 +155,22 @@ export class CommandsService {
     const presence = this.onlineDeviceForStation(stationId);
     const { command, ...rest } = request;
     let payload: Record<string, unknown> = rest;
+    if (command === 'game.cs2') {
+      // When there is no paid session, open a normal time-limited maintenance grant: this does
+      // not create billable time. A paused session must never be bypassed.
+      const live = await this.pool.query<{ status: string }>(
+        "SELECT status FROM gaming_sessions WHERE station_id = $1 AND status IN ('active', 'paused') LIMIT 1",
+        [stationId],
+      );
+      if (live.rows[0]?.status === 'paused') throw conflict('The session is paused');
+      if (!live.rowCount) {
+        const grant = await this.maintenance.onAdminCommand('unlock', stationId, {
+          userId: actor.userId ?? null,
+          label: actor.label ?? 'admin',
+        });
+        if (grant) payload = { ...payload, maintenance: grant };
+      }
+    }
     if (command === 'lock' || command === 'unlock') {
       // Keep the station's maintenance grant in step with what the PC is told.
       const grant = await this.maintenance.onAdminCommand(command, stationId, {
@@ -167,6 +183,12 @@ export class CommandsService {
       // power actions need a longer window: the client acks before the OS acts, but the PC may be slow
       timeoutMs: command.startsWith('power.') ? 20_000 : 15_000,
     });
+    if (command === 'game.cs2' && !result.ok && payload.maintenance) {
+      await this.maintenance.onAdminCommand('lock', stationId, {
+        userId: actor.userId ?? null,
+        label: actor.label ?? 'admin',
+      });
+    }
     await recordAudit(this.pool, actor, {
       action: `station.command.${command}`,
       entityType: 'station',

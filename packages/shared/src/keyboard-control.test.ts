@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   KEYBOARD_CODES,
   KEYBOARD_ROWS,
+  KEYBOARD_SCANS,
   keyboardBlockAt,
   keyboardBlocked,
   keyboardPolicySchema,
@@ -10,6 +11,8 @@ import {
 describe('keyboard control', () => {
   it('lists unique physical keys including punctuation, navigation and numpad', () => {
     expect(KEYBOARD_CODES.size).toBe(KEYBOARD_ROWS.flat().length);
+    expect([...KEYBOARD_CODES].filter((code) => KEYBOARD_SCANS[code] === undefined)).toEqual([]);
+    expect(new Set(Object.values(KEYBOARD_SCANS)).size).toBe(KEYBOARD_CODES.size);
     for (const code of [
       'Escape',
       'Backquote',

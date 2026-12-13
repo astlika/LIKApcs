@@ -1515,6 +1515,16 @@ async fn set_system_volume(level: u8) -> Result<(), String> {
         .await.map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+fn set_keyboard_policy(rules: Vec<kiosk::KeyboardRule>) -> Result<(), String> {
+    kiosk::set_keyboard_rules(rules)
+}
+
+#[tauri::command]
+fn set_keyboard_active(active: bool) {
+    kiosk::set_keyboard_active(active);
+}
+
 /// Staff-requested power action. Only reachable through an authenticated, acknowledged server
 /// command (see agent.ts); the OS still shows its normal shutdown notice.
 #[tauri::command]
@@ -1726,6 +1736,8 @@ pub fn run() {
             power_action,
             set_system_volume,
             launch_cs2,
+            set_keyboard_policy,
+            set_keyboard_active,
             tray_update,
             quit_app
         ])

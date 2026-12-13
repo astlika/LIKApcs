@@ -401,7 +401,13 @@ export const en = {
     sessionControls: 'Session',
     commandsHint: 'Commands are acknowledged by the client PC within seconds.',
     commandsOffline: 'The client PC is offline — commands are available when it reconnects.',
-    cs2: { title: 'Open CS2' },
+    cs2: {
+      title: 'Open CS2',
+      hint: 'Send a request to {n} selected PCs.',
+      warning:
+        'Without a session the PC is unlocked for unpaid maintenance until its configured time limit. Steam must be installed. Acceptance does not guarantee the game started.',
+      result: '{ok} requests accepted, {failed} failed.',
+    },
     volume: {
       title: 'Volume',
       description: 'Set Windows volume on {n} selected PCs.',
@@ -412,6 +418,11 @@ export const en = {
       result: '{ok} applied, {failed} failed.',
     },
     keyboardEditor: {
+      warning:
+        'Some games read keys directly and may bypass the block. Ctrl+Alt+Delete cannot be blocked; blocking Ctrl, Alt, A or S may stop shortcuts while playing.',
+      replaceAll:
+        'Saving replaces the previous keys on all {n} selected PCs. Offline PCs receive them on reconnect.',
+      failed: 'Could not save for: {codes}',
       title: 'Block keys',
       hint: 'Click a key to select or remove it. Time starts when you save.',
       selected: 'Selected keys',

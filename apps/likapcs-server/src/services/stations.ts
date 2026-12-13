@@ -427,7 +427,8 @@ export class StationsService {
   /** Stations whose grant ran out but is still recorded; the caller locks the PCs. */
   async expiredMaintenance(db: Queryable = this.pool): Promise<string[]> {
     const r = await db.query<{ id: string }>(
-      'SELECT id FROM stations WHERE maintenance_until IS NOT NULL AND maintenance_until <= now()',
+      `SELECT s.id FROM stations s WHERE s.maintenance_until IS NOT NULL AND s.maintenance_until <= now()
+         AND NOT EXISTS (SELECT 1 FROM gaming_sessions g WHERE g.station_id = s.id AND g.status IN ('active', 'paused'))`,
     );
     return r.rows.map((x) => x.id);
   }

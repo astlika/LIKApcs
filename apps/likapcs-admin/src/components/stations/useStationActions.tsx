@@ -36,6 +36,8 @@ import {
   Image as ImageIcon,
   Timer,
   Volume2,
+  Keyboard,
+  Gamepad2,
   Wallet,
   XCircle,
   Zap,
@@ -82,6 +84,8 @@ import { BulkRemoveTimeDialog } from '../sessions/BulkRemoveTimeDialog';
 import { BulkSettleDialog } from '../sessions/BulkSettleDialog';
 import { BulkWallpaperDialog } from './BulkWallpaperDialog';
 import { VolumeDialog } from './VolumeDialog';
+import { KeyboardDialog } from './KeyboardDialog';
+import { Cs2Dialog } from './Cs2Dialog';
 import { BulkStopDialog } from '../sessions/BulkStopDialog';
 import { SessionPaidDialog, type SessionPaid } from '../sessions/SessionPaidDialog';
 import {
@@ -109,6 +113,8 @@ export type StationActionId =
   | 'customer'
   | 'wallpaper'
   | 'volume'
+  | 'keyboard'
+  | 'cs2'
   | 'gift'
   | 'pc-name'
   | 'cancel'
@@ -161,6 +167,8 @@ type Flow =
   | { kind: 'bulk-settle' }
   | { kind: 'bulk-wallpaper' }
   | { kind: 'volume' }
+  | { kind: 'keyboard' }
+  | { kind: 'cs2' }
   /** 0.36.0: one receipt for these sessions (running or ended), at any time. */
   | { kind: 'pay'; sessionIds: string[] }
   /** 0.36.0: the registered customer of the running session(s). */
@@ -591,6 +599,20 @@ export function useStationActions(
           hint: noneOnline ? offlineHint : undefined,
         },
         {
+          id: 'cs2',
+          label: t('stations.cs2.title'),
+          icon: Gamepad2,
+          bar: false,
+          enabled: canControl && groupOnline > 0,
+        },
+        {
+          id: 'keyboard',
+          label: t('stations.keyboardEditor.title'),
+          icon: Keyboard,
+          bar: false,
+          enabled: canControl,
+        },
+        {
           id: 'volume',
           label: t('stations.volume.title'),
           icon: Volume2,
@@ -750,6 +772,20 @@ export function useStationActions(
         bar: true,
         enabled: canControl && online,
         hint: online ? undefined : offlineHint,
+      },
+      {
+        id: 'cs2',
+        label: t('stations.cs2.title'),
+        icon: Gamepad2,
+        bar: false,
+        enabled: canControl && online,
+      },
+      {
+        id: 'keyboard',
+        label: t('stations.keyboardEditor.title'),
+        icon: Keyboard,
+        bar: false,
+        enabled: canControl,
       },
       {
         id: 'volume',
@@ -927,6 +963,12 @@ export function useStationActions(
           if (multi) commandMany.mutate({ command: id });
           else command.mutate({ stationId: station.id, body: { command: id } });
           break;
+        case 'cs2':
+          setFlow({ kind: 'cs2' });
+          break;
+        case 'keyboard':
+          setFlow({ kind: 'keyboard' });
+          break;
         case 'volume':
           setFlow({ kind: 'volume' });
           break;
@@ -996,6 +1038,8 @@ export function useStationActions(
   const dialogs: ReactNode = station && flow && (
     <>
       {flow.kind === 'volume' && <VolumeDialog stations={group} onClose={close} />}
+      {flow.kind === 'keyboard' && <KeyboardDialog stations={group} onClose={close} />}
+      {flow.kind === 'cs2' && <Cs2Dialog stations={group} onClose={close} />}
       {flow.kind === 'start' && (
         <QuickStartDialog
           station={station}

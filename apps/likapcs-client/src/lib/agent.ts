@@ -34,6 +34,9 @@ import {
   type ClientDisplayConfig,
   VOICE_SLOT_UP,
   volumeControlSchema,
+  keyboardPolicySchema,
+  KEYBOARD_SCANS,
+  type KeyboardPolicy,
 } from '@likapcs/shared';
 import {
   APP_VERSION,
@@ -57,6 +60,8 @@ import {
   setWindowMode,
   setSystemVolume,
   launchCs2,
+  setKeyboardPolicy,
+  setKeyboardActive,
   captureScreenFrame,
   sendRemoteInput,
   sha256Hex,
@@ -236,6 +241,7 @@ const KEYS = {
   adminGuard: 'admin-guard',
   /** 0.42.1: the installation this PC was last taken off: discovery looks at the others first. */
   leftInstallation: 'left-installation',
+  keyboardPolicy: 'keyboard-policy',
 } as const;
 
 const REGISTRATION_POLL_MS = 5000;
@@ -322,6 +328,31 @@ export class Agent {
   private wake: (() => void) | null = null;
   private readonly startedAt = Date.now();
   private tick: ReturnType<typeof setInterval> | null = null;
+  private keyboardQueue: Promise<void> = Promise.resolve();
+  private keyboardEnabled = false;
+  private queueKeyboard(job: () => Promise<void>): void {
+    this.keyboardQueue = this.keyboardQueue.then(job).catch((err: unknown) => {
+      console.error('keyboard policy:', err);
+    });
+  }
+  private applyKeyboard(policy: KeyboardPolicy, offset: number, persist: boolean): void {
+    const parsed = keyboardPolicySchema.safeParse(policy);
+    if (!parsed.success) return;
+    const rules = parsed.data.rules.map((r) => ({
+      scan: KEYBOARD_SCANS[r.code]!,
+      blockAt: Math.max(0, r.blockAt - offset),
+    }));
+    const installationId = this.snapshot.pairing?.installationId ?? null;
+    this.queueKeyboard(async () => {
+      await setKeyboardPolicy(rules);
+      if (persist)
+        await secretSet(
+          KEYS.keyboardPolicy,
+          JSON.stringify({ policy: parsed.data, installationId, offset }),
+        );
+    });
+  }
+
   private hardware: HardwareInfo | null = null;
   private metricsInFlight = false;
   private ads: ClientAdItem[] = [];
@@ -346,6 +377,11 @@ export class Agent {
     this.set({ phase });
   }
   private setState(state: ClientState): void {
+    const keyboardEnabled = state.mode === 'session' && state.session?.status === 'active';
+    if (keyboardEnabled !== this.keyboardEnabled) {
+      this.keyboardEnabled = keyboardEnabled;
+      this.queueKeyboard(() => setKeyboardActive(keyboardEnabled));
+    }
     const modeChanged = state.mode !== this.snapshot.state.mode;
     // Locking signs the customer out: the next person at the PC must not inherit the login.
     const customer = modeChanged && state.mode === 'locked' ? null : this.snapshot.customer;
@@ -470,6 +506,24 @@ export class Agent {
     if (this.started) return;
     this.started = true;
     void setWindowMode('locked');
+    // A reconnect is not required to keep this PC's previous rules after a restart.
+    try {
+      const cached = JSON.parse((await secretGet(KEYS.keyboardPolicy)) ?? 'null') as {
+        policy?: KeyboardPolicy;
+        installationId?: string | null;
+        offset?: number;
+      } | null;
+      const pairing = await this.loadPairing();
+      if (
+        cached?.policy &&
+        pairing &&
+        cached.installationId === pairing.installationId &&
+        Number.isFinite(cached.offset)
+      )
+        this.applyKeyboard(cached.policy, cached.offset!, false);
+    } catch {
+      /* A damaged cache never prevents the client from starting. */
+    }
     const identity = await deviceIdentity();
     let raw = identity.machineId;
     if (!raw) {
@@ -552,6 +606,8 @@ export class Agent {
     await secretDelete(KEYS.token);
     await secretDelete(KEYS.registration);
     await secretDelete(KEYS.pairing);
+    await secretDelete(KEYS.keyboardPolicy).catch(() => undefined);
+    this.applyKeyboard({ rules: [] }, 0, false);
     if (left) await secretSet(KEYS.leftInstallation, left);
     const { state } = this.snapshot;
     // A PC unlocked by staff stays unlocked until that unlock runs out, as before.
@@ -1129,6 +1185,8 @@ export class Agent {
             online = true;
             clearTimeout(connectTimer);
             this.clock.sync(message.serverTime);
+            if (message.keyboardPolicy)
+              this.applyKeyboard(message.keyboardPolicy, this.clock.offset, true);
             this.heartbeatIntervalMs = Math.max(3, message.heartbeatIntervalSeconds) * 1000;
             this.lastAckAt = Date.now();
             this.setState(applyWelcome(this.snapshot.state, this.withWallpaper(message)));
@@ -1173,6 +1231,9 @@ export class Agent {
             void applyDesktopWallpaper(this.snapshot.state.display?.desktopWallpaperUrl ?? null);
             void secretSet(KEYS.language, message.language);
             this.refreshAds(true);
+            break;
+          case 'server.keyboard':
+            this.applyKeyboard(message.policy, this.clock.offset, true);
             break;
           case 'server.command':
             this.handleCommand(message);
@@ -1337,8 +1398,68 @@ export class Agent {
       return;
     }
     if (command.command === 'game.cs2') {
+      const maintenance = command.payload.maintenance as
+        { until?: unknown; byName?: unknown } | undefined;
+      if (this.snapshot.state.session?.status === 'paused') {
+        this.send({
+          type: 'client.ack',
+          commandId: command.commandId,
+          ok: false,
+          error: 'session paused',
+        });
+        return;
+      }
+      const gameState = this.snapshot.state;
+      if (
+        this.snapshot.state.mode === 'locked' &&
+        (!maintenance ||
+          typeof maintenance.until !== 'string' ||
+          !Number.isFinite(Date.parse(maintenance.until)) ||
+          Date.parse(maintenance.until) <= now)
+      ) {
+        this.send({
+          type: 'client.ack',
+          commandId: command.commandId,
+          ok: false,
+          error: 'maintenance grant missing',
+        });
+        return;
+      }
       void launchCs2().then(
-        () => this.send({ type: 'client.ack', commandId: command.commandId, ok: true }),
+        () => {
+          // Never replace a customer session that started while Steam was launching.
+          if (
+            this.snapshot.state === gameState &&
+            this.snapshot.state.mode === 'locked' &&
+            !this.snapshot.state.session &&
+            maintenance &&
+            typeof maintenance.until === 'string'
+          ) {
+            const until = Date.parse(maintenance.until);
+            if (Number.isFinite(until) && until > this.clock.now())
+              this.setState({
+                ...this.snapshot.state,
+                mode: 'free',
+                maintenance: {
+                  untilServerMs: until,
+                  byName: typeof maintenance.byName === 'string' ? maintenance.byName : null,
+                },
+              });
+          }
+          if (
+            this.snapshot.state.mode === 'locked' ||
+            this.snapshot.state.session?.status === 'paused'
+          ) {
+            this.send({
+              type: 'client.ack',
+              commandId: command.commandId,
+              ok: false,
+              error: 'PC locked while Steam was starting',
+            });
+            return;
+          }
+          this.send({ type: 'client.ack', commandId: command.commandId, ok: true });
+        },
         (error: unknown) =>
           this.send({
             type: 'client.ack',

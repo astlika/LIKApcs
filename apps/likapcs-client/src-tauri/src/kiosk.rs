@@ -20,6 +20,38 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
+static KEYBOARD_ACTIVE: AtomicBool = AtomicBool::new(false);
+static BLOCKED_KEYS: std::sync::Mutex<Vec<(u16, u64)>> = std::sync::Mutex::new(Vec::new());
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyboardRule {
+    pub scan: u16,
+    pub block_at: u64,
+}
+
+/// Atomically replace the per-PC physical-key rules. Empty removes all restrictions.
+pub fn set_keyboard_rules(rules: Vec<KeyboardRule>) -> Result<(), String> {
+    if rules.len() > 150 || rules.iter().any(|r| r.scan == 0 || r.scan > 511) {
+        return Err("Invalid keyboard policy".into());
+    }
+    let mut data = BLOCKED_KEYS.lock().map_err(|_| "Keyboard policy lock failed")?;
+    *data = rules.into_iter().map(|r| (r.scan, r.block_at)).collect();
+    Ok(())
+}
+
+pub fn set_keyboard_active(active: bool) {
+    KEYBOARD_ACTIVE.store(active, Ordering::SeqCst);
+}
+
+#[cfg(windows)]
+fn keyboard_blocked(scan: u16) -> bool {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|t| t.as_millis() as u64).unwrap_or(0);
+    BLOCKED_KEYS.lock().map(|rules| rules.iter().any(|(key, at)| *key == scan && now >= *at)).unwrap_or(false)
+}
+
 /// Owner setting: the Windows keys do nothing while a Steam game runs in front (default on).
 static BLOCK_WIN_IN_GAMES: AtomicBool = AtomicBool::new(true);
 /// True while the foreground window belongs to a game installed under `steamapps\common`.
@@ -199,7 +231,7 @@ mod policy {
 
 #[cfg(windows)]
 mod imp {
-    use super::ENABLED;
+    use super::{ENABLED, KEYBOARD_ACTIVE, keyboard_blocked};
     use super::{BLOCK_WIN_IN_GAMES, GAME_IN_FRONT};
     use std::sync::atomic::Ordering;
     use windows_sys::Win32::Foundation::CloseHandle;
@@ -213,7 +245,7 @@ mod imp {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, GetForegroundWindow, GetWindowThreadProcessId, SetWindowsHookExW,
-        HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, WH_KEYBOARD_LL,
+        HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_EXTENDED, WH_KEYBOARD_LL,
     };
 
     fn key_down(vk: u16) -> bool {
@@ -254,7 +286,8 @@ mod imp {
         let locked = ENABLED.load(Ordering::Relaxed);
         let game_guard =
             BLOCK_WIN_IN_GAMES.load(Ordering::Relaxed) && GAME_IN_FRONT.load(Ordering::Relaxed);
-        if code == HC_ACTION as i32 && lparam != 0 && (locked || game_guard) {
+        let key_policy = KEYBOARD_ACTIVE.load(Ordering::Relaxed);
+        if code == HC_ACTION as i32 && lparam != 0 && (locked || game_guard || key_policy) {
             // SAFETY: for HC_ACTION the system guarantees lparam points at a KBDLLHOOKSTRUCT.
             let info = &*(lparam as *const KBDLLHOOKSTRUCT);
             let vk = info.vkCode as u16;
@@ -270,7 +303,11 @@ mod imp {
                     || (alt && (vk == VK_TAB || vk == VK_ESCAPE || vk == VK_F4))
                     || (ctrl && vk == VK_ESCAPE));
             let game_block = game_guard && is_win;
-            if locked_block || game_block {
+            // Scan codes refer to the physical key regardless of keyboard language. Do not use
+            // the policy while the lock screen or the paused screen is displayed.
+            let scan = (info.scanCode as u16) | if (info.flags & LLKHF_EXTENDED) != 0 { 0x100 } else { 0 };
+            let custom_block = key_policy && !locked && keyboard_blocked(scan);
+            if locked_block || game_block || custom_block {
                 return 1;
             }
         }

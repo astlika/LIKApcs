@@ -15,6 +15,8 @@ const h = vi.hoisted(() => ({
   probe: vi.fn(),
   volume: vi.fn(),
   launchCs2: vi.fn(),
+  keyboardPolicy: vi.fn(),
+  keyboardActive: vi.fn(),
   /** The secret store of the PC refuses to read / to write (a broken Credential Manager). */
   failReads: false,
   failWrites: false,
@@ -39,6 +41,8 @@ vi.mock('./native', async (importOriginal) => {
     setWindowMode: async () => undefined,
     setSystemVolume: (level: number) => h.volume(level) as Promise<void>,
     launchCs2: () => h.launchCs2() as Promise<void>,
+    setKeyboardPolicy: (rules: unknown) => h.keyboardPolicy(rules) as Promise<void>,
+    setKeyboardActive: (active: boolean) => h.keyboardActive(active) as Promise<void>,
     trayUpdate: async () => undefined,
     hardwareInfo: async () => null,
     hardwareMetrics: async () => null,
@@ -173,6 +177,10 @@ beforeEach(() => {
   h.discover.mockReset();
   h.discover.mockResolvedValue([]);
   h.probe.mockReset();
+  h.keyboardPolicy.mockReset();
+  h.keyboardPolicy.mockResolvedValue(undefined);
+  h.keyboardActive.mockReset();
+  h.keyboardActive.mockResolvedValue(undefined);
   h.launchCs2.mockReset();
   h.launchCs2.mockResolvedValue(undefined);
   h.volume.mockReset();
@@ -751,7 +759,7 @@ describe('CS2 request', () => {
         command: 'game.cs2',
         commandId: 'cs2-1',
         seq: 1,
-        payload: {},
+        payload: { maintenance: { until: new Date(T0 + 900_000).toISOString(), byName: 'owner' } },
         issuedAt: new Date(T0).toISOString(),
         expiresAt: new Date(T0 + 30000).toISOString(),
       }),
@@ -768,5 +776,51 @@ describe('CS2 request', () => {
     );
     expect(agent.getSnapshot().state.mode).toBe('locked');
     expect(agent.getSnapshot().state.session).toBeNull();
+  });
+});
+
+describe('per-PC keyboard policy', () => {
+  it('receives and stores policy, activates only during a running session, and removes it on forget', async () => {
+    pairedWithOld();
+    await agent.start();
+    await settle();
+    const socket = FakeSocket.all[0]!;
+    socket.welcome({
+      ...welcome,
+      keyboardPolicy: { rules: [{ code: 'KeyM', blockAt: T0 + 600_000 }] },
+    });
+    await settle();
+    expect(h.keyboardPolicy).toHaveBeenCalledWith([{ scan: 0x32, blockAt: T0 + 600_000 }]);
+    expect(JSON.parse(h.store.get('keyboard-policy')!).policy.rules[0].code).toBe('KeyM');
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: 'server.command',
+        command: 'session.start',
+        commandId: 'start-kbd',
+        seq: 1,
+        payload: { sessionId: 'session-test', startedAt: new Date(T0).toISOString() },
+        issuedAt: new Date(T0).toISOString(),
+        expiresAt: new Date(T0 + 30000).toISOString(),
+      }),
+    });
+    await settle();
+    expect(h.keyboardActive).toHaveBeenCalledWith(true);
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: 'server.command',
+        command: 'session.end',
+        commandId: 'end-kbd',
+        seq: 2,
+        payload: {},
+        issuedAt: new Date(T0).toISOString(),
+        expiresAt: new Date(T0 + 30000).toISOString(),
+      }),
+    });
+    await settle();
+    expect(h.keyboardActive).toHaveBeenLastCalledWith(false);
+    await agent.forgetPairing();
+    await settle();
+    expect(h.keyboardPolicy).toHaveBeenLastCalledWith([]);
+    expect(h.store.has('keyboard-policy')).toBe(false);
   });
 });

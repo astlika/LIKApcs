@@ -414,7 +414,13 @@ export const sq: Dictionary = {
     commandsHint: 'Komandat konfirmohen nga PC-ja e klientit brenda sekondash.',
     commandsOffline:
       'PC-ja e klientit është offline — komandat janë të disponueshme kur të rilidhet.',
-    cs2: { title: 'Hap CS2' },
+    cs2: {
+      title: 'Hap CS2',
+      hint: 'Dërgo kërkesë për {n} PC të zgjedhura.',
+      warning:
+        'Pa seancë, PC-ja hapet për mirëmbajtje pa pagesë deri në kufirin e caktuar. Steam duhet të jetë i instaluar. Pranimi i kërkesës nuk garanton që loja është hapur.',
+      result: '{ok} kërkesa u pranuan, {failed} dështuan.',
+    },
     volume: {
       title: 'Volumi',
       description: 'Vendos volumin e Windows-it për {n} PC të zgjedhura.',
@@ -425,6 +431,11 @@ export const sq: Dictionary = {
       result: '{ok} u vendosën, {failed} nuk u vendosën.',
     },
     keyboardEditor: {
+      warning:
+        'Disa lojëra i lexojnë tastet drejtpërdrejt dhe mund ta anashkalojnë bllokimin. Ctrl+Alt+Delete nuk bllokohet; nëse bllokon Ctrl, Alt, A ose S, shkurtesat mund të mos punojnë gjatë lojës.',
+      replaceAll:
+        'Ruajtja zëvendëson tastet e mëparshme në të {n} PC-të e zgjedhura. PC-të offline e marrin kur lidhen.',
+      failed: 'Nuk u ruajt për: {codes}',
       title: 'Blloko tastet',
       hint: 'Kliko tastin për ta zgjedhur ose larguar. Koha nis kur e ruan.',
       selected: 'Tastet e zgjedhura',
