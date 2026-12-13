@@ -6,7 +6,7 @@
  * With several PCs selected (marquee / Ctrl+click on the map) the stateless actions — start,
  * lock/unlock, message, restart, shutdown — are sent to every selected PC in parallel and the
  * outcome is summarised in one toast. Session actions that need a bill (end, extend, cancel,
- * pause/resume) stay single-PC: each one has its own amount and payment.
+ * cancel) stay single-PC: each one has its own amount and payment.
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -344,6 +344,44 @@ export function useStationActions(
       onChanged();
     },
   });
+  const sessionMany = useMutation({
+    mutationFn: async (action: 'pause' | 'resume'): Promise<BulkOutcome[]> =>
+      Promise.all(
+        group
+          .filter((s) => s.activeSession?.status === (action === 'pause' ? 'active' : 'paused'))
+          .map(async (s): Promise<BulkOutcome> => {
+            try {
+              const result = await api<SessionMutationResponse>(
+                `/sessions/${s.activeSession!.id}/${action}`,
+                { method: 'POST', body: {} },
+              );
+              notifyClientAck(result, toast, t);
+              return { station: s, ok: true };
+            } catch (err) {
+              return {
+                station: s,
+                ok: false,
+                error: err instanceof Error ? err.message : String(err),
+              };
+            }
+          }),
+      ),
+    onSuccess: (results, action) => {
+      const sum = summarizeBulk(results);
+      const command = t(action === 'pause' ? 'sessions.pause' : 'sessions.resume');
+      if (sum.failed === 0) toast.success(t('stations.bulkOk', { command, n: sum.ok }));
+      else
+        toast.error(
+          t('stations.bulkPartial', {
+            command,
+            ok: sum.ok,
+            failed: sum.failed,
+            codes: sum.failedCodes.join(', '),
+          }),
+        );
+      refresh();
+    },
+  });
   // Same command to every online PC of the selection, in parallel; one toast with the outcome.
   const commandMany = useMutation({
     mutationFn: async (body: StationCommandRequest): Promise<BulkOutcome[]> =>
@@ -422,6 +460,8 @@ export function useStationActions(
   const groupWakeable = group.filter(isWakeable).length;
   const groupStartable = group.filter((s) => s.isEnabled && !s.activeSession).length;
   const groupWithSession = group.filter((s) => s.activeSession).length;
+  const groupActive = group.filter((s) => s.activeSession?.status === 'active').length;
+  const groupPaused = group.filter((s) => s.activeSession?.status === 'paused').length;
   const groupUnlockable =
     groupOnline > 0 &&
     group
@@ -461,6 +501,21 @@ export function useStationActions(
           enabled: canControl && groupWithSession > 0,
           tone: 'danger',
           hint: groupWithSession === 0 ? t('map.noneWithSession') : undefined,
+        },
+        {
+          id: 'pause',
+          label: `${t('sessions.pause')} (${groupActive})`,
+          icon: Pause,
+          bar: false,
+          enabled: canControl && groupActive > 0 && !sessionMany.isPending,
+          tone: 'warning',
+        },
+        {
+          id: 'resume',
+          label: `${t('sessions.resume')} (${groupPaused})`,
+          icon: Play,
+          bar: false,
+          enabled: canControl && groupPaused > 0 && !sessionMany.isPending,
         },
         // 0.36.0: what a cashier does all day comes first — these six are the inline buttons.
         {
@@ -785,6 +840,9 @@ export function useStationActions(
     groupOnline,
     groupStartable,
     groupWithSession,
+    groupActive,
+    groupPaused,
+    sessionMany.isPending,
     groupUnlockable,
     groupWakeable,
     tasksPressed,
@@ -841,7 +899,8 @@ export function useStationActions(
           break;
         case 'pause':
         case 'resume':
-          if (live) sessionAct.mutate({ sessionId: live.id, action: id });
+          if (multi) sessionMany.mutate(id);
+          else if (live) sessionAct.mutate({ sessionId: live.id, action: id });
           break;
         case 'lock':
         case 'unlock':
@@ -892,6 +951,7 @@ export function useStationActions(
       actions,
       live,
       sessionAct,
+      sessionMany,
       command,
       commandMany,
       wake,

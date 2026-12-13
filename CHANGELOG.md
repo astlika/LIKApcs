@@ -1,5 +1,17 @@
 ## [Unreleased]
 
+## [0.42.2] - 2026-11-11
+
+### Added
+
+- **Pause or resume several PCs at once**: select the PCs in Stations (Ctrl+A for all), right-click and choose «Pauzë» or «Vazhdo». The menu shows how many sessions are eligible. Pause targets active sessions; resume targets paused sessions. PCs without an eligible session are left unchanged. The result reports successful and failed requests; an offline PC or a missing client acknowledgement is reported separately. The existing station-control permission and individual session rules still apply.
+
+### Fixed
+
+- The customer search list in the «Klienti» dialog could be clipped by the scrollable dialog. The list now appears above other content and follows the field when scrolling or resizing, choosing above or below according to available space. This applies to customer pickers elsewhere too.
+
+The two changes are in Admin; there is no migration and gaming PCs need no new functionality. The volume and keyboard controls are planned separately.
+
 ## [0.42.1] - 2026-12-12
 
 ### Added
