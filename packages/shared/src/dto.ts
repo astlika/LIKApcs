@@ -595,7 +595,11 @@ export interface StationWakeResponse {
 }
 export interface StationWakeAllResponse {
   sent: StationWakeResponse[];
-  skipped: { stationId: string; code: string; reason: 'online' | 'no_mac' | 'no_device' }[];
+  skipped: {
+    stationId: string;
+    code: string;
+    reason: 'online' | 'no_mac' | 'no_device' | 'send_failed';
+  }[];
 }
 
 export interface StationCommandResponse {

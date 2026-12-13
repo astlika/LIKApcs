@@ -228,7 +228,7 @@ export function StationsPage() {
     onSuccess: (r) => {
       // Only PCs that *should* have been wakeable are worth a warning: online ones and stations
       // without any paired device are simply not candidates.
-      const skipped = r.skipped.filter((x) => x.reason === 'no_mac');
+      const skipped = r.skipped.filter((x) => x.reason === 'no_mac' || x.reason === 'send_failed');
       if (skipped.length === 0) toast.success(t('stations.wake.sentMany', { n: r.sent.length }));
       else
         toast.toast(

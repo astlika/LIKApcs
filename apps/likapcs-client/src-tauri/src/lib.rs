@@ -1507,6 +1507,20 @@ async fn launch_cs2() -> Result<(), String> {
     }).await.map_err(|e| e.to_string())?
 }
 
+/// Presence of the CS2 process is an indication of startup, not proof the game is ready to play.
+#[tauri::command]
+async fn cs2_process_running() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        #[cfg(windows)]
+        {
+            let system = sysinfo::System::new_all();
+            Ok(system.processes().values().any(|p| p.name().to_string_lossy().eq_ignore_ascii_case("cs2.exe")))
+        }
+        #[cfg(not(windows))]
+        { Err("CS2 process detection is only supported on Windows".to_string()) }
+    }).await.map_err(|e| e.to_string())?
+}
+
 /// Set the current Windows default playback endpoint, returning the actual error to the desk.
 #[tauri::command]
 async fn set_system_volume(level: u8) -> Result<(), String> {
@@ -1736,6 +1750,7 @@ pub fn run() {
             power_action,
             set_system_volume,
             launch_cs2,
+            cs2_process_running,
             set_keyboard_policy,
             set_keyboard_active,
             tray_update,

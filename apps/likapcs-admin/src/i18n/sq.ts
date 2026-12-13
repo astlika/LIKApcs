@@ -474,7 +474,7 @@ export const sq: Dictionary = {
       notReady: 'Jo gati',
       unknown: 'E panjohur',
       mac: 'Adresa MAC',
-      sent: '{code}: sinjali i ndezjes u dërgua — PC-ja duhet të ndizet brenda një minute.',
+      sent: '{code}: kërkesa për ndezje u dërgua. Nuk garantohet që PC-ja e ka pranuar ose është ndezur.',
       sentWarn:
         '{code}: sinjali u dërgua, por PC-ja mund të mos reagojë: {issues}. Hap detajet e PC-së.',
       sentMany: 'Sinjali i ndezjes u dërgua te {n} PC.',

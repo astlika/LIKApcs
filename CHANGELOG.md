@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+## [0.42.5] - 2026-11-11
+
+### Changed
+
+- Every PC awakened from the desk receives a CS2 launch request when the updated client reconnects, without a session or maintenance unlock. The short-lived request expires after 30 minutes. The locked client shows a waiting message for at least 30 seconds, continues checking every five seconds, and reports a startup/check error; Steam launch is retried after a launch error. It dismisses the message once the CS2 process is detected: process detection does **not** prove the game has finished loading or reached the menu. Windows and Steam/CS2 need real-PC testing.
+- Wake-on-LAN now reports failure if all UDP sends fail, and bulk wake continues and reports failed PCs. Sending a packet does not prove the PC received it or started; BIOS, network and Windows settings still matter.
+- Migration 0068 adds an expiring wake queue; backups from 0.42.5 require 0.42.5 or newer. Update the main PC first, then all clients. Older clients cannot automatically launch CS2 on wake until updated and reconnected.
+
 ## [0.42.4] - 2026-11-11
 
 ### Changed

@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   probe: vi.fn(),
   volume: vi.fn(),
   launchCs2: vi.fn(),
+  cs2Running: vi.fn(),
   keyboardPolicy: vi.fn(),
   keyboardActive: vi.fn(),
   /** The secret store of the PC refuses to read / to write (a broken Credential Manager). */
@@ -41,6 +42,7 @@ vi.mock('./native', async (importOriginal) => {
     setWindowMode: async () => undefined,
     setSystemVolume: (level: number) => h.volume(level) as Promise<void>,
     launchCs2: () => h.launchCs2() as Promise<void>,
+    cs2ProcessRunning: () => h.cs2Running() as Promise<boolean>,
     setKeyboardPolicy: (rules: unknown) => h.keyboardPolicy(rules) as Promise<void>,
     setKeyboardActive: (active: boolean) => h.keyboardActive(active) as Promise<void>,
     trayUpdate: async () => undefined,
@@ -181,6 +183,8 @@ beforeEach(() => {
   h.keyboardPolicy.mockResolvedValue(undefined);
   h.keyboardActive.mockReset();
   h.keyboardActive.mockResolvedValue(undefined);
+  h.cs2Running.mockReset();
+  h.cs2Running.mockResolvedValue(false);
   h.launchCs2.mockReset();
   h.launchCs2.mockResolvedValue(undefined);
   h.volume.mockReset();
@@ -822,6 +826,64 @@ describe('per-PC keyboard policy', () => {
     await settle();
     expect(h.keyboardPolicy).toHaveBeenLastCalledWith([]);
     expect(h.store.has('keyboard-policy')).toBe(false);
+  });
+});
+
+describe('CS2 after Wake-on-LAN', () => {
+  it('waits at least 30 seconds and until the process is detected without unlocking', async () => {
+    pairedWithOld();
+    await agent.start();
+    await settle();
+    const socket = FakeSocket.all[0]!;
+    socket.welcome(welcome);
+    await settle();
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: 'server.command',
+        command: 'game.cs2',
+        commandId: 'after-wake',
+        seq: 1,
+        payload: { afterWake: true },
+        issuedAt: new Date(T0).toISOString(),
+        expiresAt: new Date(T0 + 30000).toISOString(),
+      }),
+    });
+    await settle();
+    expect(h.launchCs2).toHaveBeenCalledTimes(1);
+    expect(agent.getSnapshot().cs2Wake).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(agent.getSnapshot().cs2Wake).toBe('delayed');
+    expect(agent.getSnapshot().state.mode).toBe('locked');
+    h.cs2Running.mockResolvedValue(true);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(agent.getSnapshot().cs2Wake).toBeNull();
+    expect(agent.getSnapshot().state.session).toBeNull();
+    expect(agent.getSnapshot().state.mode).toBe('locked');
+  });
+  it('reports an error and retries when Steam fails', async () => {
+    pairedWithOld();
+    await agent.start();
+    await settle();
+    const socket = FakeSocket.all[0]!;
+    socket.welcome(welcome);
+    await settle();
+    h.launchCs2.mockRejectedValueOnce(new Error('Steam missing'));
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: 'server.command',
+        command: 'game.cs2',
+        commandId: 'fail-wake',
+        seq: 1,
+        payload: { afterWake: true },
+        issuedAt: new Date(T0).toISOString(),
+        expiresAt: new Date(T0 + 30000).toISOString(),
+      }),
+    });
+    await settle();
+    expect(agent.getSnapshot().cs2Wake).toBe('error');
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(h.launchCs2).toHaveBeenCalledTimes(2);
+    expect(agent.getSnapshot().state.mode).toBe('locked');
   });
 });
 

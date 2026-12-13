@@ -439,6 +439,17 @@ export function App() {
               </div>
             )}
         {showStatus && <StatusCard snap={snap} t={t} compact={showAds} />}
+        {snap.cs2Wake && (
+          <div className="toast" role="status" data-testid="cs2-wake-status">
+            {t(
+              snap.cs2Wake === 'waiting'
+                ? 'cs2WakeWaiting'
+                : snap.cs2Wake === 'delayed'
+                  ? 'cs2WakeDelayed'
+                  : 'cs2WakeError',
+            )}
+          </div>
+        )}
         {notice && <div className="toast">{notice.text}</div>}
         {flash && (
           <div className="toast" role="status">

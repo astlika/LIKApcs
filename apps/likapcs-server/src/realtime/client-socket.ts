@@ -6,6 +6,8 @@ import {
   clientMessageSchema,
   hardwareInfoSchema,
   isCompatibleWithServer,
+  parseSemVer,
+  compareSemVer,
   tasksEndedPayloadSchema,
   widgetReportPayloadSchema,
   type ServerError,
@@ -177,6 +179,36 @@ export const clientSocketRoutes: FastifyPluginAsync = async (app) => {
             { deviceId: device.id, station: device.station.code, ip },
             'client connected',
           );
+
+          // Only clients implementing the waiting screen may receive this command. Keep the
+          // intent for a later reconnect/update; expiry prevents stale launches days later.
+          if (parseSemVer(message.appVersion) && compareSemVer(message.appVersion, '0.42.5') >= 0) {
+            const queued = await app.pool.query<{ request_id: string }>(
+              'DELETE FROM wake_cs2_queue WHERE device_id=$1 AND expires_at > now() RETURNING request_id',
+              [device.id],
+            );
+            if (queued.rowCount) {
+              void hub
+                .sendCommand(device.id, 'game.cs2', { afterWake: true }, { timeoutMs: 15000 })
+                .then(async (result) => {
+                  if (!result.ok) {
+                    // Do not overwrite a newer wake request if one was issued meanwhile.
+                    await app.pool.query(
+                      `INSERT INTO wake_cs2_queue (device_id, request_id, expires_at)
+                    VALUES ($1, $2, now() + interval '10 minutes') ON CONFLICT DO NOTHING`,
+                      [device.id, queued.rows[0]!.request_id],
+                    );
+                    request.log.warn(
+                      { deviceId: device.id, error: result.error },
+                      'CS2 after wake failed',
+                    );
+                  }
+                })
+                .catch((err: unknown) =>
+                  request.log.error({ err }, 'CS2 after wake dispatch failed'),
+                );
+            }
+          }
 
           // Owner policy: outdated clients update themselves (signed installer from GitHub Releases).
           if (

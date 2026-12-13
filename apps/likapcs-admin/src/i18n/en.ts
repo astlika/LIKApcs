@@ -461,7 +461,7 @@ export const en = {
       notReady: 'Not ready',
       unknown: 'Unknown',
       mac: 'MAC address',
-      sent: '{code}: power-on signal sent — the PC should start within a minute.',
+      sent: '{code}: power-on request sent. Delivery and startup are not guaranteed.',
       sentWarn: '{code}: signal sent, but the PC may not react: {issues}. Open the PC details.',
       sentMany: 'Power-on signal sent to {n} PC(s).',
       sentManyPartial: 'Signal sent to {ok} PC(s); skipped {skipped}: {codes}.',

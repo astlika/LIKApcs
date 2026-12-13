@@ -63,6 +63,12 @@ export async function launchCs2(): Promise<void> {
   return invoke<void>('launch_cs2');
 }
 
+/** Process presence only: this does not verify CS2 has reached its menu. */
+export async function cs2ProcessRunning(): Promise<boolean> {
+  if (!isDesktopApp()) throw new Error('CS2 process detection requires the Windows app');
+  return invoke<boolean>('cs2_process_running');
+}
+
 /** Apply a volume request to the Windows output endpoint. Browser previews cannot do this. */
 export async function setSystemVolume(level: number): Promise<void> {
   if (!isDesktopApp()) throw new Error('system volume is only available in the Windows app');

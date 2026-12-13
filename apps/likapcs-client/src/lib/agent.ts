@@ -60,6 +60,7 @@ import {
   setWindowMode,
   setSystemVolume,
   launchCs2,
+  cs2ProcessRunning,
   setKeyboardPolicy,
   setKeyboardActive,
   captureScreenFrame,
@@ -131,6 +132,8 @@ export interface Pairing {
 
 export interface AgentSnapshot {
   phase: Phase;
+  /** Waiting after a wake request; process presence is not proof that the game is ready. */
+  cs2Wake: 'waiting' | 'delayed' | 'error' | null;
   state: ClientState;
   pairing: Pairing | null;
   identity: DeviceIdentity | null;
@@ -284,6 +287,7 @@ type Listener = () => void;
 export class Agent {
   private snapshot: AgentSnapshot = {
     phase: { phase: 'starting' },
+    cs2Wake: null,
     state: initialState,
     pairing: null,
     identity: null,
@@ -309,6 +313,38 @@ export class Agent {
     adminDefault: false,
   };
   private readonly listeners = new Set<Listener>();
+  private cs2WakeTimer: ReturnType<typeof setTimeout> | null = null;
+  private cs2WakeGeneration = 0;
+
+  private startWakeCs2(): void {
+    const generation = ++this.cs2WakeGeneration;
+    if (this.cs2WakeTimer) clearTimeout(this.cs2WakeTimer);
+    const started = Date.now();
+    this.set({ cs2Wake: 'waiting' });
+    let launched = false;
+    const step = async (): Promise<void> => {
+      if (generation !== this.cs2WakeGeneration || this.stopped) return;
+      try {
+        if (!launched) {
+          await launchCs2();
+          launched = true;
+        }
+        const running = await cs2ProcessRunning();
+        if (generation !== this.cs2WakeGeneration || this.stopped) return;
+        if (running && Date.now() - started >= 30_000) {
+          this.set({ cs2Wake: null });
+          return;
+        }
+        this.set({ cs2Wake: Date.now() - started >= 30_000 ? 'delayed' : 'waiting' });
+      } catch {
+        if (generation !== this.cs2WakeGeneration || this.stopped) return;
+        this.set({ cs2Wake: 'error' });
+      }
+      this.cs2WakeTimer = setTimeout(() => void step(), launched ? 5_000 : 30_000);
+    };
+    void step();
+  }
+
   private updateTimer: ReturnType<typeof setTimeout> | null = null;
   private trayLabels: ((snap: AgentSnapshot) => TrayLabels) | null = null;
   private lastTrayKey = '';
@@ -550,6 +586,8 @@ export class Agent {
 
   stop(): void {
     this.stopped = true;
+    this.cs2WakeGeneration += 1;
+    if (this.cs2WakeTimer) clearTimeout(this.cs2WakeTimer);
     if (this.tick) clearInterval(this.tick);
     if (this.updateTimer) clearTimeout(this.updateTimer);
     this.closeSocket(1000, 'client stopping');
@@ -1399,6 +1437,11 @@ export class Agent {
       return;
     }
     if (command.command === 'game.cs2') {
+      if (command.payload.afterWake === true) {
+        this.startWakeCs2();
+        this.send({ type: 'client.ack', commandId: command.commandId, ok: true });
+        return;
+      }
       // Launching is independent of session/maintenance state. Never change the lock state,
       // including when talking to an older server that sends a maintenance payload.
       void launchCs2().then(

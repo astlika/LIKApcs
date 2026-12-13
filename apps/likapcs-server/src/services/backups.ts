@@ -345,7 +345,7 @@ const PRESERVE_CURRENT = new Set(['backup_history']);
  * wrote one every 10 seconds and they were never cleaned), and restoring them would put that
  * weight straight back. The table itself stays, empty.
  */
-const NOT_RESTORED = new Set(['station_heartbeats']);
+const NOT_RESTORED = new Set(['station_heartbeats', 'wake_cs2_queue']);
 /**
  * Factory reset keeps the system's own configuration: migration bookkeeping, and the access roles
  * and permission catalogue that first-run setup needs. Every other table is erased.
