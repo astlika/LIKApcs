@@ -1,11 +1,11 @@
 {
-  "version": "0.42.4",
-  "notes": "### Changed\n\n- CS2 is requested without starting a session, timer or maintenance grant and without changing the client lock state, including during paused sessions. Update the main PC first, then every gaming PC; the new server rejects older clients for this command. The previous server may still grant maintenance, so do not use this command until the server is upgraded. Steam acceptance does not guarantee the game launched. The existing always-on-top focus guard is best-effort: fullscreen games and Windows behavior must be verified on a physical PC before relying on the lock.",
-  "pub_date": "2026-12-13T12:05:46.270Z",
+  "version": "0.42.5",
+  "notes": "### Changed\n\n- Every PC awakened from the desk receives a CS2 launch request when the updated client reconnects, without a session or maintenance unlock. The short-lived request expires after 30 minutes. The locked client shows a waiting message for at least 30 seconds, continues checking every five seconds, and reports a startup/check error; Steam launch is retried after a launch error. It dismisses the message once the CS2 process is detected: process detection does **not** prove the game has finished loading or reached the menu. Windows and Steam/CS2 need real-PC testing.\n- Wake-on-LAN now reports failure if all UDP sends fail, and bulk wake continues and reports failed PCs. Sending a packet does not prove the PC received it or started; BIOS, network and Windows settings still matter.\n- Migration 0068 adds an expiring wake queue; backups from 0.42.5 require 0.42.5 or newer. Update the main PC first, then all clients. Older clients cannot automatically launch CS2 on wake until updated and reconnected.",
+  "pub_date": "2026-12-13T13:43:22.341Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSQ0E2enRzRjBhemR4MnNoQm5jd2VWb296eXR0dHdwWHBGcmxvbXFlbmU5ZlM5MElwQ1NXRXJqbXRMR1ptcE83RXAvVEtCS0lVS2UrNjhYczRhSnJkc0oyNnBpZ3dKQ2dvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTYzMzc0CWZpbGU6TElLQXBjcy1DbGllbnRfMC40Mi40X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjQyLjQKMlRlczdaN1dDUWZpNnFybmtFbEJ1VHA3WE5oa0VMazIxQjBFMTlWSzdobmlCUzVrUEYzZTVuVm8xNGpENkhlVHdNa0RBTHpsdUYrellWRVo2bGMvREE9PQo=",
-      "url": "https://github.com/astlika/LIKApcs/releases/download/v0.42.4/LIKApcs-Client-Setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSQ0E2enRzRjBhemR3cUo0ZjRmZmlPRzk3ZE9zN1FXNjBJVWlPVW5qelMwMXNML2NxcythemNkalM1VnB6SVd0T1NveXc5VkFDQmlWV24xck9DQkRRaW5JT1VqL0hiaUFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTY5MTA3CWZpbGU6TElLQXBjcy1DbGllbnRfMC40Mi41X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjQyLjUKZEV3dWJsWEFLUVg1S2k4alZMejdPTWc5Y2ViWkRYZkIybE1Veit1WXV0WDVIaGEyOHBkRnE0NzBYODM3TGFpM3Rqa01tMDd3Yy81QTArd2ZzYWpTRFE9PQo=",
+      "url": "https://github.com/astlika/LIKApcs/releases/download/v0.42.5/LIKApcs-Client-Setup.exe"
     }
   }
 }
