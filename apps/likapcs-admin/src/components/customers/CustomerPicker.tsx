@@ -9,15 +9,21 @@
  * With `allowCreate` (needs `customers.manage`) the list ends with "Add customer «Arben»": one
  * click creates the record (name only — phone and the rest can follow under Customers) and picks
  * it. That is how a debt gets a named customer in the two seconds a cashier has for it.
+ * 0.42.0: with `scanCard` a customer card scanned while the picker is on the screen picks its
+ * customer — whatever has the focus, and also when a customer is already picked (the windows of
+ * the PCs; the till has its own page-wide scanner and does not need it).
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Search, UserRound, X } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import type { CustomerSummary, Paginated } from '@likapcs/shared';
-import { PERMISSIONS } from '@likapcs/shared';
+import { PERMISSIONS, isCustomerCardNumber } from '@likapcs/shared';
 import { api, ApiError } from '../../lib/api';
+import { useBarcodeScanner } from '../../lib/scanner';
 import { useAuth } from '../../state/auth';
 import { useI18n } from '../../i18n';
+import { LevelBadge, useCardGreeting, useCardLookup } from '../memberships/Memberships';
 import { Badge } from '../ui/primitives';
 import { CustomerBalances, WalletPill } from './CustomerAccount';
 
@@ -34,6 +40,8 @@ export interface CustomerPickerProps {
   placeholder?: string;
   /** 0.20.8: show the debt and the balance beside the picked name (the POS cart). */
   showAccount?: boolean;
+  /** 0.42.0: a scanned customer card picks its customer (see the note above). */
+  scanCard?: boolean;
   autoFocus?: boolean;
   disabled?: boolean;
   style?: CSSProperties;
@@ -50,6 +58,7 @@ export function CustomerPicker({
   allowCreate = false,
   placeholder,
   showAccount = false,
+  scanCard = false,
   autoFocus,
   disabled,
   style,
@@ -67,6 +76,36 @@ export function CustomerPicker({
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const [listStyle, setListStyle] = useState<CSSProperties>({});
+
+  // Render outside scrollable dialogs; follow the input when a dialog or the page scrolls.
+  useLayoutEffect(() => {
+    if (!open || !canSearch || !debounced || value) return;
+    const position = () => {
+      const rect = inputRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const below = window.innerHeight - rect.bottom - 8;
+      const above = rect.top - 8;
+      const upwards = below < 160 && above > below;
+      setListStyle({
+        position: 'fixed',
+        left: rect.left,
+        right: 'auto',
+        width: rect.width,
+        top: upwards ? 'auto' : rect.bottom + 4,
+        bottom: upwards ? window.innerHeight - rect.top + 4 : 'auto',
+        maxHeight: Math.max(0, Math.min(280, upwards ? above : below)),
+      });
+    };
+    position();
+    window.addEventListener('resize', position);
+    window.addEventListener('scroll', position, true);
+    return () => {
+      window.removeEventListener('resize', position);
+      window.removeEventListener('scroll', position, true);
+    };
+  }, [open, canSearch, debounced, value]);
 
   // Keep the local text in sync when the parent resets it (e.g. "New sale").
   useEffect(() => setLocal(text), [text]);
@@ -117,7 +156,11 @@ export function CustomerPicker({
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+      if (
+        !rootRef.current?.contains(e.target as Node) &&
+        !listRef.current?.contains(e.target as Node)
+      )
+        setOpen(false);
     };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
@@ -129,6 +172,22 @@ export function CustomerPicker({
     onTextChange?.('');
     setOpen(false);
   };
+  // 0.42.0: the card. Only a code with the shape of a card is asked about; anything else a
+  // scanner types into such a window is dropped (there is nothing here to sell).
+  const lookupCard = useCardLookup();
+  const greet = useCardGreeting();
+  useBarcodeScanner({
+    enabled: scanCard && !disabled,
+    exclusive: true,
+    onScan: (code) => {
+      if (!isCustomerCardNumber(code)) return;
+      void lookupCard(code).then((c) => {
+        if (!c || c === 'unknown') return;
+        pick(c);
+        greet(c);
+      });
+    },
+  });
   const clear = () => {
     onChange(null);
     setLocal('');
@@ -148,7 +207,7 @@ export function CustomerPicker({
           {value.name}
         </span>
         {showAccount && <CustomerBalances customer={value} testId="customer-chip-balances" />}
-        {value.membership && <Badge tone="info">{value.membership}</Badge>}
+        <LevelBadge customer={value} />
         {value.discountBp > 0 && (
           <span className="faint num">−{(value.discountBp / 100).toFixed(0)}%</span>
         )}
@@ -213,68 +272,78 @@ export function CustomerPicker({
           }
         }}
       />
-      {open && debounced.length > 0 && canSearch && (
-        <ul id={listId} role="listbox" className="customer-picker__list">
-          {items.map((c, i) => (
-            <li
-              key={c.id}
-              role="option"
-              aria-selected={i === active}
-              className={`customer-picker__item ${i === active ? 'is-active' : ''} ${
-                c.status !== 'active' ? 'is-disabled' : ''
-              }`}
-              onMouseEnter={() => setActive(i)}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => c.status === 'active' && pick(c)}
-            >
-              <div className="customer-picker__main">
-                <span className="customer-picker__name">{c.name}</span>
-                <span className="faint mono">
-                  {c.code}
-                  {c.phone ? ` · ${c.phone}` : ''}
+      {open &&
+        debounced.length > 0 &&
+        canSearch &&
+        createPortal(
+          <ul
+            ref={listRef}
+            id={listId}
+            role="listbox"
+            className="customer-picker__list"
+            style={listStyle}
+          >
+            {items.map((c, i) => (
+              <li
+                key={c.id}
+                role="option"
+                aria-selected={i === active}
+                className={`customer-picker__item ${i === active ? 'is-active' : ''} ${
+                  c.status !== 'active' ? 'is-disabled' : ''
+                }`}
+                onMouseEnter={() => setActive(i)}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => c.status === 'active' && pick(c)}
+              >
+                <div className="customer-picker__main">
+                  <span className="customer-picker__name">{c.name}</span>
+                  <span className="faint mono">
+                    {c.code}
+                    {c.phone ? ` · ${c.phone}` : ''}
+                  </span>
+                </div>
+                <div className="customer-picker__meta">
+                  {c.status !== 'active' && (
+                    <Badge tone="danger">{t(`customers.status.${c.status}`)}</Badge>
+                  )}
+                  <LevelBadge customer={c} />
+                  {c.discountBp > 0 && (
+                    <span className="num text-success">−{(c.discountBp / 100).toFixed(0)}%</span>
+                  )}
+                  <WalletPill cents={c.walletBalanceCents} />
+                </div>
+              </li>
+            ))}
+            {offerCreate && (
+              <li
+                role="option"
+                aria-selected={active === items.length}
+                className={`customer-picker__item customer-picker__item--create ${
+                  active === items.length ? 'is-active' : ''
+                }`}
+                onMouseEnter={() => setActive(items.length)}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => !create.isPending && create.mutate(createName)}
+                data-testid="customer-create"
+              >
+                <Plus size={14} />
+                <span>
+                  {create.isPending
+                    ? t('customers.pickerCreating')
+                    : t('customers.pickerCreate', { name: createName })}
                 </span>
-              </div>
-              <div className="customer-picker__meta">
-                {c.status !== 'active' && (
-                  <Badge tone="danger">{t(`customers.status.${c.status}`)}</Badge>
-                )}
-                {c.membership && <Badge tone="info">{c.membership}</Badge>}
-                {c.discountBp > 0 && (
-                  <span className="num text-success">−{(c.discountBp / 100).toFixed(0)}%</span>
-                )}
-                <WalletPill cents={c.walletBalanceCents} />
-              </div>
-            </li>
-          ))}
-          {offerCreate && (
-            <li
-              role="option"
-              aria-selected={active === items.length}
-              className={`customer-picker__item customer-picker__item--create ${
-                active === items.length ? 'is-active' : ''
-              }`}
-              onMouseEnter={() => setActive(items.length)}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => !create.isPending && create.mutate(createName)}
-              data-testid="customer-create"
-            >
-              <Plus size={14} />
-              <span>
-                {create.isPending
-                  ? t('customers.pickerCreating')
-                  : t('customers.pickerCreate', { name: createName })}
-              </span>
-            </li>
-          )}
-          {createError && <li className="customer-picker__empty text-danger">{createError}</li>}
-          {items.length === 0 && !results.isFetching && !offerCreate && (
-            <li className="customer-picker__empty">
-              {t('customers.pickerNoResults')}
-              {allowFreeText && <span className="faint"> · {t('customers.pickerFreeText')}</span>}
-            </li>
-          )}
-        </ul>
-      )}
+              </li>
+            )}
+            {createError && <li className="customer-picker__empty text-danger">{createError}</li>}
+            {items.length === 0 && !results.isFetching && !offerCreate && (
+              <li className="customer-picker__empty">
+                {t('customers.pickerNoResults')}
+                {allowFreeText && <span className="faint"> · {t('customers.pickerFreeText')}</span>}
+              </li>
+            )}
+          </ul>,
+          document.body,
+        )}
     </div>
   );
 }

@@ -18,13 +18,27 @@ const Pcs = lazy(() => import('@phone/screens/Pcs').then((m) => ({ default: m.Pc
 const Pos = lazy(() => import('@phone/screens/Pos').then((m) => ({ default: m.Pos })));
 const Debts = lazy(() => import('@phone/screens/Debts').then((m) => ({ default: m.Debts })));
 const Cash = lazy(() => import('@phone/screens/Cash').then((m) => ({ default: m.Cash })));
-const Expenses = lazy(() => import('@phone/screens/Expenses').then((m) => ({ default: m.Expenses })));
+const Expenses = lazy(() =>
+  import('@phone/screens/Expenses').then((m) => ({ default: m.Expenses })),
+);
 const Stock = lazy(() => import('@phone/screens/Stock').then((m) => ({ default: m.Stock })));
 const Reports = lazy(() => import('@phone/screens/Reports').then((m) => ({ default: m.Reports })));
-const Settings = lazy(() => import('@phone/screens/Settings').then((m) => ({ default: m.Settings })));
+const Settings = lazy(() =>
+  import('@phone/screens/Settings').then((m) => ({ default: m.Settings })),
+);
 const Live = lazy(() => import('@phone/screens/Live').then((m) => ({ default: m.Live })));
 
-export type Page = 'home' | 'pcs' | 'pos' | 'debts' | 'cash' | 'expenses' | 'stock' | 'reports' | 'live' | 'settings';
+export type Page =
+  | 'home'
+  | 'pcs'
+  | 'pos'
+  | 'debts'
+  | 'cash'
+  | 'expenses'
+  | 'stock'
+  | 'reports'
+  | 'live'
+  | 'settings';
 
 type IconName = Page | 'signout';
 
@@ -223,7 +237,13 @@ export function App() {
 
   let body: ReactNode;
   if (me.isLoading) body = <Loading text={tr('Duke hapur…')} />;
-  else if (me.error || !user) body = <QueryError message={tr('Nuk u lexuan llogaria. Provoni përsëri.')} onRetry={() => void me.refetch()} />;
+  else if (me.error || !user)
+    body = (
+      <QueryError
+        message={tr('Nuk u lexuan llogaria. Provoni përsëri.')}
+        onRetry={() => void me.refetch()}
+      />
+    );
   else
     body = (
       <Suspense fallback={<Loading />}>
@@ -237,10 +257,17 @@ export function App() {
             onGo={(next) => setPage(next)}
           />
         )}
-        {current === 'pcs' && <Pcs canControl={canPcControl} canCredit={canCollect} canPower={canPower} />}
+        {current === 'pcs' && (
+          <Pcs canControl={canPcControl} canCredit={canCollect} canPower={canPower} />
+        )}
         {current === 'pos' && <Pos />}
         {current === 'debts' && <Debts canCollect={canCollect} />}
-        {current === 'cash' && <Cash canOpenClose={can(user, PERMISSIONS.CASH_OPEN_CLOSE)} canMove={can(user, PERMISSIONS.CASH_MOVE)} />}
+        {current === 'cash' && (
+          <Cash
+            canOpenClose={can(user, PERMISSIONS.CASH_OPEN_CLOSE)}
+            canMove={can(user, PERMISSIONS.CASH_MOVE)}
+          />
+        )}
         {current === 'expenses' && <Expenses canManage={can(user, PERMISSIONS.EXPENSES_MANAGE)} />}
         {current === 'stock' && <Stock />}
         {current === 'reports' && <Reports canProfit={canReports} canStaff={canStaff} />}
@@ -277,7 +304,11 @@ export function App() {
           {more.filter((p) => allowed[p]).map(navItem)}
           <div className="tb-nav__foot">
             {navItem('settings')}
-            <button type="button" className="tb-nav__item tb-nav__item--danger" onClick={() => void signOut()}>
+            <button
+              type="button"
+              className="tb-nav__item tb-nav__item--danger"
+              onClick={() => void signOut()}
+            >
               <Icon name="signout" />
               <span>{tr('Dil nga llogaria')}</span>
             </button>
@@ -286,7 +317,10 @@ export function App() {
         <div className="tb-main">
           <header className="tb-top">
             <h1>{tr(TITLES[current])}</h1>
-            <span className={online ? 'tb-status tb-status--on' : 'tb-status tb-status--off'} role="status">
+            <span
+              className={online ? 'tb-status tb-status--on' : 'tb-status tb-status--off'}
+              role="status"
+            >
               {online ? tr('Lidhur') : tr('Pa lidhje')}
             </span>
           </header>

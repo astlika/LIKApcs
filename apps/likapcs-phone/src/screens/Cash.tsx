@@ -5,19 +5,32 @@ import { api, errorText, money, parseEuroToCents, shortDate } from '../api';
 import { useLive } from '../useLive';
 import { useNotify } from '../notify';
 import { useOnline } from '../useOnline';
-import { Btn, Choices, EuroInput, Field, Loading, Notice, QueryError, Sheet, Stat } from '../components/ui';
+import {
+  Btn,
+  Choices,
+  EuroInput,
+  Field,
+  Loading,
+  Notice,
+  QueryError,
+  Sheet,
+  Stat,
+} from '../components/ui';
 import { useT, type TFunc } from '../i18n';
 import { centsText } from '../components/PaymentPanel';
 
 /** The drawer: open and close the shift, add or take out cash. Money actions need the phone to be online. */
 export function Cash({ canOpenClose, canMove }: { canOpenClose: boolean; canMove: boolean }) {
   const t = useT();
-  const { data, error, isLoading, refetch } = useLive(['cash'], () => api<CashStatusResponse>('/cash/status'));
+  const { data, error, isLoading, refetch } = useLive(['cash'], () =>
+    api<CashStatusResponse>('/cash/status'),
+  );
   const [sheet, setSheet] = useState<'move' | 'close' | null>(null);
   const online = useOnline();
 
   if (isLoading) return <Loading />;
-  if (error || !data) return <QueryError message={t('Arka nuk u ngarkua.')} onRetry={() => void refetch()} />;
+  if (error || !data)
+    return <QueryError message={t('Arka nuk u ngarkua.')} onRetry={() => void refetch()} />;
 
   const shift = data.current;
   const register = data.registers.find((r) => r.isActive);
@@ -31,10 +44,19 @@ export function Cash({ canOpenClose, canMove }: { canOpenClose: boolean; canMove
         </div>
       </div>
 
-      {!online && <Notice tone="danger">{t('Pa lidhje me serverin. Veprimet me para janë të bllokuara.')}</Notice>}
+      {!online && (
+        <Notice tone="danger">
+          {t('Pa lidhje me serverin. Veprimet me para janë të bllokuara.')}
+        </Notice>
+      )}
 
       {!shift ? (
-        <OpenShift registerId={register?.id} canOpen={canOpenClose} online={online} onDone={() => void refetch()} />
+        <OpenShift
+          registerId={register?.id}
+          canOpen={canOpenClose}
+          online={online}
+          onDone={() => void refetch()}
+        />
       ) : (
         <>
           <ShiftSummary shift={shift} />
@@ -42,7 +64,11 @@ export function Cash({ canOpenClose, canMove }: { canOpenClose: boolean; canMove
             <Btn variant="ghost" onClick={() => setSheet('move')} disabled={!canMove || !online}>
               {t('Depozitë / Tërheqje')}
             </Btn>
-            <Btn variant="danger" onClick={() => setSheet('close')} disabled={!canOpenClose || !online}>
+            <Btn
+              variant="danger"
+              onClick={() => setSheet('close')}
+              disabled={!canOpenClose || !online}
+            >
               {t('Mbyll turnin')}
             </Btn>
           </div>
@@ -50,7 +76,9 @@ export function Cash({ canOpenClose, canMove }: { canOpenClose: boolean; canMove
 
           <div className="card card--flat stack-sm">
             <strong>{t('Lëvizjet e sotme')}</strong>
-            {shift.movements.length === 0 && <span className="muted small">{t('Ende nuk ka lëvizje.')}</span>}
+            {shift.movements.length === 0 && (
+              <span className="muted small">{t('Ende nuk ka lëvizje.')}</span>
+            )}
             <ul className="kv-list">
               {shift.movements.map((m) => (
                 <li key={m.id} className="kv">
@@ -58,7 +86,9 @@ export function Cash({ canOpenClose, canMove }: { canOpenClose: boolean; canMove
                     {m.reason ?? (m.type === 'deposit' ? t('Depozitë') : t('Tërheqje'))}
                     <small className="muted block">{shortDate(m.createdAt)}</small>
                   </span>
-                  <strong className={m.amountCents < 0 ? 'neg' : 'pos'}>{money(m.amountCents)}</strong>
+                  <strong className={m.amountCents < 0 ? 'neg' : 'pos'}>
+                    {money(m.amountCents)}
+                  </strong>
                 </li>
               ))}
             </ul>
@@ -66,8 +96,26 @@ export function Cash({ canOpenClose, canMove }: { canOpenClose: boolean; canMove
         </>
       )}
 
-      {sheet === 'move' && shift && <MoveSheet onClose={() => setSheet(null)} onDone={() => { setSheet(null); void refetch(); }} />}
-      {sheet === 'close' && shift && <CloseSheet shift={shift} warnCents={data.differenceWarningCents} onClose={() => setSheet(null)} onDone={() => { setSheet(null); void refetch(); }} />}
+      {sheet === 'move' && shift && (
+        <MoveSheet
+          onClose={() => setSheet(null)}
+          onDone={() => {
+            setSheet(null);
+            void refetch();
+          }}
+        />
+      )}
+      {sheet === 'close' && shift && (
+        <CloseSheet
+          shift={shift}
+          warnCents={data.differenceWarningCents}
+          onClose={() => setSheet(null)}
+          onDone={() => {
+            setSheet(null);
+            void refetch();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -78,7 +126,12 @@ function ShiftSummary({ shift }: { shift: CashShiftDetail }) {
   return (
     <div className="card stack-sm">
       <div className="row row--between">
-        <span className="muted">{t('Turni u hap {date} · {name}', { date: shortDate(shift.openedAt), name: shift.openedBy.name })}</span>
+        <span className="muted">
+          {t('Turni u hap {date} · {name}', {
+            date: shortDate(shift.openedAt),
+            name: shift.openedBy.name,
+          })}
+        </span>
         <span className="badge badge--ok">{t('I hapur')}</span>
       </div>
       <div className="clock-grid">
@@ -109,7 +162,8 @@ function OpenShift({
   const [opening, setOpening] = useState('');
   const cents = parseEuroToCents(opening) ?? 0;
   const open = useMutation({
-    mutationFn: () => api('/cash/shifts/open', { method: 'POST', body: { registerId, openingCents: cents } }),
+    mutationFn: () =>
+      api('/cash/shifts/open', { method: 'POST', body: { registerId, openingCents: cents } }),
     onSuccess: () => {
       notify(t('Turni u hap.'));
       onDone();
@@ -122,7 +176,11 @@ function OpenShift({
       <EuroInput label={t('Para në fillim')} value={opening} onChange={setOpening} />
       {open.isError && <Notice tone="danger">{errorText(open.error)}</Notice>}
       {!canOpen && <Notice tone="warn">{t('Nuk keni leje për të hapur turnin.')}</Notice>}
-      <Btn block onClick={() => open.mutate()} disabled={!canOpen || !online || open.isPending || opening === ''}>
+      <Btn
+        block
+        onClick={() => open.mutate()}
+        disabled={!canOpen || !online || open.isPending || opening === ''}
+      >
         {open.isPending ? t('Duke hapur…') : t('Hap turnin')}
       </Btn>
     </div>
@@ -138,7 +196,11 @@ function MoveSheet({ onClose, onDone }: { onClose: () => void; onDone: () => voi
   const [reason, setReason] = useState('');
   const cents = parseEuroToCents(amount) ?? 0;
   const move = useMutation({
-    mutationFn: () => api('/cash/movements', { method: 'POST', body: { type, amountCents: cents, reason: reason.trim() } }),
+    mutationFn: () =>
+      api('/cash/movements', {
+        method: 'POST',
+        body: { type, amountCents: cents, reason: reason.trim() },
+      }),
     onSuccess: () => {
       notify(type === 'deposit' ? t('Depozita u regjistrua.') : t('Tërheqja u regjistrua.'));
       void qc.invalidateQueries({ queryKey: ['phone', 'cash'] });
@@ -170,7 +232,12 @@ function MoveSheet({ onClose, onDone }: { onClose: () => void; onDone: () => voi
       />
       <EuroInput label={t('Shuma')} value={amount} onChange={setAmount} autoFocus />
       <Field label={t('Arsyeja')}>
-        <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} placeholder={t('p.sh. kthim i drekës')} />
+        <input
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          maxLength={200}
+          placeholder={t('p.sh. kthim i drekës')}
+        />
       </Field>
     </Sheet>
   );
@@ -232,11 +299,22 @@ function CloseSheet({
         </>
       }
     >
-      <div className="close-expected" style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+      <div
+        className="close-expected"
+        style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}
+      >
         <span className="muted">{t('Pritet në arkë')}</span>
         <strong>{money(expected)}</strong>
       </div>
-      <EuroInput label={t('Para të numëruara në arkë')} value={counted} onChange={(v) => { setCounted(v); setConfirm(false); }} autoFocus />
+      <EuroInput
+        label={t('Para të numëruara në arkë')}
+        value={counted}
+        onChange={(v) => {
+          setCounted(v);
+          setConfirm(false);
+        }}
+        autoFocus
+      />
       <DenominationCount
         shiftId={shift.id}
         onTotal={(cents) => {
@@ -252,19 +330,25 @@ function CloseSheet({
           </strong>
         </div>
       )}
-      {diff !== null && diff !== 0 && <p className="muted small">{t('Shkruani arsyen te shënimet nëse ka diferencë.')}</p>}
+      {diff !== null && diff !== 0 && (
+        <p className="muted small">{t('Shkruani arsyen te shënimet nëse ka diferencë.')}</p>
+      )}
       <Field label={t('Shënime (opsionale)')}>
         <input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} />
       </Field>
       {confirm && (
-        <Notice tone="warn">{t('Pasi të mbyllet, turni nuk hapet më. Kontrolloni shumën para se të vazhdoni.')}</Notice>
+        <Notice tone="warn">
+          {t('Pasi të mbyllet, turni nuk hapet më. Kontrolloni shumën para se të vazhdoni.')}
+        </Notice>
       )}
     </Sheet>
   );
 }
 
 /** Denominations in cents, largest first. Notes are 500 € and up; the rest are coins. */
-export const DENOMINATIONS = [50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5, 2, 1];
+export const DENOMINATIONS = [
+  50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5, 2, 1,
+];
 const NOTE_MIN_CENTS = 500;
 const MAX_PER_DENOMINATION = 9999;
 const denomLabel = (cents: number): string => (cents >= 100 ? `${cents / 100} €` : `${cents} c`);
@@ -287,7 +371,8 @@ function readDraft(shiftId: string): Counts {
     const out: Counts = {};
     for (const v of DENOMINATIONS) {
       const n = (parsed as Record<string, unknown>)[v];
-      if (typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= MAX_PER_DENOMINATION) out[v] = n;
+      if (typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= MAX_PER_DENOMINATION)
+        out[v] = n;
     }
     return out;
   } catch {
@@ -396,7 +481,12 @@ function DenominationCount({
 
   return (
     <div className="stack-sm">
-      <button type="button" className="ghost small-btn" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+      <button
+        type="button"
+        className="ghost small-btn"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+      >
         {open ? t('Mbyll numërimin') : t('Numëro sipas monedhave')}
       </button>
       {open && (
@@ -414,8 +504,15 @@ function DenominationCount({
             {coins.map((v) => rowFor(v, DENOMINATIONS.indexOf(v)))}
           </div>
           <div className="denom-foot">
-            <span className="muted small">{t('Numërimi ruhet në këtë pajisje derisa të mbyllet turni.')}</span>
-            <button type="button" className="ghost small-btn" onClick={reset} disabled={total === 0}>
+            <span className="muted small">
+              {t('Numërimi ruhet në këtë pajisje derisa të mbyllet turni.')}
+            </span>
+            <button
+              type="button"
+              className="ghost small-btn"
+              onClick={reset}
+              disabled={total === 0}
+            >
               {t('Pastro')}
             </button>
           </div>

@@ -11,4 +11,8 @@ const subscribe = (notify: () => void) => {
 
 /** False when the phone knows it has no network. Money actions are blocked then. */
 export const useOnline = (): boolean =>
-  useSyncExternalStore(subscribe, () => navigator.onLine, () => true);
+  useSyncExternalStore(
+    subscribe,
+    () => navigator.onLine,
+    () => true,
+  );

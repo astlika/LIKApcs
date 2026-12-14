@@ -150,7 +150,7 @@ describe('management summary and staff report', () => {
     expect(s.cash.differenceCents).toBe(-50);
   });
 
-  it('the staff report shows the cashier\'s hours, sales and shortage', async () => {
+  it("the staff report shows the cashier's hours, sales and shortage", async () => {
     const from = today();
     const res = await call<StaffReport>(
       owner.token,
@@ -200,8 +200,12 @@ describe('management summary and staff report', () => {
 
   it('refuses a cashier, and refuses a range that starts after it ends', async () => {
     const from = today();
-    expect((await call(cashier.token, 'GET', `/reports/staff?from=${from}&to=${from}`)).status).toBe(403);
-    expect((await call(cashier.token, 'GET', `/reports/summary?from=${from}&to=${from}`)).status).toBe(403);
+    expect(
+      (await call(cashier.token, 'GET', `/reports/staff?from=${from}&to=${from}`)).status,
+    ).toBe(403);
+    expect(
+      (await call(cashier.token, 'GET', `/reports/summary?from=${from}&to=${from}`)).status,
+    ).toBe(403);
     const bad = await call(owner.token, 'GET', '/reports/summary?from=2030-01-02&to=2030-01-01');
     expect(bad.status).toBe(400);
   });

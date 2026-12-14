@@ -1,7 +1,14 @@
-import { useEffect, useRef, type ButtonHTMLAttributes, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  type ButtonHTMLAttributes,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import { useT } from '../i18n';
 
-export const cx = (...parts: (string | false | null | undefined)[]): string => parts.filter(Boolean).join(' ');
+export const cx = (...parts: (string | false | null | undefined)[]): string =>
+  parts.filter(Boolean).join(' ');
 
 /** Bottom sheet: the one place where a money action is confirmed. Closes on the ✕, the backdrop or Esc. */
 /** Light vibration on a tap, where the device supports it (Android). Silent everywhere else. */
@@ -138,7 +145,15 @@ export function Choices<T extends string | number>({
   );
 }
 
-export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+export function Field({
+  label,
+  children,
+  hint,
+}: {
+  label: string;
+  children: ReactNode;
+  hint?: string;
+}) {
   return (
     <label className="field">
       <span className="field__label">{label}</span>
@@ -148,7 +163,13 @@ export function Field({ label, children, hint }: { label: string; children: Reac
   );
 }
 
-export function Notice({ tone = 'info', children }: { tone?: 'info' | 'warn' | 'danger' | 'ok'; children: ReactNode }) {
+export function Notice({
+  tone = 'info',
+  children,
+}: {
+  tone?: 'info' | 'warn' | 'danger' | 'ok';
+  children: ReactNode;
+}) {
   return (
     <div className={cx('notice', `notice--${tone}`)} role={tone === 'danger' ? 'alert' : 'status'}>
       {children}

@@ -23,6 +23,33 @@ describe('settings and dashboard', () => {
     expect(body).not.toHaveProperty('security.session_hours');
   });
 
+  it('persists separate validated card designs and exposes them to the phone', async () => {
+    const physical = { template: 'minimal', accent: '#123456' };
+    const phone = { template: 'aurora', accent: '#abcdef' };
+    const saved = await ctx.app.inject({
+      method: 'PATCH',
+      url: '/api/v1/settings',
+      headers: authHeader(owner.token),
+      payload: {
+        'membership.card_physical_design': physical,
+        'membership.card_phone_design': phone,
+      },
+    });
+    expect(saved.statusCode).toBe(200);
+    const publicSettings = (
+      await ctx.app.inject({ method: 'GET', url: '/api/v1/settings/public' })
+    ).json();
+    expect(publicSettings['membership.card_physical_design']).toEqual(physical);
+    expect(publicSettings['membership.card_phone_design']).toEqual(phone);
+    const bad = await ctx.app.inject({
+      method: 'PATCH',
+      url: '/api/v1/settings',
+      headers: authHeader(owner.token),
+      payload: { 'membership.card_phone_design': { template: 'bad', accent: '#ffffff' } },
+    });
+    expect(bad.statusCode).toBe(400);
+  });
+
   it('returns the full settings map to authorised users and defaults to EUR / DD.MM.YYYY', async () => {
     const res = await ctx.app.inject({
       method: 'GET',

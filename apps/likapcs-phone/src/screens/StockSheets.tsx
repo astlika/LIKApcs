@@ -19,6 +19,7 @@ import {
 } from '../stockView';
 import {
   handOffToSale,
+  isInternetAccess,
   isStockSnoozed,
   searchProducts,
   setSnooze,
@@ -65,6 +66,8 @@ const MOVE_LABEL: Record<string, string> = {
   damaged: 'Dëmtim',
   expired: 'Skadencë',
   missing: 'Mungesë',
+  codes_loaded: 'Kode interneti të shtuara',
+  codes_removed: 'Kode interneti të hequra',
 };
 
 // ── Product details ──────────────────────────────────────────────────────────
@@ -158,6 +161,10 @@ export function ProductSheet({
                 {t('Dëmtim / skadencë')}
               </Btn>
             </>
+          ) : isInternetAccess(product) ? (
+            <Notice tone="info">
+              {t('Paketë interneti: stoku janë kodet e lira. Kodet shtohen te Admin › Produktet.')}
+            </Notice>
           ) : (
             <Notice tone="info">
               {t('Ndryshimi i stokut është vetëm për llogaritë me leje.')}
@@ -887,7 +894,9 @@ export function ScanSheet({
         <Notice tone="warn">
           {cameraOk
             ? t('Kamera nuk u hap. Lejoni kamerën ose shkruani kodin.')
-            : t('Kamera nuk hapet në këtë adresë (http). Hapeni nga APK ose përdorni skanerin USB te kërkimi.')}
+            : t(
+                'Kamera nuk hapet në këtë adresë (http). Hapeni nga APK ose përdorni skanerin USB te kërkimi.',
+              )}
         </Notice>
       ) : (
         <video ref={video} className="stock-scan" playsInline muted />

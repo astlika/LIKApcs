@@ -22,7 +22,8 @@ export function SummaryView({ from, to, enabled }: { from: string; to: string; e
   if (q.isLoading) return <Loading />;
   if (q.isError || !q.data) return <Alert tone="danger">{t('common.errorGeneric')}</Alert>;
   const r = q.data;
-  const gaps = r.checks.productsWithoutCost + r.checks.saleLinesWithoutCost + r.checks.lossesWithoutCost;
+  const gaps =
+    r.checks.productsWithoutCost + r.checks.saleLinesWithoutCost + r.checks.lossesWithoutCost;
   const max = Math.max(1, ...r.daily.map((d) => d.turnoverCents));
   const pct = (bp: number | null) => (bp === null ? '—' : `${(bp / 100).toFixed(1)} %`);
 
@@ -53,7 +54,9 @@ export function SummaryView({ from, to, enabled }: { from: string; to: string; e
       </div>
       <div className="grid grid--2">
         <Card title={t('reports.summary.details')}>
-          <dl style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px 16px', margin: 0 }}>
+          <dl
+            style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px 16px', margin: 0 }}
+          >
             <dt>{t('reports.summary.net')}</dt>
             <dd className="num">{fmt.money(r.revenueCents)}</dd>
             <dt>{t('reports.summary.vat')}</dt>

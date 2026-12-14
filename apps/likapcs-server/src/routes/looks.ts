@@ -12,6 +12,7 @@ import {
   PRODUCT_IMAGE_MAX_BYTES,
   PRODUCT_IMAGE_TYPES,
   stationLookSchema,
+  keyboardPolicySchema,
   type WallpaperKind,
   uuidSchema,
 } from '@likapcs/shared';
@@ -35,6 +36,19 @@ export const looksRoutes: FastifyPluginAsync = async (app) => {
   // Raw bodies for wallpaper uploads (scoped to this plugin, like product pictures).
   app.addContentTypeParser([...PRODUCT_IMAGE_TYPES], (_request, payload, done) =>
     done(null, payload),
+  );
+
+  // The same permission as station session controls; the PC receives its saved policy on reconnect.
+  const controlStations = { preHandler: app.requirePermission(PERMISSIONS.STATIONS_CONTROL) };
+  app.get('/stations/:id/keyboard', controlStations, async (request) =>
+    services.looks.keyboardFor(idParams.parse(request.params).id),
+  );
+  app.put('/stations/:id/keyboard', controlStations, async (request) =>
+    services.looks.setKeyboard(
+      idParams.parse(request.params).id,
+      keyboardPolicySchema.parse(request.body),
+      actorOf(request),
+    ),
   );
 
   // ─── Per-PC look ──────────────────────────────────────────────────────────────

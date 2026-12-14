@@ -23,8 +23,16 @@ describe('station name after payment', () => {
 
   const call = <T>(method: 'GET' | 'POST', url: string, payload?: unknown) =>
     ctx.app
-      .inject({ method, url: `/api/v1${url}`, headers: authHeader(owner.token), payload: payload as object })
-      .then((r) => ({ status: r.statusCode, body: r.body ? (JSON.parse(r.body) as T) : (null as T) }));
+      .inject({
+        method,
+        url: `/api/v1${url}`,
+        headers: authHeader(owner.token),
+        payload: payload as object,
+      })
+      .then((r) => ({
+        status: r.statusCode,
+        body: r.body ? (JSON.parse(r.body) as T) : (null as T),
+      }));
 
   beforeAll(async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -33,8 +41,13 @@ describe('station name after payment', () => {
     owner = await runSetup(ctx.app);
     expect((await call('POST', '/cash/shifts/open', { openingCents: 5000 })).status).toBe(201);
     expect(
-      (await call<PricingRuleSummary>('POST', '/pricing/rules', { name: 'Standard', rateCentsPerHour: 150, billingIncrementMinutes: 1 }))
-        .status,
+      (
+        await call<PricingRuleSummary>('POST', '/pricing/rules', {
+          name: 'Standard',
+          rateCentsPerHour: 150,
+          billingIncrementMinutes: 1,
+        })
+      ).status,
     ).toBe(201);
     pc = (await call<StationSummary>('POST', '/stations', { number: 1, name: 'Arena 1' })).body;
     customer = (await call<CustomerSummary>('POST', '/customers', { name: 'Ardit Pagues' })).body;
@@ -87,7 +100,8 @@ describe('station name after payment', () => {
 
     vi.setSystemTime(new Date(T0.getTime() + 40 * 60_000));
     expect((await call('POST', `/sessions/${sessionId}/end`, {})).status).toBe(200);
-    const due = (await call<StationSummary>('GET', `/stations/${pc.id}`)).body.awaitingPayment.amountCents;
+    const due = (await call<StationSummary>('GET', `/stations/${pc.id}`)).body.awaitingPayment
+      .amountCents;
 
     // Taken on credit: the bill becomes a debt of this customer.
     const credit = await call('POST', `/sessions/${sessionId}/collect`, {
@@ -110,7 +124,9 @@ describe('station name after payment', () => {
         [sessionId],
       )
     ).rows[0]!;
-    expect((await call('POST', `/debts/${debt.id}/pay`, { amountCents: due, method: 'cash' })).status).toBe(200);
+    expect(
+      (await call('POST', `/debts/${debt.id}/pay`, { amountCents: due, method: 'cash' })).status,
+    ).toBe(200);
 
     board = (await call<StationSummary>('GET', `/stations/${pc.id}`)).body;
     expect(board.debt.cents).toBe(0);
@@ -140,7 +156,9 @@ describe('station name after payment', () => {
 
   it('does not show a debt from a stale customer balance when no bill of this PC is open', async () => {
     // A leftover balance on the customer with no open debt behind it must not mark the PC as debt.
-    await ctx.pool.query("UPDATE customers SET balance_due_cents = 500 WHERE id = $1", [customer.id]);
+    await ctx.pool.query('UPDATE customers SET balance_due_cents = 500 WHERE id = $1', [
+      customer.id,
+    ]);
     const board = (await call<StationSummary>('GET', `/stations/${pc.id}`)).body;
     expect(board.debt.cents).toBe(0);
     expect(board.debt.customerName).toBeNull();

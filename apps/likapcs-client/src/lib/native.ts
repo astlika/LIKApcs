@@ -49,6 +49,32 @@ export async function deviceIdentity(): Promise<DeviceIdentity> {
   return { machineId: null, hostname: 'browser-dev', osInfo: navigator.userAgent.slice(0, 120) };
 }
 
+/** Set validated scan-code rules and enable them only for a running customer session. */
+export async function setKeyboardPolicy(rules: { scan: number; blockAt: number }[]): Promise<void> {
+  if (isDesktopApp()) await invoke<void>('set_keyboard_policy', { rules });
+}
+export async function setKeyboardActive(active: boolean): Promise<void> {
+  if (isDesktopApp()) await invoke<void>('set_keyboard_active', { active });
+}
+
+/** Ask Windows to launch the fixed CS2 Steam application. */
+export async function launchCs2(): Promise<void> {
+  if (!isDesktopApp()) throw new Error('launching CS2 requires the Windows app');
+  return invoke<void>('launch_cs2');
+}
+
+/** Process presence only: this does not verify CS2 has reached its menu. */
+export async function cs2ProcessRunning(): Promise<boolean> {
+  if (!isDesktopApp()) throw new Error('CS2 process detection requires the Windows app');
+  return invoke<boolean>('cs2_process_running');
+}
+
+/** Apply a volume request to the Windows output endpoint. Browser previews cannot do this. */
+export async function setSystemVolume(level: number): Promise<void> {
+  if (!isDesktopApp()) throw new Error('system volume is only available in the Windows app');
+  return invoke<void>('set_system_volume', { level });
+}
+
 /** Live control (phase 2): sends one input event to this PC. Desktop app only. */
 export async function sendRemoteInput(event: RemoteInputEvent): Promise<void> {
   if (!isDesktopApp()) return;

@@ -44,7 +44,9 @@ export function Settings({ user, onSignOut }: { user: AuthenticatedUser; onSignO
 
   if (prefs.isLoading && !prefs.data) return <Loading />;
   if (prefs.error && !prefs.data) {
-    return <QueryError message={t('Cilësimet nuk u ngarkuan.')} onRetry={() => void prefs.refetch()} />;
+    return (
+      <QueryError message={t('Cilësimet nuk u ngarkuan.')} onRetry={() => void prefs.refetch()} />
+    );
   }
 
   return (
@@ -52,7 +54,9 @@ export function Settings({ user, onSignOut }: { user: AuthenticatedUser; onSignO
       <div className="page-head">
         <div>
           <h1>{t('Cilësimet')}</h1>
-          <span className="muted small">{t('Ruhen për llogarinë «{user}»', { user: user.username })}</span>
+          <span className="muted small">
+            {t('Ruhen për llogarinë «{user}»', { user: user.username })}
+          </span>
         </div>
       </div>
 
@@ -90,7 +94,11 @@ export function Settings({ user, onSignOut }: { user: AuthenticatedUser; onSignO
               { value: 'en', label: t('English') },
             ]}
           />
-          {!online && <Notice tone="warn">{t('Pa lidhje me serverin. Ndryshimet ruhen kur të lidheni.')}</Notice>}
+          {!online && (
+            <Notice tone="warn">
+              {t('Pa lidhje me serverin. Ndryshimet ruhen kur të lidheni.')}
+            </Notice>
+          )}
         </div>
       </section>
 
@@ -103,14 +111,20 @@ export function Settings({ user, onSignOut }: { user: AuthenticatedUser; onSignO
             onChange={(v) => {
               setQuietHours(v === 'quiet' ? 1 : 0);
               setQuietTick((n) => n + 1);
-              notify(v === 'quiet' ? t('Tingujt fiken për 1 orë në këtë telefon.') : t('Tingujt u ndezën.'));
+              notify(
+                v === 'quiet'
+                  ? t('Tingujt fiken për 1 orë në këtë telefon.')
+                  : t('Tingujt u ndezën.'),
+              );
             }}
             options={[
               { value: 'on', label: t('Aktive') },
               { value: 'quiet', label: t('Hesht 1 orë') },
             ]}
           />
-          <span className="muted small">{t('Njoftimet e sistemit shfaqen gjithmonë; tingulli varet nga kanali i telefonit.')}</span>
+          <span className="muted small">
+            {t('Njoftimet e sistemit shfaqen gjithmonë; tingulli varet nga kanali i telefonit.')}
+          </span>
         </div>
       </section>
 

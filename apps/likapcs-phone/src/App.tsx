@@ -20,6 +20,7 @@ import { Settings } from './screens/Settings';
 import { Cash } from './screens/Cash';
 import { Expenses } from './screens/Expenses';
 import { Stock } from './screens/Stock';
+import { MemberCards } from './screens/MemberCards';
 import { isStockSnoozed } from './stockData';
 import { PcAlerts } from './Alerts';
 import { applyPrefs, DEFAULT_PREFS, usePrefsQuery } from './prefs';
@@ -27,7 +28,17 @@ import { translate, useT } from './i18n';
 import type { UserPreferences } from '@likapcs/shared';
 
 function Icon({ name }: { name: Tab }) {
-  const common = { width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
+  const common = {
+    width: 22,
+    height: 22,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 2,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true,
+  };
   switch (name) {
     case 'home':
       return (
@@ -61,14 +72,21 @@ function Icon({ name }: { name: Tab }) {
   }
 }
 
-const TITLES: Record<Tab, string> = { home: 'Kryefaqja', pcs: 'PC-të', pos: 'Shitje', debts: 'Borxhet' };
+const TITLES: Record<Tab, string> = {
+  home: 'Kryefaqja',
+  pcs: 'PC-të',
+  pos: 'Shitje',
+  debts: 'Borxhet',
+};
 
 export function App() {
   const queryClient = useQueryClient();
   const tr = useT();
   const [signedIn, setSignedIn] = useState(() => getToken() !== null);
   const [tab, setTab] = useState<Tab>('home');
-  const [page, setPage] = useState<'tab' | 'reports' | 'live' | 'settings' | 'cash' | 'expenses' | 'stock'>('tab');
+  const [page, setPage] = useState<
+    'tab' | 'reports' | 'live' | 'settings' | 'cash' | 'expenses' | 'stock' | 'memberCards'
+  >('tab');
   const [menuOpen, setMenuOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const me = useMe(signedIn);
@@ -103,7 +121,11 @@ export function App() {
   // "Shit tani" from the stock screen: open the sale tab (the product is handed over on arrival).
   useEffect(() => {
     const onGoto = (e: Event) => {
-      if ((e as CustomEvent<string>).detail === 'pos' && can(me.data, PERMISSIONS.POS_SELL) && can(me.data, PERMISSIONS.PRODUCTS_VIEW)) {
+      if (
+        (e as CustomEvent<string>).detail === 'pos' &&
+        can(me.data, PERMISSIONS.POS_SELL) &&
+        can(me.data, PERMISSIONS.PRODUCTS_VIEW)
+      ) {
         setPage('tab');
         setTab('pos');
       }
@@ -154,7 +176,12 @@ export function App() {
   const canCash = can(user, PERMISSIONS.CASH_VIEW);
   const canExpenses = can(user, PERMISSIONS.EXPENSES_VIEW);
   const canStock = can(user, PERMISSIONS.PRODUCTS_VIEW);
-  const tabs: Tab[] = ['home', ...(canPcs ? (['pcs'] as Tab[]) : []), ...(canPos ? (['pos'] as Tab[]) : []), ...(canDebts ? (['debts'] as Tab[]) : [])];
+  const tabs: Tab[] = [
+    'home',
+    ...(canPcs ? (['pcs'] as Tab[]) : []),
+    ...(canPos ? (['pos'] as Tab[]) : []),
+    ...(canDebts ? (['debts'] as Tab[]) : []),
+  ];
   const active: Tab = tabs.includes(tab) ? tab : 'home';
 
   const go = (next: Tab) => {
@@ -162,18 +189,29 @@ export function App() {
     setTab(next);
   };
 
-
   let body: ReactNode;
   if (me.isLoading) body = <Loading text={tr('Duke hapur…')} />;
-  else if (me.error || !user) body = <QueryError message={tr('Nuk u lexuan llogaria. Provoni përsëri.')} onRetry={() => void me.refetch()} />;
-  else if (page === 'reports' && canReports) body = <Reports canProfit={canProfit} canStaff={canStaff} />;
+  else if (me.error || !user)
+    body = (
+      <QueryError
+        message={tr('Nuk u lexuan llogaria. Provoni përsëri.')}
+        onRetry={() => void me.refetch()}
+      />
+    );
+  else if (page === 'memberCards' && canDebts) body = <MemberCards />;
+  else if (page === 'reports' && canReports)
+    body = <Reports canProfit={canProfit} canStaff={canStaff} />;
   else if (page === 'live' && canLive) body = <Live />;
   else if (page === 'settings') body = <Settings user={user} onSignOut={signOut} />;
   else if (page === 'cash' && canCash)
     body = (
-      <Cash canOpenClose={can(user, PERMISSIONS.CASH_OPEN_CLOSE)} canMove={can(user, PERMISSIONS.CASH_MOVE)} />
+      <Cash
+        canOpenClose={can(user, PERMISSIONS.CASH_OPEN_CLOSE)}
+        canMove={can(user, PERMISSIONS.CASH_MOVE)}
+      />
     );
-  else if (page === 'expenses' && canExpenses) body = <Expenses canManage={can(user, PERMISSIONS.EXPENSES_MANAGE)} />;
+  else if (page === 'expenses' && canExpenses)
+    body = <Expenses canManage={can(user, PERMISSIONS.EXPENSES_MANAGE)} />;
   else if (page === 'stock' && canStock) body = <Stock />;
   else if (active === 'home')
     body = (
@@ -192,19 +230,21 @@ export function App() {
   else body = <Debts canCollect={canCollect} />;
 
   const title =
-    page === 'reports'
-      ? 'Raportet'
-      : page === 'live'
-        ? 'Live tracking'
-      : page === 'settings'
-        ? 'Cilësimet'
-        : page === 'cash'
-          ? 'Arka'
-          : page === 'expenses'
-            ? 'Shpenzimet'
-            : page === 'stock'
-              ? 'Stoku'
-              : TITLES[active];
+    page === 'memberCards'
+      ? 'Kartela e anëtarësimit'
+      : page === 'reports'
+        ? 'Raportet'
+        : page === 'live'
+          ? 'Live tracking'
+          : page === 'settings'
+            ? 'Cilësimet'
+            : page === 'cash'
+              ? 'Arka'
+              : page === 'expenses'
+                ? 'Shpenzimet'
+                : page === 'stock'
+                  ? 'Stoku'
+                  : TITLES[active];
   return (
     <NotifyProvider>
       <LiveSalesListener enabled={canLive} />
@@ -226,8 +266,22 @@ export function App() {
                 ? tr('Pa internet')
                 : tr('Pa lidhje me serverin')}
           </span>
-          <button type="button" className="ghost small-btn menu-btn" onClick={() => setMenuOpen(true)} aria-label={tr('Menyja')}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+          <button
+            type="button"
+            className="ghost small-btn menu-btn"
+            onClick={() => setMenuOpen(true)}
+            aria-label={tr('Menyja')}
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
               <path d="M4 7h16M4 12h16M4 17h16" />
             </svg>
             {tr('Menu')}
@@ -236,6 +290,20 @@ export function App() {
         {menuOpen && (
           <Sheet title={tr('Menyja')} onClose={() => setMenuOpen(false)}>
             <ul className="menu-list">
+              {canDebts && (
+                <li>
+                  <button
+                    type="button"
+                    className="menu-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setPage('memberCards');
+                    }}
+                  >
+                    Kartelat e anëtarësimit<small className="muted">Foto për telefon</small>
+                  </button>
+                </li>
+              )}
               {canCash && (
                 <li>
                   <button
@@ -278,7 +346,9 @@ export function App() {
                   >
                     {tr('Stoku')}
                     <small className="muted">
-                      {isStockSnoozed() ? tr('Njoftimet e stokut janë në pauzë') : tr('Stoku i ulët, kontroll barkodi')}
+                      {isStockSnoozed()
+                        ? tr('Njoftimet e stokut janë në pauzë')
+                        : tr('Stoku i ulët, kontroll barkodi')}
                     </small>
                   </button>
                 </li>
@@ -327,7 +397,11 @@ export function App() {
                 </button>
               </li>
               <li>
-                <button type="button" className="menu-item menu-item--danger" onClick={() => void signOut()}>
+                <button
+                  type="button"
+                  className="menu-item menu-item--danger"
+                  onClick={() => void signOut()}
+                >
                   {tr('Dil nga llogaria')}
                 </button>
               </li>

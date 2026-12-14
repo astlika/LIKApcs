@@ -6,11 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { storage } from '../../lib/storage';
-import {
-  DEFAULT_BOARD_VIEW,
-  isBoardView,
-  type BoardView,
-} from '../../lib/station-board';
+import { DEFAULT_BOARD_VIEW, isBoardView, type BoardView } from '../../lib/station-board';
 
 const LOCAL_KEY = 'stationsView';
 

@@ -1,4 +1,10 @@
-import type { CashStatusResponse, DebtSummary, Paginated, SalesReport, StationSummary } from '@likapcs/shared';
+import type {
+  CashStatusResponse,
+  DebtSummary,
+  Paginated,
+  SalesReport,
+  StationSummary,
+} from '@likapcs/shared';
 import { api, money, todayIso } from '../api';
 import { useLive } from '../useLive';
 import { Loading, Stat, cx } from '../components/ui';
@@ -40,12 +46,20 @@ export function Home({
   );
   const cash = useLive(['cash'], () => api<CashStatusResponse>('/cash/status'));
   const drawer = canCash ? cash.data?.current : null;
-  const overdue = useLive(['debts', 'overdue-top'], () => api<Paginated<DebtSummary>>('/debts?filter=overdue&pageSize=5'));
+  const overdue = useLive(['debts', 'overdue-top'], () =>
+    api<Paginated<DebtSummary>>('/debts?filter=overdue&pageSize=5'),
+  );
 
   const shown = (stations.data ?? []).filter((s) => s.isEnabled);
-  const running = shown.filter((s) => s.activeSession && s.activeSession.status === 'active').length;
+  const running = shown.filter(
+    (s) => s.activeSession && s.activeSession.status === 'active',
+  ).length;
   const paused = shown.filter((s) => s.activeSession?.status === 'paused').length;
-  const today = new Date().toLocaleDateString(localeOf(lang), { weekday: 'long', day: 'numeric', month: 'long' });
+  const today = new Date().toLocaleDateString(localeOf(lang), {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
 
   return (
     <div className="stack">
@@ -86,8 +100,17 @@ export function Home({
         <section className="stack-sm">
           <h2>{t('Arka')}</h2>
           <div className="grid-3">
-            <Stat label={t('Në arkë tani')} tone="ok" value={money(drawer.totals.expectedCashCents)} sub={t('Hapur, {name}', { name: drawer.registerName })} />
-            <Stat label={t('Shitje me para')} value={money(drawer.totals.cashSalesCents)} sub={t('{count} shitje', { count: drawer.totals.salesCount })} />
+            <Stat
+              label={t('Në arkë tani')}
+              tone="ok"
+              value={money(drawer.totals.expectedCashCents)}
+              sub={t('Hapur, {name}', { name: drawer.registerName })}
+            />
+            <Stat
+              label={t('Shitje me para')}
+              value={money(drawer.totals.cashSalesCents)}
+              sub={t('{count} shitje', { count: drawer.totals.salesCount })}
+            />
             <Stat label={t('Shpenzime')} value={money(drawer.totals.expensesCents)} />
           </div>
         </section>
@@ -107,13 +130,20 @@ export function Home({
                 </span>
                 <span className="overdue-row__actions">
                   {d.customerPhone ? (
-                    <a className="btn btn--ghost small-btn" href={`tel:${d.customerPhone.replace(/\s+/g, '')}`}>
+                    <a
+                      className="btn btn--ghost small-btn"
+                      href={`tel:${d.customerPhone.replace(/\s+/g, '')}`}
+                    >
                       {t('Thirr')}
                     </a>
                   ) : (
                     <span className="muted small">{t('Pa telefon')}</span>
                   )}
-                  <button type="button" className="btn btn--primary small-btn" onClick={() => onGo('debts')}>
+                  <button
+                    type="button"
+                    className="btn btn--primary small-btn"
+                    onClick={() => onGo('debts')}
+                  >
                     {t('Pagesë')}
                   </button>
                 </span>
@@ -130,14 +160,22 @@ export function Home({
             <Loading />
           ) : overview.data ? (
             <div className="grid-3">
-              <Stat label={t('Gjithsej')} value={money(overview.data.openCents)} sub={t('{count} fatura', { count: overview.data.openCount })} />
+              <Stat
+                label={t('Gjithsej')}
+                value={money(overview.data.openCents)}
+                sub={t('{count} fatura', { count: overview.data.openCount })}
+              />
               <Stat
                 label={t('Të vonuara')}
                 tone={overview.data.overdueCents > 0 ? 'danger' : undefined}
                 value={money(overview.data.overdueCents)}
                 sub={t('{count} fatura', { count: overview.data.overdueCount })}
               />
-              <Stat label={t('Sot')} tone={overview.data.dueTodayCents > 0 ? 'warn' : undefined} value={money(overview.data.dueTodayCents)} />
+              <Stat
+                label={t('Sot')}
+                tone={overview.data.dueTodayCents > 0 ? 'warn' : undefined}
+                value={money(overview.data.dueTodayCents)}
+              />
             </div>
           ) : null}
         </section>
@@ -146,9 +184,27 @@ export function Home({
       <section className="stack-sm">
         <h2>{t('Veprime të shpejta')}</h2>
         <div className="shortcut-grid">
-          {canPos && <Shortcut label={t('Shitje e re')} hint={t('Produkte dhe pagesë')} onClick={() => onGo('pos')} />}
-          {canPcs && <Shortcut label={t('Nis / ndal PC')} hint={t('Kontrollo kohën')} onClick={() => onGo('pcs')} />}
-          {canDebts && <Shortcut label={t('Arkëto borxh')} hint={t('Pagesë e plotë ose pjesë')} onClick={() => onGo('debts')} />}
+          {canPos && (
+            <Shortcut
+              label={t('Shitje e re')}
+              hint={t('Produkte dhe pagesë')}
+              onClick={() => onGo('pos')}
+            />
+          )}
+          {canPcs && (
+            <Shortcut
+              label={t('Nis / ndal PC')}
+              hint={t('Kontrollo kohën')}
+              onClick={() => onGo('pcs')}
+            />
+          )}
+          {canDebts && (
+            <Shortcut
+              label={t('Arkëto borxh')}
+              hint={t('Pagesë e plotë ose pjesë')}
+              onClick={() => onGo('debts')}
+            />
+          )}
         </div>
       </section>
     </div>

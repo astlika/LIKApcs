@@ -45,9 +45,9 @@ describe('server info (Backups › Server and network)', () => {
       payload: { addresses: ['http://100.101.102.103:4700'] },
     });
     expect(res.statusCode).toBe(400);
-    expect(res.json<{ error: { details: { invalid: string[] } } }>().error.details.invalid).toEqual([
-      'http://100.101.102.103:4700',
-    ]);
+    expect(res.json<{ error: { details: { invalid: string[] } } }>().error.details.invalid).toEqual(
+      ['http://100.101.102.103:4700'],
+    );
   });
 
   it('saves normalized, unique addresses and shows them with bracketed IPv6 URLs', async () => {
@@ -56,7 +56,12 @@ describe('server info (Backups › Server and network)', () => {
       url: '/api/v1/system/server-info/remote-addresses',
       headers: authHeader(owner.token),
       payload: {
-        addresses: ['100.101.102.103', 'FD7A::1', 'pc-dyqani.tailnet-1a2b.ts.net', '100.101.102.103'],
+        addresses: [
+          '100.101.102.103',
+          'FD7A::1',
+          'pc-dyqani.tailnet-1a2b.ts.net',
+          '100.101.102.103',
+        ],
       },
     });
     expect(res.statusCode).toBe(200);

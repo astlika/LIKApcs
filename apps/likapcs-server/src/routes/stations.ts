@@ -12,7 +12,7 @@ import {
   updateStationSchema,
   uuidSchema,
 } from '@likapcs/shared';
-import { forbidden, unauthorized } from '../errors.js';
+import { conflict, forbidden, unauthorized } from '../errors.js';
 
 export const stationRoutes: FastifyPluginAsync = async (app) => {
   const { services } = app;
@@ -142,7 +142,8 @@ export const stationRoutes: FastifyPluginAsync = async (app) => {
         throw forbidden('Power actions require the stations.power permission');
       if (body.command === 'update.apply' && !perms.has(PERMISSIONS.DEVICES_MANAGE))
         throw forbidden('Client updates require the devices.manage permission');
-      await services.stations.getById(id);
+      const station = await services.stations.getById(id);
+      if (body.command === 'game.cs2' && !station.isEnabled) throw conflict('Station is disabled');
       return services.commands.sendToStation(id, body, actorOf(request));
     },
   );

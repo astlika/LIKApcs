@@ -285,7 +285,14 @@ export class SessionRequestsService {
 
   // ─── What can be requested on this PC ────────────────────────────────────────
 
-  async options(device: AuthenticatedDevice): Promise<ClientRequestOptions> {
+  /**
+   * 0.42.0: `customerId` — the customer signed in at the PC (or the one of its running session):
+   * the quick prices are his, a member sees his own price for the minutes.
+   */
+  async options(
+    device: AuthenticatedDevice,
+    customerId: string | null = null,
+  ): Promise<ClientRequestOptions> {
     const station = await this.stations.getById(device.station.id);
     const [quickMinutes, currency] = await Promise.all([
       this.settings.get('requests.quick_minutes'),
@@ -299,16 +306,27 @@ export class SessionRequestsService {
           ? 'extend'
           : 'none'
         : 'start';
-    const packages = (await this.pricing.availablePackages(station.id)).map((p) => ({
-      id: p.id,
-      name: p.name,
-      durationMinutes: p.durationMinutes,
-      priceCents: p.priceCents,
-    }));
+    const packages: ClientRequestOptions['packages'] = [];
+    for (const p of await this.pricing.availablePackages(station.id)) {
+      // 0.42.0: a signed-in member sees what the package costs HIM (never more than its minutes
+      // at his own price) — the price his request is then made with.
+      const priceCents = customerId
+        ? await this.pricing
+            .quote({ stationId: station.id, billingMode: 'prepaid', packageId: p.id, customerId })
+            .then((q) => q.priceCents)
+            .catch(() => p.priceCents)
+        : p.priceCents;
+      packages.push({ id: p.id, name: p.name, durationMinutes: p.durationMinutes, priceCents });
+    }
     const quickPrices: Record<string, number | null> = {};
     for (const minutes of quickMinutes) {
       quickPrices[String(minutes)] = await this.pricing
-        .quote({ stationId: station.id, billingMode: 'prepaid', minutes })
+        .quote({
+          stationId: station.id,
+          billingMode: 'prepaid',
+          minutes,
+          ...(customerId ? { customerId } : {}),
+        })
         .then((q) => q.priceCents)
         .catch(() => null);
     }
@@ -347,6 +365,8 @@ export class SessionRequestsService {
       billingMode: 'prepaid',
       packageId: input.packageId,
       minutes: input.minutes,
+      // 0.42.0: the price the request says is the customer's own (a member's price).
+      customerId: who.customerId,
     });
     if (input.minutes !== undefined) {
       const allowed = await this.settings.get('requests.quick_minutes');
