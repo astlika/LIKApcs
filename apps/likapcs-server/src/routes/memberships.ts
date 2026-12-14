@@ -4,9 +4,11 @@ import {
   PERMISSIONS,
   membershipTypePatchSchema,
   membershipTypeSchema,
+  memberCardDesignSchema,
   uuidSchema,
 } from '@likapcs/shared';
 import { forbidden, unauthorized } from '../errors.js';
+import { recordAudit } from '../services/audit.js';
 
 /**
  * Membership levels (0.42.0): Standard, Premium, VIP — whatever the owner defines. Whoever sees
@@ -47,6 +49,45 @@ export const membershipRoutes: FastifyPluginAsync = async (app) => {
       .parse(request.query);
     return { items: await services.memberships.listTypes({ activeOnly: active === 'true' }) };
   });
+  // Level overrides contain artwork only, never customer information. Missing format = global.
+  app.get('/membership-types/:id/card-design', view, async (request) => {
+    const { id } = idParams.parse(request.params);
+    await services.memberships.getType(id);
+    const result = await app.pool.query<{ physical: unknown; phone: unknown }>(
+      'SELECT physical, phone FROM membership_card_designs WHERE type_id = $1',
+      [id],
+    );
+    return result.rows[0] ?? { physical: null, phone: null };
+  });
+  app.patch(
+    '/membership-types/:id/card-design',
+    { preHandler: app.requirePermission(PERMISSIONS.SETTINGS_MANAGE) },
+    async (request) => {
+      const { id } = idParams.parse(request.params);
+      const payload = z
+        .object({
+          format: z.enum(['physical', 'phone']),
+          design: memberCardDesignSchema.nullable(),
+        })
+        .strict()
+        .parse(request.body);
+      await services.memberships.getType(id);
+      // The selected column is an enum, not user-controlled SQL.
+      const column = payload.format === 'physical' ? 'physical' : 'phone';
+      await app.pool.query(
+        `INSERT INTO membership_card_designs (type_id, ${column}) VALUES ($1, $2::jsonb)
+      ON CONFLICT (type_id) DO UPDATE SET ${column} = EXCLUDED.${column}, updated_at = now()`,
+        [id, payload.design === null ? null : JSON.stringify(payload.design)],
+      );
+      await recordAudit(app.pool, actorOf(request), {
+        action: 'membership.card_design',
+        entityType: 'membership_type',
+        entityId: id,
+        details: { format: payload.format, reset: payload.design === null },
+      });
+      return { ok: true };
+    },
+  );
   app.post('/membership-types', manage, async (request, reply) =>
     reply
       .code(201)

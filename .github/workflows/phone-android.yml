@@ -1,0 +1,42 @@
+name: Phone Android check
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'apps/likapcs-phone/**'
+      - 'packages/shared/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/phone-android.yml'
+  pull_request:
+    paths:
+      - 'apps/likapcs-phone/**'
+      - 'packages/shared/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/phone-android.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    name: Phone tests and Android debug build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @likapcs/phone test
+      - run: pnpm --filter @likapcs/phone cap:sync
+      - name: Build Android debug APK
+        working-directory: apps/likapcs-phone/android
+        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon

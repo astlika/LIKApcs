@@ -8,6 +8,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { IdCard, ImageDown, Monitor, Percent, Printer, RefreshCw, Wifi } from 'lucide-react';
 import {
   formatCardNumber,
+  PERMISSIONS,
+  memberCardDesignSchema,
+  DEFAULT_PHYSICAL_CARD,
+  type SettingsMap,
   isCustomerCardNumber,
   type CustomerMembership,
   type CustomerMembershipEntry,
@@ -33,6 +37,8 @@ import { useBarcodeScanner } from '../../lib/scanner';
 import { useI18n } from '../../i18n';
 import { useAppSettings } from '../../state/app-settings';
 import { useToast } from '../../state/toast';
+import { useAuth } from '../../state/auth';
+import { CardDesigner } from './CardDesigner';
 import { Badge, Button, ConfirmDialog, Loading } from '../ui/primitives';
 
 export const MEMBERSHIP_TYPES_KEY = ['membership-types'] as const;
@@ -192,11 +198,29 @@ export function CustomerCardPanel({
   const toast = useToast();
   const queryClient = useQueryClient();
   const face = useCardFace(customer);
+  const { can } = useAuth();
+  const [designing, setDesigning] = useState(false);
+  const settings = useQuery({
+    queryKey: ['settings', 'public'],
+    queryFn: () => api<Partial<SettingsMap>>('/settings/public', { auth: false }),
+  });
+  const levelDesign = useQuery({
+    queryKey: ['card-design', customer.membershipTypeId],
+    queryFn: () =>
+      api<{ physical: unknown; phone: unknown }>(
+        `/membership-types/${customer.membershipTypeId}/card-design`,
+      ),
+    enabled: !!customer.membershipTypeId,
+  });
+  const parsedDesign = memberCardDesignSchema.safeParse(
+    levelDesign.data?.physical ?? settings.data?.['membership.card_physical_design'],
+  );
+  const design = parsedDesign.success ? parsedDesign.data : DEFAULT_PHYSICAL_CARD;
   const [renewing, setRenewing] = useState(false);
   const [saving, setSaving] = useState(false);
   const src = useMemo(
-    () => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(cardSvg(face))}`,
-    [face],
+    () => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(cardSvg(face, design))}`,
+    [face, design],
   );
   const renew = useMutation({
     mutationFn: () => api<CustomerSummary>(`/customers/${customer.id}/card`, { method: 'POST' }),
@@ -211,7 +235,7 @@ export function CustomerCardPanel({
     setSaving(true);
     try {
       const name = cardFileName(customer.name, customer.cardNumber);
-      const how = await savePicture(name, () => cardPng(face));
+      const how = await savePicture(name, () => cardPng(face, 3, design));
       if (how === 'saved') toast.success(t('memberships.card.saved'));
       else if (how === 'downloaded') toast.success(t('memberships.card.downloaded', { name }));
     } catch (err) {
@@ -224,6 +248,7 @@ export function CustomerCardPanel({
     <div className="member-card-panel" data-testid="customer-card">
       <img className="member-card" src={src} alt={t('memberships.card.title')} />
       <div className="member-card-panel__side">
+        {levelDesign.isError && <p role="alert">Dizajni i nivelit nuk u lexua; provo përsëri.</p>}
         <div>
           <div className="faint" style={{ fontSize: 12 }}>
             {t('memberships.card.number')}
@@ -237,14 +262,25 @@ export function CustomerCardPanel({
         </p>
         <div className="row row--wrap" style={{ gap: 8 }}>
           <Button
-            onClick={() => void printHtmlDocument(cardPrintHtml(face))}
+            disabled={!!customer.membershipTypeId && (levelDesign.isLoading || levelDesign.isError)}
+            onClick={() => void printHtmlDocument(cardPrintHtml(face, design))}
             data-testid="customer-card-print"
           >
             <Printer size={14} /> {t('memberships.card.print')}
           </Button>
-          <Button onClick={() => void save()} loading={saving} data-testid="customer-card-save">
+          <Button
+            disabled={!!customer.membershipTypeId && (levelDesign.isLoading || levelDesign.isError)}
+            onClick={() => void save()}
+            loading={saving}
+            data-testid="customer-card-save"
+          >
             <ImageDown size={14} /> {t('memberships.card.save')}
           </Button>
+          {can(PERMISSIONS.SETTINGS_MANAGE) && (
+            <Button variant="ghost" onClick={() => setDesigning(true)}>
+              Dizajno kartelat
+            </Button>
+          )}
           {canManage && (
             <Button
               variant="ghost"
@@ -256,6 +292,7 @@ export function CustomerCardPanel({
           )}
         </div>
       </div>
+      <CardDesigner face={face} open={designing} onClose={() => setDesigning(false)} />
       <ConfirmDialog
         open={renewing}
         onClose={() => setRenewing(false)}

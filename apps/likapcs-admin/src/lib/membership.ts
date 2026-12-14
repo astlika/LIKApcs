@@ -7,6 +7,8 @@
  */
 import {
   CODE128_QUIET_MODULES,
+  memberCardSvg,
+  type MemberCardDesign,
   code128Bars,
   formatCardNumber,
   localClock,
@@ -144,7 +146,18 @@ const escapeXml = (value: string): string =>
  * black on white with the quiet zones a scanner needs, whatever the colours around them; each
  * module is 6 units wide (0.6 mm), wide enough for a phone screen and a cheap printer.
  */
-export function cardSvg(face: CardFace): string {
+export function cardSvg(face: CardFace, design?: MemberCardDesign): string {
+  if (design)
+    return memberCardSvg(
+      {
+        shopName: face.shopName,
+        customerName: face.customerName,
+        cardNumber: face.cardNumber,
+        level: face.level?.name ?? null,
+      },
+      design,
+      'physical',
+    );
   const { modules, bars } = code128Bars(face.cardNumber);
   const total = modules + CODE128_QUIET_MODULES * 2;
   // A whole number of units: every bar lands on whole pixels when the card is made a picture.
@@ -192,8 +205,8 @@ export function cardFileName(customerName: string, cardNumber: string): string {
 }
 
 /** The card as a PNG, three pixels per unit of the drawing (2568 × 1620): sharp on any phone. */
-export async function cardPng(face: CardFace, scale = 3): Promise<Blob> {
-  const svg = cardSvg(face);
+export async function cardPng(face: CardFace, scale = 3, design?: MemberCardDesign): Promise<Blob> {
+  const svg = cardSvg(face, design);
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
   try {
     const image = new Image();
@@ -224,7 +237,7 @@ export async function cardPng(face: CardFace, scale = 3): Promise<Blob> {
 }
 
 /** The page that prints the card at its real size (85.6 × 54 mm), one card per sheet. */
-export function cardPrintHtml(face: CardFace): string {
+export function cardPrintHtml(face: CardFace, design?: MemberCardDesign): string {
   return [
     '<!doctype html><html><head><meta charset="utf-8"><title>',
     escapeXml(face.customerName),
@@ -234,7 +247,7 @@ export function cardPrintHtml(face: CardFace): string {
     `svg { width: ${CARD_MM.width}mm; height: ${CARD_MM.height}mm; display: block; }`,
     '* { -webkit-print-color-adjust: exact; print-color-adjust: exact; }',
     '</style></head><body>',
-    cardSvg(face),
+    cardSvg(face, design),
     '</body></html>',
   ].join('');
 }

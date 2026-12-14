@@ -20,6 +20,7 @@ import { Settings } from './screens/Settings';
 import { Cash } from './screens/Cash';
 import { Expenses } from './screens/Expenses';
 import { Stock } from './screens/Stock';
+import { MemberCards } from './screens/MemberCards';
 import { isStockSnoozed } from './stockData';
 import { PcAlerts } from './Alerts';
 import { applyPrefs, DEFAULT_PREFS, usePrefsQuery } from './prefs';
@@ -68,7 +69,7 @@ export function App() {
   const tr = useT();
   const [signedIn, setSignedIn] = useState(() => getToken() !== null);
   const [tab, setTab] = useState<Tab>('home');
-  const [page, setPage] = useState<'tab' | 'reports' | 'live' | 'settings' | 'cash' | 'expenses' | 'stock'>('tab');
+  const [page, setPage] = useState<'tab' | 'reports' | 'live' | 'settings' | 'cash' | 'expenses' | 'stock' | 'memberCards'>('tab');
   const [menuOpen, setMenuOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const me = useMe(signedIn);
@@ -166,6 +167,7 @@ export function App() {
   let body: ReactNode;
   if (me.isLoading) body = <Loading text={tr('Duke hapur…')} />;
   else if (me.error || !user) body = <QueryError message={tr('Nuk u lexuan llogaria. Provoni përsëri.')} onRetry={() => void me.refetch()} />;
+  else if (page === 'memberCards' && canDebts) body = <MemberCards />;
   else if (page === 'reports' && canReports) body = <Reports canProfit={canProfit} canStaff={canStaff} />;
   else if (page === 'live' && canLive) body = <Live />;
   else if (page === 'settings') body = <Settings user={user} onSignOut={signOut} />;
@@ -192,7 +194,9 @@ export function App() {
   else body = <Debts canCollect={canCollect} />;
 
   const title =
-    page === 'reports'
+    page === 'memberCards'
+      ? 'Kartela e anëtarësimit'
+      : page === 'reports'
       ? 'Raportet'
       : page === 'live'
         ? 'Live tracking'
@@ -236,6 +240,7 @@ export function App() {
         {menuOpen && (
           <Sheet title={tr('Menyja')} onClose={() => setMenuOpen(false)}>
             <ul className="menu-list">
+              {canDebts && <li><button type="button" className="menu-item" onClick={() => { setMenuOpen(false); setPage('memberCards'); }}>Kartelat e anëtarësimit<small className="muted">Foto për telefon</small></button></li>}
               {canCash && (
                 <li>
                   <button

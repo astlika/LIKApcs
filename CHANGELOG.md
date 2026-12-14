@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Added
+
+- Separate physical and phone membership card designs, with templates, colours, optional logo and background, and drag/size controls for text and logo. The barcode stays on a protected high-contrast panel. Global designs are stored in settings; optional level-specific overrides use migration 0069 and are included in backups. A backup made with this migration requires the new server version.
+- Staff can select a customer in LIKApcs Phone and create a 1080 × 1920 card image. The Android implementation saves to Pictures/LIKApcs on Android 10+; web browsers use native sharing when available or a download fallback. Phone is a staff app, not a customer self-service app. Android APK saving, real scanners and printing remain to be checked on physical devices.
+
 ## [0.42.5] - 2026-11-11
 
 ### Changed

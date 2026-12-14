@@ -1,4 +1,9 @@
 import { z } from 'zod';
+import {
+  memberCardDesignSchema,
+  DEFAULT_PHYSICAL_CARD,
+  DEFAULT_PHONE_CARD,
+} from './member-card-design.js';
 import type { ClientDisplayConfig } from './protocol.js';
 import { validateEndTasks } from './end-tasks.js';
 import {
@@ -109,6 +114,8 @@ export type Language = (typeof LANGUAGES)[number];
 
 export const SETTING_SCHEMAS = {
   'business.name': z.string().min(1).max(120),
+  'membership.card_physical_design': memberCardDesignSchema,
+  'membership.card_phone_design': memberCardDesignSchema,
   // Extra addresses of this server typed by staff (e.g. Tailscale IPv4/IPv6 or MagicDNS names).
   // Shown in Backups › Server and network; not public.
   'network.remote_addresses': z.array(z.string().min(1).max(253)).max(20),
@@ -328,6 +335,8 @@ export type SettingsMap = { [K in SettingKey]: z.infer<(typeof SETTING_SCHEMAS)[
 
 export const SETTING_DEFAULTS: SettingsMap = {
   'business.name': 'LIKApcs Gaming Station',
+  'membership.card_physical_design': DEFAULT_PHYSICAL_CARD,
+  'membership.card_phone_design': DEFAULT_PHONE_CARD,
   'network.remote_addresses': [],
   'business.legal_name': '',
   'business.address': '',
@@ -449,6 +458,8 @@ export const SETTING_KEYS = Object.keys(SETTING_SCHEMAS) as SettingKey[];
 /** Keys readable without authentication (login screen branding, client welcome screen). */
 export const PUBLIC_SETTING_KEYS: readonly SettingKey[] = [
   'business.name',
+  'membership.card_physical_design',
+  'membership.card_phone_design',
   'locale.default_language',
   'locale.currency',
   'locale.timezone',
