@@ -1,11 +1,11 @@
 {
-  "version": "0.42.5",
-  "notes": "### Changed\n\n- Every PC awakened from the desk receives a CS2 launch request when the updated client reconnects, without a session or maintenance unlock. The short-lived request expires after 30 minutes. The locked client shows a waiting message for at least 30 seconds, continues checking every five seconds, and reports a startup/check error; Steam launch is retried after a launch error. It dismisses the message once the CS2 process is detected: process detection does **not** prove the game has finished loading or reached the menu. Windows and Steam/CS2 need real-PC testing.\n- Wake-on-LAN now reports failure if all UDP sends fail, and bulk wake continues and reports failed PCs. Sending a packet does not prove the PC received it or started; BIOS, network and Windows settings still matter.\n- Migration 0068 adds an expiring wake queue; backups from 0.42.5 require 0.42.5 or newer. Update the main PC first, then all clients. Older clients cannot automatically launch CS2 on wake until updated and reconnected.",
-  "pub_date": "2026-12-13T13:43:22.341Z",
+  "version": "0.42.6",
+  "notes": "### Added\n\n- Separate physical and phone membership card designs, with templates, colours, optional logo and background, and drag/size controls for text and logo. The barcode stays on a protected high-contrast panel. Global designs are stored in settings; optional level-specific overrides use migration 0069 and are included in backups. A backup made with this migration requires the new server version.\n- Staff can select a customer in LIKApcs Phone and create a 1080 × 1920 card image. The Android implementation saves to Pictures/LIKApcs on Android 10+; web browsers use native sharing when available or a download fallback. Phone is a staff app, not a customer self-service app. Android APK saving, real scanners and printing remain to be checked on physical devices.",
+  "pub_date": "2026-12-14T21:54:58.899Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSQ0E2enRzRjBhemR3cUo0ZjRmZmlPRzk3ZE9zN1FXNjBJVWlPVW5qelMwMXNML2NxcythemNkalM1VnB6SVd0T1NveXc5VkFDQmlWV24xck9DQkRRaW5JT1VqL0hiaUFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTY5MTA3CWZpbGU6TElLQXBjcy1DbGllbnRfMC40Mi41X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjQyLjUKZEV3dWJsWEFLUVg1S2k4alZMejdPTWc5Y2ViWkRYZkIybE1Veit1WXV0WDVIaGEyOHBkRnE0NzBYODM3TGFpM3Rqa01tMDd3Yy81QTArd2ZzYWpTRFE9PQo=",
-      "url": "https://github.com/astlika/LIKApcs/releases/download/v0.42.5/LIKApcs-Client-Setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSQ0E2enRzRjBheld6T1N1Nm5iZ3VzVnR3eUZhWkN0V0crelp0a3NsQkZuaEIyUW1kcUVlblIxb0ZZNTFNZDZrMGhKdmlSbTRKSklIeHU5a254NGNQYUVjb1pBVTJoVmd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Mjg1MjA1CWZpbGU6TElLQXBjcy1DbGllbnRfMC40Mi42X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjQyLjYKSXk1UzNUVHBQbThacllpRTN0bW1SUkpLM2kvS3NvUFhUU3ZFVXJQd0pXTGFhV3NsbFkxcWxGV3ZJSjF5SXpqdVg2WW41azFjVkFiMEpkRWt3OHdtRFE9PQo=",
+      "url": "https://github.com/astlika/LIKApcs/releases/download/v0.42.6/LIKApcs-Client-Setup.exe"
     }
   }
 }
