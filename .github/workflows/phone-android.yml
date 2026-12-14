@@ -7,12 +7,6 @@ on:
       - 'packages/shared/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/phone-android.yml'
-  pull_request:
-    paths:
-      - 'apps/likapcs-phone/**'
-      - 'packages/shared/**'
-      - 'pnpm-lock.yaml'
-      - '.github/workflows/phone-android.yml'
   workflow_dispatch:
 permissions:
   contents: read
