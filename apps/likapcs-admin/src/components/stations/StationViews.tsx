@@ -16,7 +16,13 @@ import {
   pcNameShown,
   type StationView,
 } from '../../lib/station-board';
-import { BadgePills, StateTag, usePcEvents, type SelectModifiers, type TileHandlers } from './StationBits';
+import {
+  BadgePills,
+  StateTag,
+  usePcEvents,
+  type SelectModifiers,
+  type TileHandlers,
+} from './StationBits';
 import type { PcItemProps } from './StationMap';
 import type { StationSummary } from '@likapcs/shared';
 
@@ -100,7 +106,9 @@ export function StationList({
         <span role="columnheader">{t('board.list.time')}</span>
         <span role="columnheader">{t('board.list.customer')}</span>
         <span role="columnheader">{t('board.list.products')}</span>
-        <span role="columnheader" className="num">{t('board.list.total')}</span>
+        <span role="columnheader" className="num">
+          {t('board.list.total')}
+        </span>
         <span role="columnheader">{t('board.list.badges')}</span>
       </div>
       {items.map((item) => (
@@ -129,7 +137,11 @@ function StationListRow({ station, fetchedAt, selected, handlers }: Item) {
       {...events}
     >
       <span className="pcl__check">
-        <PcCheck checked={selected} label={t('board.checkOne', { code: station.code })} handlers={handlers} />
+        <PcCheck
+          checked={selected}
+          label={t('board.checkOne', { code: station.code })}
+          handlers={handlers}
+        />
       </span>
       <span className="pcl__pc" role="cell">
         <span className="pcl__dot" data-status={view.state} aria-hidden />
@@ -195,7 +207,11 @@ function StationChip({ station, fetchedAt, selected, handlers }: Item) {
       title={`${station.code} — ${stateLabel}`}
       {...events}
     >
-      <PcCheck checked={selected} label={t('board.checkOne', { code: station.code })} handlers={handlers} />
+      <PcCheck
+        checked={selected}
+        label={t('board.checkOne', { code: station.code })}
+        handlers={handlers}
+      />
       <span className="pcc__dot" data-status={view.state} aria-hidden />
       <span className="pcc__code">{station.code}</span>
       <span className="pcc__text num">{text}</span>
@@ -234,10 +250,16 @@ function StationCard({ station, fetchedAt, selected, handlers }: Item) {
       {...events}
     >
       <header className="pcd__head">
-        <PcCheck checked={selected} label={t('board.checkOne', { code: station.code })} handlers={handlers} />
+        <PcCheck
+          checked={selected}
+          label={t('board.checkOne', { code: station.code })}
+          handlers={handlers}
+        />
         <div className="pcd__title">
           <strong>{station.code}</strong>
-          {pcNameShown(station, view) && <span className="faint">{pcNameShown(station, view)}</span>}
+          {pcNameShown(station, view) && (
+            <span className="faint">{pcNameShown(station, view)}</span>
+          )}
         </div>
         <StateTag state={view.state} />
       </header>

@@ -29,7 +29,12 @@ describe('PC reservations', () => {
 
   const call = <T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string, payload?: unknown) =>
     ctx.app
-      .inject({ method, url: `/api/v1${url}`, headers: authHeader(owner.token), payload: payload as object })
+      .inject({
+        method,
+        url: `/api/v1${url}`,
+        headers: authHeader(owner.token),
+        payload: payload as object,
+      })
       .then((r) => ({
         status: r.statusCode,
         body: r.body ? (JSON.parse(r.body) as T) : (null as T),
@@ -48,7 +53,8 @@ describe('PC reservations', () => {
         await call<StationSummary>('POST', '/stations', { number: n, name: `Arena ${n}` })
       ).body;
     }
-    customer = (await call<CustomerSummary>('POST', '/customers', { name: 'Ardit Rezervues' })).body;
+    customer = (await call<CustomerSummary>('POST', '/customers', { name: 'Ardit Rezervues' }))
+      .body;
   }, 60_000);
 
   afterAll(async () => {
@@ -140,9 +146,9 @@ describe('PC reservations', () => {
   });
 
   it('the arrival of the booking (reservationId) uses up that PC only — early arrivals too', async () => {
-    const booking = (await call<{ items: ReservationSummary[] }>('GET', '/reservations')).body.items.find(
-      (r) => r.customerName === 'Besa',
-    )!;
+    const booking = (
+      await call<{ items: ReservationSummary[] }>('GET', '/reservations')
+    ).body.items.find((r) => r.customerName === 'Besa')!;
     // 50+ minutes early, no question asked: the desk says who it is.
     const started = await call<SessionMutationResponse>('POST', '/sessions', {
       stationId: stations.PC1!.id,
@@ -231,7 +237,10 @@ describe('PC reservations', () => {
     expect(changed.body.customerName).toBe('Grupi i Artanit');
     expect(changed.body.phone).toBe('044 123 456');
     expect(changed.body.remindMinutes).toBe(30);
-    expect(changed.body.stations.map((s) => `${s.number}:${s.state}`)).toEqual(['4:held', '5:held']);
+    expect(changed.body.stations.map((s) => `${s.number}:${s.state}`)).toEqual([
+      '4:held',
+      '5:held',
+    ]);
     // PC 2 is kept by "Besa" at +60 min: moving this booking onto it at that time is refused.
     const clash = await call<unknown>('PATCH', `/reservations/${booked.body.id}`, {
       startsAt: inHour(62),
@@ -245,7 +254,9 @@ describe('PC reservations', () => {
     });
     expect(fewer.body.stations.map((s) => s.number)).toEqual([5]);
     expect((await call('POST', `/reservations/${booked.body.id}/cancel`)).status).toBe(200);
-    expect((await call('PATCH', `/reservations/${booked.body.id}`, { remindMinutes: 5 })).status).toBe(409);
+    expect(
+      (await call('PATCH', `/reservations/${booked.body.id}`, { remindMinutes: 5 })).status,
+    ).toBe(409);
     expect((await call('PATCH', `/reservations/${booked.body.id}`, {})).status).toBe(400);
   });
 
@@ -263,9 +274,7 @@ describe('PC reservations', () => {
       'GET',
       `/reservations?from=${encodeURIComponent(inHour(-180))}&to=${encodeURIComponent(inHour(600))}`,
     );
-    const row = list.body.items.find(
-      (r) => r.id === soon.body.id,
-    )!;
+    const row = list.body.items.find((r) => r.id === soon.body.id)!;
     expect(row.status).toBe('expired');
     expect(row.stations[0]?.state).toBe('released');
     const pc4 = (await call<StationSummary>('GET', `/stations/${stations.PC4!.id}`)).body;
@@ -279,7 +288,10 @@ describe('PC reservations', () => {
       customerName: 'Anulohet',
     });
     expect(booked.status).toBe(201);
-    const cancelled = await call<ReservationSummary>('POST', `/reservations/${booked.body.id}/cancel`);
+    const cancelled = await call<ReservationSummary>(
+      'POST',
+      `/reservations/${booked.body.id}/cancel`,
+    );
     expect(cancelled.status).toBe(200);
     expect(cancelled.body.status).toBe('cancelled');
     const pc5 = (await call<StationSummary>('GET', `/stations/${stations.PC5!.id}`)).body;
@@ -304,7 +316,8 @@ describe('PC reservations', () => {
 
   it('tells the PC once when a booking reaches its reminder time (0.33.4)', async () => {
     // A PC of its own: the other bookings of this file must not explain the message.
-    const pc6 = (await call<StationSummary>('POST', '/stations', { number: 6, name: 'Arena 6' })).body;
+    const pc6 = (await call<StationSummary>('POST', '/stations', { number: 6, name: 'Arena 6' }))
+      .body;
     const booked = await call<ReservationSummary>('POST', '/reservations', {
       stationIds: [pc6.id],
       startsAt: inHour(300),

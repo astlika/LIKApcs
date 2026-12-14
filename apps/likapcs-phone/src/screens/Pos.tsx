@@ -1,7 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { isInternetAccess, takeHandoff } from '../stockData';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { PERMISSIONS, type CategorySummary, type CustomerSummary, type Paginated, type ProductAddonSummary, type ProductLookupResponse, type ProductSummary, type SaleDetail, type SalesListResponse } from '@likapcs/shared';
+import {
+  PERMISSIONS,
+  type CategorySummary,
+  type CustomerSummary,
+  type Paginated,
+  type ProductAddonSummary,
+  type ProductLookupResponse,
+  type ProductSummary,
+  type SaleDetail,
+  type SalesListResponse,
+} from '@likapcs/shared';
 import { ApiError, api, errorText, money, newRequestId, parseEuroToCents, shortDate } from '../api';
 import { can, useMe } from '../me';
 import { useLive } from '../useLive';
@@ -9,7 +19,13 @@ import { useNotify } from '../notify';
 import { useT } from '../i18n';
 import { useOnline } from '../useOnline';
 import { Btn, Empty, EuroInput, Loading, Notice, QueryError, Sheet, cx } from '../components/ui';
-import { PaymentPanel, centsText, newPaymentLine, summarizePayment, type PaymentLine } from '../components/PaymentPanel';
+import {
+  PaymentPanel,
+  centsText,
+  newPaymentLine,
+  summarizePayment,
+  type PaymentLine,
+} from '../components/PaymentPanel';
 import { CustomerPicker } from '../components/CustomerPicker';
 import { useDebounced } from '../useDebounced';
 import { buzz } from '../sound';
@@ -44,7 +60,10 @@ const CART_KEY = 'likapcs-phone-cart';
 const CART_TTL_MS = 10 * 60 * 1000;
 function loadCart(): Record<string, CartLine> {
   try {
-    const raw = JSON.parse(localStorage.getItem(CART_KEY) ?? 'null') as { savedAt: number; lines: Record<string, CartLine> } | null;
+    const raw = JSON.parse(localStorage.getItem(CART_KEY) ?? 'null') as {
+      savedAt: number;
+      lines: Record<string, CartLine>;
+    } | null;
     if (!raw || Date.now() - raw.savedAt > CART_TTL_MS) return {};
     return raw.lines ?? {};
   } catch {
@@ -125,7 +144,9 @@ export function Pos() {
   // 0.34.0: the codes of the last sale stay within reach until the cashier says they were handed over.
   const [soldCodes, setSoldCodes] = useState<SoldCodes | null>(null);
   const [codesOpen, setCodesOpen] = useState(false);
-  const suspendedList = useLive(['suspended'], () => api<SalesListResponse>('/sales?status=suspended&pageSize=50'));
+  const suspendedList = useLive(['suspended'], () =>
+    api<SalesListResponse>('/sales?status=suspended&pageSize=50'),
+  );
   const suspendedCount = suspendedList.data?.total ?? 0;
   const [favs, toggleFav] = useFavs();
   const me = useMe(true);
@@ -213,19 +234,31 @@ export function Pos() {
     }
     try {
       const sale = await api<SaleDetail>(`/sales/${id}`);
-      if (sale.items.some((i) => !i.productId)) throw new Error('Kjo shitje ka rreshta që nuk hapen nga telefoni (p.sh. kohë PC).');
-      if (sale.items.some((i) => i.discountCents > 0)) throw new Error('Kjo shitje ka zbritje për produkt. Hapeni nga desktopi.');
-      if (sale.discountCents > 0 && !canDiscount) throw new Error('Kjo shitje ka zbritje. Nuk keni leje ta hapni nga telefoni.');
+      if (sale.items.some((i) => !i.productId))
+        throw new Error('Kjo shitje ka rreshta që nuk hapen nga telefoni (p.sh. kohë PC).');
+      if (sale.items.some((i) => i.discountCents > 0))
+        throw new Error('Kjo shitje ka zbritje për produkt. Hapeni nga desktopi.');
+      if (sale.discountCents > 0 && !canDiscount)
+        throw new Error('Kjo shitje ka zbritje. Nuk keni leje ta hapni nga telefoni.');
       const next: Record<string, CartLine> = {};
       for (const item of sale.items) {
-        if (!item.productId || item.quantityMilli % 1000 !== 0) throw new Error('Sasia e një rreshti nuk mund të hapet nga telefoni.');
+        if (!item.productId || item.quantityMilli % 1000 !== 0)
+          throw new Error('Sasia e një rreshti nuk mund të hapet nga telefoni.');
         const product = await api<ProductSummary>(`/products/${item.productId}`);
         const addons = product.addons.filter((a) => item.addonIds.includes(a.id));
-        if (addons.length !== item.addonIds.length) throw new Error(`Opsionet e ${product.name} nuk gjenden më.`);
+        if (addons.length !== item.addonIds.length)
+          throw new Error(`Opsionet e ${product.name} nuk gjenden më.`);
         const key = lineKey(product, addons);
-        next[key] = { key, product, addons, qty: (next[key]?.qty ?? 0) + item.quantityMilli / 1000 };
+        next[key] = {
+          key,
+          product,
+          addons,
+          qty: (next[key]?.qty ?? 0) + item.quantityMilli / 1000,
+        };
       }
-      const customer = sale.customerId ? await api<CustomerSummary>(`/customers/${sale.customerId}`) : null;
+      const customer = sale.customerId
+        ? await api<CustomerSummary>(`/customers/${sale.customerId}`)
+        : null;
       setCart(next);
       setResume({ id, receiptNo: sale.receiptNo, discountCents: sale.discountCents, customer });
       setSuspendedOpen(false);
@@ -249,7 +282,9 @@ export function Pos() {
     const code = search.trim();
     if (!code) return;
     try {
-      const res = await api<ProductLookupResponse>(`/products/lookup?${new URLSearchParams({ code }).toString()}`);
+      const res = await api<ProductLookupResponse>(
+        `/products/lookup?${new URLSearchParams({ code }).toString()}`,
+      );
       if (!inStock(res.product)) {
         notify('Ky produkt nuk ka stok.', 'err');
         return;
@@ -262,7 +297,8 @@ export function Pos() {
       // Not a barcode: the text stays in the search box and filters the list.
     }
   };
-  const inCartCount = (p: ProductSummary) => lines.filter((l) => l.product.id === p.id).reduce((sum, l) => sum + l.qty, 0);
+  const inCartCount = (p: ProductSummary) =>
+    lines.filter((l) => l.product.id === p.id).reduce((sum, l) => sum + l.qty, 0);
 
   return (
     <div className="stack pos">
@@ -291,15 +327,29 @@ export function Pos() {
         aria-label="Kërko produkt ose skano barkodin"
       />
 
-      {(
+      {
         <div className="chips" role="group" aria-label="Kategoritë">
-          <button type="button" className={cx('chip', categoryId === null && 'chip--on')} onClick={() => setCategoryId(null)}>
+          <button
+            type="button"
+            className={cx('chip', categoryId === null && 'chip--on')}
+            onClick={() => setCategoryId(null)}
+          >
             Të gjitha
           </button>
-          <button type="button" className={cx('chip', favOnly && 'chip--on')} aria-pressed={favOnly} onClick={() => setFavOnly((v) => !v)}>
+          <button
+            type="button"
+            className={cx('chip', favOnly && 'chip--on')}
+            aria-pressed={favOnly}
+            onClick={() => setFavOnly((v) => !v)}
+          >
             ★ Të preferuarat
           </button>
-          <button type="button" className={cx('chip', byUse && 'chip--on')} aria-pressed={byUse} onClick={() => setByUse((v) => !v)}>
+          <button
+            type="button"
+            className={cx('chip', byUse && 'chip--on')}
+            aria-pressed={byUse}
+            onClick={() => setByUse((v) => !v)}
+          >
             ↑ Më të shiturat
           </button>
           {cats.map((c) => (
@@ -314,10 +364,12 @@ export function Pos() {
             </button>
           ))}
         </div>
-      )}
+      }
 
       {products.isLoading && <Loading />}
-      {products.error && <QueryError message="Produktet nuk u ngarkuan." onRetry={() => void products.refetch()} />}
+      {products.error && (
+        <QueryError message="Produktet nuk u ngarkuan." onRetry={() => void products.refetch()} />
+      )}
       {products.data && sellable.length === 0 && <Empty>Nuk ka produkte për këtë kërkim.</Empty>}
 
       {products.data && sellable.length > 0 && (
@@ -349,7 +401,11 @@ export function Pos() {
                   <span className="tile__name">{p.name}</span>
                   <span className="tile__price">{money(unitPrice(p))}</span>
                   {hasExtras && <span className="tile__note">Me opsione</span>}
-                  {isInternetAccess(p) && <span className="tile__note tile__note--wifi">Wi-Fi · {t('kod pas pagesës')}</span>}
+                  {isInternetAccess(p) && (
+                    <span className="tile__note tile__note--wifi">
+                      Wi-Fi · {t('kod pas pagesës')}
+                    </span>
+                  )}
                   {p.trackStock && piecesLeft(p) <= LOW_STOCK_PIECES && (
                     <span className="tile__note tile__note--low">Mbetur {piecesLeft(p)}</span>
                   )}
@@ -358,7 +414,11 @@ export function Pos() {
                   type="button"
                   className={cx('fav-btn', favs.has(p.id) && 'fav-btn--on')}
                   aria-pressed={favs.has(p.id)}
-                  aria-label={favs.has(p.id) ? `Hiqe ${p.name} nga të preferuarat` : `Shto ${p.name} te të preferuarat`}
+                  aria-label={
+                    favs.has(p.id)
+                      ? `Hiqe ${p.name} nga të preferuarat`
+                      : `Shto ${p.name} te të preferuarat`
+                  }
                   onClick={() => toggleFav(p.id)}
                 >
                   ★
@@ -465,7 +525,15 @@ export function Pos() {
  * one tap away (a banner on the till); "handed over" puts them away. They stay on the sale either
  * way (Admin › Sales).
  */
-function AccessCodesSheet({ sold, onClose, onDone }: { sold: SoldCodes; onClose: () => void; onDone: () => void }) {
+function AccessCodesSheet({
+  sold,
+  onClose,
+  onDone,
+}: {
+  sold: SoldCodes;
+  onClose: () => void;
+  onDone: () => void;
+}) {
   const t = useT();
   const [copied, setCopied] = useState(false);
   const count = sold.lines.reduce((n, l) => n + l.codes.length, 0);
@@ -509,7 +577,8 @@ function AccessCodesSheet({ sold, onClose, onDone }: { sold: SoldCodes; onClose:
     >
       <Notice tone="ok">
         {t('Shitja u regjistrua')}
-        {sold.receiptNo ? ` · ${sold.receiptNo}` : ''}. {count === 1 ? t('Jepeni klientit:') : t('Jepjani klientit:')}
+        {sold.receiptNo ? ` · ${sold.receiptNo}` : ''}.{' '}
+        {count === 1 ? t('Jepeni klientit:') : t('Jepjani klientit:')}
       </Notice>
       {sold.lines.map((l, i) => (
         <div key={`${l.name}-${i}`} className="code-block">
@@ -521,7 +590,9 @@ function AccessCodesSheet({ sold, onClose, onDone }: { sold: SoldCodes; onClose:
           ))}
         </div>
       ))}
-      <p className="muted small">{t('Kodi gjendet edhe më vonë te Admin › Shitjet, në këtë faturë.')}</p>
+      <p className="muted small">
+        {t('Kodi gjendet edhe më vonë te Admin › Shitjet, në këtë faturë.')}
+      </p>
     </Sheet>
   );
 }
@@ -550,7 +621,12 @@ function ExtrasSheet({
       <p className="muted small">Zgjidhni opsionet (nëse dëshironi). Çmimi shtohet te produkti.</p>
       <ul className="extra-list" role="group" aria-label="Opsionet">
         <li>
-          <button type="button" className={cx('extra-item', chosen.length === 0 && 'extra-item--on')} aria-pressed={chosen.length === 0} onClick={() => setChosen([])}>
+          <button
+            type="button"
+            className={cx('extra-item', chosen.length === 0 && 'extra-item--on')}
+            aria-pressed={chosen.length === 0}
+            onClick={() => setChosen([])}
+          >
             <strong>Pa opsione</strong>
             <span className="extra-item__price">{money(unitPrice(product))}</span>
           </button>
@@ -565,7 +641,9 @@ function ExtrasSheet({
                 aria-pressed={on}
                 onClick={() => setChosen((c) => (on ? c.filter((x) => x !== a.id) : [...c, a.id]))}
               >
-                <span className={cx('check', on && 'check--on')} aria-hidden="true">{on ? '✓' : ''}</span>
+                <span className={cx('check', on && 'check--on')} aria-hidden="true">
+                  {on ? '✓' : ''}
+                </span>
                 <strong>{a.name}</strong>
                 <span className="extra-item__price">+{money(a.priceCents)}</span>
               </button>
@@ -607,7 +685,9 @@ function CartSheet({
   const [customer, setCustomer] = useState<CustomerSummary | null>(resume?.customer ?? null);
   const t = useT();
   const [payLines, setPayLines] = useState<PaymentLine[]>(() => [newPaymentLine('cash')]);
-  const [discountText, setDiscountText] = useState(resume && resume.discountCents > 0 ? centsText(resume.discountCents) : '');
+  const [discountText, setDiscountText] = useState(
+    resume && resume.discountCents > 0 ? centsText(resume.discountCents) : '',
+  );
   const discount = canDiscount ? (parseEuroToCents(discountText) ?? 0) : 0;
   const discountBad = discount < 0 || discount > subtotal;
   const total = Math.max(0, subtotal - discount);
@@ -619,7 +699,9 @@ function CartSheet({
   // While the only line was never typed by hand, it follows the total (after items and discount).
   useEffect(() => {
     setPayLines((prev) =>
-      prev.length === 1 && prev[0]!.method === 'cash' && !prev[0]!.touched ? [{ ...prev[0]!, text: centsText(total) }] : prev,
+      prev.length === 1 && prev[0]!.method === 'cash' && !prev[0]!.touched
+        ? [{ ...prev[0]!, text: centsText(total) }]
+        : prev,
     );
   }, [total]);
 
@@ -637,7 +719,11 @@ function CartSheet({
 
   // Keeps the sale open (e.g. the customer is coming back); it is not paid or counted yet.
   const suspend = useMutation({
-    mutationFn: () => api<{ id?: string; receiptNo?: string | null }>('/sales/suspend', { method: 'POST', body: saleBody() }),
+    mutationFn: () =>
+      api<{ id?: string; receiptNo?: string | null }>('/sales/suspend', {
+        method: 'POST',
+        body: saleBody(),
+      }),
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: ['phone', 'products'] });
       void qc.invalidateQueries({ queryKey: ['phone', 'suspended'] });
@@ -648,19 +734,20 @@ function CartSheet({
   // A suspended sale that was opened again is completed in place (same sale number), not copied.
   const sell = useMutation({
     mutationFn: () =>
-      api<{ sale?: { receiptNo?: string | null }; receiptNo?: string | null; items?: SaleDetail['items'] }>(
-        resume ? `/sales/${resume.id}/complete` : '/sales',
-        {
-          method: 'POST',
-          body: {
-            ...saleBody(),
-            payments: total === 0 ? [] : pay.payments,
-            staff: false,
-            // 0.34.0: this till shows the internet codes a sale hands out (the sheet below).
-            accessCodes: true,
-          },
+      api<{
+        sale?: { receiptNo?: string | null };
+        receiptNo?: string | null;
+        items?: SaleDetail['items'];
+      }>(resume ? `/sales/${resume.id}/complete` : '/sales', {
+        method: 'POST',
+        body: {
+          ...saleBody(),
+          payments: total === 0 ? [] : pay.payments,
+          staff: false,
+          // 0.34.0: this till shows the internet codes a sale hands out (the sheet below).
+          accessCodes: true,
         },
-      ),
+      }),
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: ['phone', 'products'] });
       void qc.invalidateQueries({ queryKey: ['phone', 'debts'] });
@@ -675,7 +762,9 @@ function CartSheet({
   // Saving on the discount: the difference from the list price of the promotions in the basket.
   const savings = lines.reduce((sum, l) => {
     const promo = l.product.promoPriceCents;
-    return promo != null && promo < l.product.sellingPriceCents ? sum + (l.product.sellingPriceCents - promo) * l.qty : sum;
+    return promo != null && promo < l.product.sellingPriceCents
+      ? sum + (l.product.sellingPriceCents - promo) * l.qty
+      : sum;
   }, 0);
   const [clearArmed, setClearArmed] = useState(false);
 
@@ -694,11 +783,20 @@ function CartSheet({
       onClose={onClose}
       footer={
         <>
-          {!online && <Notice tone="danger">Pa lidhje me serverin. Shitja nuk mund të regjistrohet tani.</Notice>}
-          {sell.isError && <Notice tone="danger">{errorText(sell.error)}</Notice>}
-          {sell.isError && sell.error instanceof ApiError && sell.error.status === 0 && lines.some((l) => isInternetAccess(l.product)) && (
-            <Notice tone="warn">{t('Shtypni përsëri «Përfundo»: shitja nuk bëhet dy herë dhe kodi shfaqet.')}</Notice>
+          {!online && (
+            <Notice tone="danger">
+              Pa lidhje me serverin. Shitja nuk mund të regjistrohet tani.
+            </Notice>
           )}
+          {sell.isError && <Notice tone="danger">{errorText(sell.error)}</Notice>}
+          {sell.isError &&
+            sell.error instanceof ApiError &&
+            sell.error.status === 0 &&
+            lines.some((l) => isInternetAccess(l.product)) && (
+              <Notice tone="warn">
+                {t('Shtypni përsëri «Përfundo»: shitja nuk bëhet dy herë dhe kodi shfaqet.')}
+              </Notice>
+            )}
           {suspend.isError && <Notice tone="danger">{errorText(suspend.error)}</Notice>}
           {lines.length > 0 && !resume && (
             <Btn
@@ -716,15 +814,31 @@ function CartSheet({
               {clearArmed ? 'Prek përsëri për të zbrazur' : 'Zbraze shportën'}
             </Btn>
           )}
-          <Btn block onClick={() => sell.mutate()} disabled={!online || sell.isPending || creditNeedsCustomer || discountBad || !canFinish}>
-            {sell.isPending ? t('Duke regjistruar…') : t('Përfundo · {amount}', { amount: money(total) })}
+          <Btn
+            block
+            onClick={() => sell.mutate()}
+            disabled={!online || sell.isPending || creditNeedsCustomer || discountBad || !canFinish}
+          >
+            {sell.isPending
+              ? t('Duke regjistruar…')
+              : t('Përfundo · {amount}', { amount: money(total) })}
           </Btn>
           {resume ? (
-            <Btn variant="danger" block onClick={() => voidResume.mutate()} disabled={!online || voidResume.isPending}>
+            <Btn
+              variant="danger"
+              block
+              onClick={() => voidResume.mutate()}
+              disabled={!online || voidResume.isPending}
+            >
               {voidResume.isPending ? 'Duke anuluar…' : 'Anulo shitjen e pezulluar'}
             </Btn>
           ) : (
-            <Btn variant="ghost" block onClick={() => suspend.mutate()} disabled={!online || suspend.isPending || lines.length === 0 || discountBad}>
+            <Btn
+              variant="ghost"
+              block
+              onClick={() => suspend.mutate()}
+              disabled={!online || suspend.isPending || lines.length === 0 || discountBad}
+            >
               {suspend.isPending ? 'Duke pezulluar…' : 'Pezullo shitjen'}
             </Btn>
           )}
@@ -732,14 +846,18 @@ function CartSheet({
       }
     >
       {resume && (
-        <Notice tone="info">Po përfundoni shitjen e pezulluar{resume.receiptNo ? ` ${resume.receiptNo}` : ''}.</Notice>
+        <Notice tone="info">
+          Po përfundoni shitjen e pezulluar{resume.receiptNo ? ` ${resume.receiptNo}` : ''}.
+        </Notice>
       )}
       <ul className="cart-lines">
         {lines.map((l) => (
           <li key={l.key} className="cart-line">
             <span className="cart-line__name">
               {l.product.name}
-              {l.addons.length > 0 && <span className="cart-line__extras">{l.addons.map((a) => a.name).join(', ')}</span>}
+              {l.addons.length > 0 && (
+                <span className="cart-line__extras">{l.addons.map((a) => a.name).join(', ')}</span>
+              )}
               <span className="muted small block">
                 {money(unitPrice(l.product, l.addons))} × {l.qty}
               </span>
@@ -753,7 +871,9 @@ function CartSheet({
                 +
               </button>
             </span>
-            <strong className="cart-line__total">{money(unitPrice(l.product, l.addons) * l.qty)}</strong>
+            <strong className="cart-line__total">
+              {money(unitPrice(l.product, l.addons) * l.qty)}
+            </strong>
           </li>
         ))}
       </ul>
@@ -769,14 +889,28 @@ function CartSheet({
       <CustomerPicker selected={customer} onSelect={setCustomer} />
 
       {canDiscount && (
-        <EuroInput label="Zbritja (opsionale)" value={discountText} onChange={setDiscountText} placeholder="0,00" />
+        <EuroInput
+          label="Zbritja (opsionale)"
+          value={discountText}
+          onChange={setDiscountText}
+          placeholder="0,00"
+        />
       )}
-      {discountBad && <Notice tone="danger">Zbritja nuk mund të jetë më e madhe se shuma e shportës.</Notice>}
+      {discountBad && (
+        <Notice tone="danger">Zbritja nuk mund të jetë më e madhe se shuma e shportës.</Notice>
+      )}
 
       <PaymentPanel total={total} lines={payLines} onChange={setPayLines} canCredit={!!customer} />
-      {creditNeedsCustomer && <Notice tone="warn">{t('Për pagesë me borxh zgjidhni klientin.')}</Notice>}
+      {creditNeedsCustomer && (
+        <Notice tone="warn">{t('Për pagesë me borxh zgjidhni klientin.')}</Notice>
+      )}
       {customer && payLines.some((l) => l.method === 'credit') && (
-        <Notice tone="info">{t('Shuma {amount} shtohet te borxhi i {name}.', { amount: money(pay.remaining > 0 ? pay.remaining : total), name: customer.name })}</Notice>
+        <Notice tone="info">
+          {t('Shuma {amount} shtohet te borxhi i {name}.', {
+            amount: money(pay.remaining > 0 ? pay.remaining : total),
+            name: customer.name,
+          })}
+        </Notice>
       )}
 
       {discount > 0 && (
@@ -811,7 +945,6 @@ interface ResumeState {
   discountCents: number;
   customer: CustomerSummary | null;
 }
-
 
 /** The sales that were suspended on this till or elsewhere: open one to finish it, or cancel it. */
 function SuspendedSheet({

@@ -54,7 +54,12 @@ export function BoardStatsBar({
     { key: 'products', value: String(s.productUnits), tone: 'products' },
   ];
   return (
-    <div className="board-stats" role="group" aria-label={t('board.stats.title')} data-loading={loading || undefined}>
+    <div
+      className="board-stats"
+      role="group"
+      aria-label={t('board.stats.title')}
+      data-loading={loading || undefined}
+    >
       {cards.map((c) => (
         <div key={c.key} className="board-stat" data-tone={c.tone}>
           <span className="board-stat__label">{t(STAT_LABEL[c.key])}</span>
@@ -66,7 +71,13 @@ export function BoardStatsBar({
 }
 
 /** View ▼: Grid (the PC icons), List (rows), Compact (as many PCs as fit), Detailed (all information). */
-export function ViewMenu({ value, onChange }: { value: BoardView; onChange: (v: BoardView) => void }) {
+export function ViewMenu({
+  value,
+  onChange,
+}: {
+  value: BoardView;
+  onChange: (v: BoardView) => void;
+}) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -165,7 +176,9 @@ export function HoverInfo({
         </div>
         {view.timerSeconds !== null && (
           <div>
-            <dt>{view.timerKind === 'remaining' ? t('board.timerLeft') : t('board.timerElapsed')}</dt>
+            <dt>
+              {view.timerKind === 'remaining' ? t('board.timerLeft') : t('board.timerElapsed')}
+            </dt>
             <dd className="num">{formatHms(view.timerSeconds)}</dd>
           </div>
         )}

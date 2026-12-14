@@ -506,7 +506,7 @@ export function Stock() {
               ✕
             </button>
           )}
-          {(
+          {
             <button
               type="button"
               className="ghost small-btn"
@@ -519,7 +519,7 @@ export function Stock() {
             >
               ▦
             </button>
-          )}
+          }
           {voiceOn && (
             <button
               type="button"

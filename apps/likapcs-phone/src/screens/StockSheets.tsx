@@ -894,7 +894,9 @@ export function ScanSheet({
         <Notice tone="warn">
           {cameraOk
             ? t('Kamera nuk u hap. Lejoni kamerën ose shkruani kodin.')
-            : t('Kamera nuk hapet në këtë adresë (http). Hapeni nga APK ose përdorni skanerin USB te kërkimi.')}
+            : t(
+                'Kamera nuk hapet në këtë adresë (http). Hapeni nga APK ose përdorni skanerin USB te kërkimi.',
+              )}
         </Notice>
       ) : (
         <video ref={video} className="stock-scan" playsInline muted />

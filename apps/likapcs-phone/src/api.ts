@@ -26,7 +26,10 @@ export const clearToken = (): void => localStorage.removeItem(TOKEN_KEY);
 /** Fires when the server rejects the token (expired or signed out elsewhere). */
 export const SESSION_LOST = 'likapcs-phone-session-lost';
 
-export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T>(
+  path: string,
+  init: { method?: string; body?: unknown } = {},
+): Promise<T> {
   const headers: Record<string, string> = { accept: 'application/json' };
   const token = getToken();
   if (token) headers.authorization = `Bearer ${token}`;
@@ -99,7 +102,9 @@ function businessText(err: ApiError): string | null {
         { name },
       );
     case 'INTERNET_ACCESS_TILL_ONLY':
-      return translate('{name} shitet vetëm si shitje e rregullt: kodi jepet kur paguhet.', { name });
+      return translate('{name} shitet vetëm si shitje e rregullt: kodi jepet kur paguhet.', {
+        name,
+      });
     case 'ACCESS_CODES_NOT_SHOWN':
       return translate('Ky version nuk i shfaq kodet e internetit. Rifreskoni aplikacionin.');
     case 'ACCESS_CODES_WHOLE':
@@ -166,7 +171,8 @@ export async function downloadFile(path: string, filename: string): Promise<void
   const token = getToken();
   if (token) headers.authorization = `Bearer ${token}`;
   const res = await fetch(`${apiOrigin()}/api/v1${path}`, { headers, cache: 'no-store' });
-  if (!res.ok) throw new ApiError(res.status, 'export_failed', 'Eksporti nuk u krye. Provoni përsëri.');
+  if (!res.ok)
+    throw new ApiError(res.status, 'export_failed', 'Eksporti nuk u krye. Provoni përsëri.');
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

@@ -105,13 +105,22 @@ export function StationTile({
       <div className="pcg__head">
         <div className="pcg__title">
           <span className="pcg__code">{station.code}</span>
-          {pcNameShown(station, view) && <span className="pcg__name">{pcNameShown(station, view)}</span>}
+          {pcNameShown(station, view) && (
+            <span className="pcg__name">{pcNameShown(station, view)}</span>
+          )}
         </div>
-        <PcCheck checked={selected} label={t('board.checkOne', { code: station.code })} handlers={handlers} />
+        <PcCheck
+          checked={selected}
+          label={t('board.checkOne', { code: station.code })}
+          handlers={handlers}
+        />
       </div>
       <StateTag state={view.state} />
       {timer && (
-        <div className="pcg__timer num" data-kind={view.timerSeconds !== null ? 'timer' : undefined}>
+        <div
+          className="pcg__timer num"
+          data-kind={view.timerSeconds !== null ? 'timer' : undefined}
+        >
           {timer}
         </div>
       )}
@@ -120,7 +129,11 @@ export function StationTile({
         <div className="pcg__foot">
           <BadgePills badges={view.badges} compact />
           {station.pendingRequest && (
-            <span className="pcg__flag" data-testid="tile-request" title={station.pendingRequest.customerName}>
+            <span
+              className="pcg__flag"
+              data-testid="tile-request"
+              title={station.pendingRequest.customerName}
+            >
               <Bell size={11} />
               {t('requests.tile')}
             </span>

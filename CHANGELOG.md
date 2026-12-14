@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.42.6] - 2026-11-11
+
 ### Added
 
 - Separate physical and phone membership card designs, with templates, colours, optional logo and background, and drag/size controls for text and logo. The barcode stays on a protected high-contrast panel. Global designs are stored in settings; optional level-specific overrides use migration 0069 and are included in backups. A backup made with this migration requires the new server version.
