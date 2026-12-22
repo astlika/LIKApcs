@@ -87,6 +87,21 @@ export function WidgetMock({
 
   let body: ReactNode;
   switch (spec.id) {
+    case 'quiet-detail':
+    case 'quiet-line':
+    case 'quiet-clock':
+    case 'quiet-strip':
+      body = (
+        <span className="wm__quiet">
+          <strong className="wm__quiet-clock">{hms(SAMPLE_SECONDS)}</strong>
+          {showMoney && (
+            <span>
+              {labels.paid}: {money}
+            </span>
+          )}
+        </span>
+      );
+      break;
     case 'minimal':
       body = (
         <>

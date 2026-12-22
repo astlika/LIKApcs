@@ -646,6 +646,48 @@ html:not([data-desktop='1'])[data-widget-pos='middle-right'] .overlay {
   padding: 0;
 }
 
+/* Quiet designs: text only, with enough shadow to read on the desktop. */
+.overlay__quiet {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  padding: 4px;
+  overflow: hidden;
+  color: white;
+  font-size: 13px;
+  text-shadow:
+    0 1px 4px #000,
+    0 0 3px #000;
+}
+.overlay__quiet-clock {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.overlay--quiet-detail .overlay__quiet,
+.overlay--quiet-clock .overlay__quiet {
+  flex-direction: column;
+  gap: 1px;
+}
+.overlay--quiet-clock .overlay__quiet-clock {
+  font-size: 32px;
+}
+.overlay--small .overlay__quiet {
+  font-size: 11px;
+}
+.overlay--small .overlay__quiet-clock {
+  font-size: 18px;
+}
+.overlay--large .overlay__quiet {
+  font-size: 16px;
+}
+.overlay--large .overlay__quiet-clock {
+  font-size: 28px;
+}
+.overlay--quiet-clock.overlay--large .overlay__quiet-clock {
+  font-size: 40px;
+}
+
 /* ── 2 · one line ("PC 01 · 23 min · 1.50 €") ── */
 .overlay--minimal {
   justify-content: center;

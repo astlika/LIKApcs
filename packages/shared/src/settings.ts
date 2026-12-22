@@ -71,6 +71,10 @@ export const CLIENT_WIDGET_STYLES = [
   'glass',
   'neon',
   'ticket',
+  'quiet-detail',
+  'quiet-line',
+  'quiet-clock',
+  'quiet-strip',
 ] as const;
 export const CLIENT_LOCK_TITLES = ['brand', 'station'] as const;
 /** `menu` (0.10.0) = menu board: many products per page as name · dotted line · price. */

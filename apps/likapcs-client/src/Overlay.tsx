@@ -426,6 +426,12 @@ export function Overlay({
 
   let body: ReactNode;
   switch (spec.id) {
+    case 'quiet-detail':
+    case 'quiet-line':
+    case 'quiet-clock':
+    case 'quiet-strip':
+      body = <QuietClock ctx={ctx} showPayment={Boolean(display?.widgetShowPayment)} />;
+      break;
     case 'minimal':
       body = <MinimalLine ctx={ctx} />;
       break;
@@ -508,6 +514,29 @@ interface Ctx {
   notice: string | null;
   maintenance: { byName: string | null; untilServerMs: number } | null;
   maintenanceLeft: number | null;
+}
+
+/** Only server-provided time amounts: the recent order list is not a complete bill. */
+function QuietClock({ ctx, showPayment }: { ctx: Ctx; showPayment: boolean }) {
+  const { view, t, currency, language, offline } = ctx;
+  const format = (cents: number) => formatMoney(cents, { currency, locale: language });
+  return (
+    <div className="overlay__quiet">
+      <strong className="overlay__quiet-clock">{view ? formatHMS(view.seconds) : t('free')}</strong>
+      {view?.paused && <span>{t('paused')}</span>}
+      {offline && <span>{t('offline')}</span>}
+      {showPayment && view?.paidCents != null && (
+        <span>
+          {t('quietTimePaid')}: {format(view.paidCents)}
+        </span>
+      )}
+      {showPayment && view?.owedCents != null && (
+        <span>
+          {t('quietTimeDue')}: {format(view.owedCents)}
+        </span>
+      )}
+    </div>
+  );
 }
 
 /** Time text of the one-line designs: the order flash takes the slot for a few seconds. */

@@ -1911,6 +1911,19 @@ export const en = {
       blockWinHint:
         'While a game installed by Steam is in front, the Windows keys do nothing, so a press cannot close the game by accident. Turn it off to allow the Start menu during games.',
       design: {
+        'quiet-detail': { name: 'Quiet detail', desc: 'Transparent clock and time payment.' },
+        'quiet-line': {
+          name: 'Quiet line',
+          desc: 'Transparent clock and time payment on one line.',
+        },
+        'quiet-clock': {
+          name: 'Quiet clock',
+          desc: 'Large transparent clock with time payment below.',
+        },
+        'quiet-strip': {
+          name: 'Quiet strip',
+          desc: 'A thin transparent line with clock and time payment.',
+        },
         detailed: {
           name: 'Classic card',
           desc: 'PC code, status, big HH:MM:SS, the amount and a progress bar. Staff messages show inside it.',

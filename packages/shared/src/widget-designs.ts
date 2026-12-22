@@ -47,6 +47,22 @@ const fp = (
 });
 
 export const WIDGET_DESIGNS: readonly WidgetDesignSpec[] = [
+  ...(
+    [
+      ['quiet-detail', [240, 75], [290, 90], [360, 110]],
+      ['quiet-line', [240, 38], [290, 44], [360, 54]],
+      ['quiet-clock', [200, 65], [240, 78], [300, 100]],
+      ['quiet-strip', [280, 38], [340, 44], [420, 54]],
+    ] as const
+  ).map(([id, small, normal, large]): WidgetDesignSpec => ({
+    id,
+    transparent: true,
+    money: 'full',
+    station: false,
+    progress: false,
+    text: 'none',
+    footprint: fp([...small], [...normal], [...large]),
+  })),
   {
     id: 'detailed',
     text: 'card',

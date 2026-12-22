@@ -1920,6 +1920,19 @@ export const sq: Dictionary = {
       blockWinHint:
         'Kur një lojë e instaluar nga Steam është në pamje, tastet Windows nuk bëjnë asgjë, që loja të mos mbyllet pa dashje. Çaktivizojeni për të lejuar menunë Start gjatë lojës.',
       design: {
+        'quiet-detail': { name: 'Detaje të qeta', desc: 'Orë e tejdukshme dhe pagesa e kohës.' },
+        'quiet-line': {
+          name: 'Rresht i qetë',
+          desc: 'Orë e tejdukshme dhe pagesa e kohës në një rresht.',
+        },
+        'quiet-clock': {
+          name: 'Orë e qetë',
+          desc: 'Orë e madhe e tejdukshme me pagesën e kohës poshtë.',
+        },
+        'quiet-strip': {
+          name: 'Vijë e qetë',
+          desc: 'Vijë e hollë e tejdukshme me orën dhe pagesën e kohës.',
+        },
         detailed: {
           name: 'Karta klasike',
           desc: 'Kodi i PC-së, statusi, HH:MM:SS i madh, shuma dhe një shirit progresi. Mesazhet e stafit shfaqen brenda saj.',

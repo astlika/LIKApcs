@@ -6094,6 +6094,48 @@ button.ads-album .ads-album__meta {
   padding: 0;
 }
 
+/* Quiet designs: text only, with enough shadow to read on the desktop. */
+.wm__quiet {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  padding: 4px;
+  overflow: hidden;
+  color: white;
+  font-size: 13px;
+  text-shadow:
+    0 1px 4px #000,
+    0 0 3px #000;
+}
+.wm__quiet-clock {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.wm--quiet-detail .wm__quiet,
+.wm--quiet-clock .wm__quiet {
+  flex-direction: column;
+  gap: 1px;
+}
+.wm--quiet-clock .wm__quiet-clock {
+  font-size: 32px;
+}
+.wm--small .wm__quiet {
+  font-size: 11px;
+}
+.wm--small .wm__quiet-clock {
+  font-size: 18px;
+}
+.wm--large .wm__quiet {
+  font-size: 16px;
+}
+.wm--large .wm__quiet-clock {
+  font-size: 28px;
+}
+.wm--quiet-clock.wm--large .wm__quiet-clock {
+  font-size: 40px;
+}
+
 /* ── 2 · one line ("PC 01 · 23 min · 1.50 €") ── */
 .wm--minimal {
   justify-content: center;
