@@ -83,6 +83,42 @@ describe('settings and dashboard', () => {
     expect(invalid.statusCode).toBe(400);
   });
 
+  it('upgrades existing reminder settings without losing the stored choices', async () => {
+    const old = {
+      stations: true,
+      pos: true,
+      scope: 'all',
+      customerIds: [],
+      order: 'due',
+      daysBefore: 30,
+      showOverdue: true,
+      showName: true,
+      showAmount: true,
+      showDue: true,
+      motion: true,
+      speed: 45,
+      fontSize: 14,
+      color: 'auto',
+    };
+    await ctx.pool.query("UPDATE settings SET value = $1::jsonb WHERE key = 'debt.reminder'", [
+      JSON.stringify(old),
+    ]);
+    ctx.app.services.settings.invalidate();
+    const response = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/v1/debts/reminder-settings',
+      headers: authHeader(owner.token),
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      ...old,
+      direction: 'right',
+      maxItems: 0,
+      pauseOnHover: true,
+    });
+    expect(response.json().cash ?? response.json().pos).toBe(true);
+  });
+
   it('persists separate validated card designs and exposes them to the phone', async () => {
     const physical = { template: 'minimal', accent: '#123456' };
     const phone = { template: 'aurora', accent: '#abcdef' };

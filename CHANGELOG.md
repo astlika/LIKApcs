@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Debt reminder settings now include independent cash-register visibility, overdue/today/upcoming filters, exclusions, ascending/descending sorting, minimum balance, overdue and result limits, refresh interval, direction, hover pause, optional due date/customer code/debt count, separator, text weight, strip style and custom text colour. Existing saved 0.42.7 preferences are filled with compatible defaults. Only authorised staff can read the reminders. A filtered amount is the total open balance per customer, not necessarily the amount due on the earliest date.
+
 ## [0.42.7] - 2026-11-11
 
 ### Added

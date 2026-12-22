@@ -25,6 +25,7 @@ import {
   PERMISSIONS,
   PROTOCOL_VERSION,
   SETTING_SCHEMAS,
+  debtReminderSchema,
   clientDisplayFromSettings,
   formatMoney,
   type SettingKey,
@@ -1267,7 +1268,7 @@ export function SettingsPage() {
             onChange={(ids) => set('pos.quick_products', ids)}
           />
           <DebtReminderSettingsCard
-            value={current['debt.reminder']}
+            value={debtReminderSchema.parse(current['debt.reminder'])}
             disabled={ro}
             onChange={(value) => set('debt.reminder', value)}
           />

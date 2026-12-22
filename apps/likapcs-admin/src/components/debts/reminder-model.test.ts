@@ -57,3 +57,79 @@ describe('debt reminders', () => {
     ).toBe(false);
   });
 });
+
+it('upgrades old saved settings without losing the existing page choices', () => {
+  const old = {
+    stations: true,
+    pos: true,
+    scope: 'all',
+    customerIds: [],
+    order: 'due',
+    daysBefore: 30,
+    showOverdue: true,
+    showName: true,
+    showAmount: true,
+    showDue: true,
+    motion: true,
+    speed: 45,
+    fontSize: 14,
+    color: 'auto',
+  };
+  const upgraded = debtReminderSchema.parse(old);
+  expect(upgraded.stations).toBe(true);
+  expect(upgraded.cash ?? upgraded.pos).toBe(true);
+  expect(upgraded.maxItems).toBe(0);
+  expect(upgraded.pauseOnHover).toBe(true);
+  expect(upgraded.direction).toBe('right');
+});
+
+it('supports new filters, exclusions, order and limits without changing saved balances', () => {
+  const today = '2026-06-10';
+  expect(
+    reminderRows(
+      rows,
+      { ...DEFAULT_DEBT_REMINDER, scope: 'except', customerIds: ['a'], unlimitedDays: true },
+      today,
+    ).map((x) => x.customerId),
+  ).toEqual(['b', 'c']);
+  expect(
+    reminderRows(
+      rows,
+      { ...DEFAULT_DEBT_REMINDER, debtFilter: 'overdue', showOverdue: true },
+      today,
+    ).map((x) => x.customerId),
+  ).toEqual(['a']);
+  expect(
+    reminderRows(
+      rows,
+      {
+        ...DEFAULT_DEBT_REMINDER,
+        debtFilter: 'upcoming',
+        unlimitedDays: true,
+        order: 'amount_low',
+        maxItems: 1,
+      },
+      today,
+    ).map((x) => x.customerId),
+  ).toEqual(['b']);
+  expect(
+    reminderRows(
+      rows,
+      {
+        ...DEFAULT_DEBT_REMINDER,
+        unlimitedDays: true,
+        minDebtCents: 200,
+        maxOverdueDays: 0,
+        order: 'name_desc',
+      },
+      today,
+    ).map((x) => x.customerId),
+  ).toEqual(['c', 'a']);
+  expect(
+    reminderRows(
+      rows,
+      { ...DEFAULT_DEBT_REMINDER, unlimitedDays: true, maxOverdueDays: 1 },
+      '2026-06-15',
+    ).some((x) => x.customerId === 'a'),
+  ).toBe(false);
+});

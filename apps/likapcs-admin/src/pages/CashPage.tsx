@@ -115,7 +115,7 @@ export function CashPage() {
 
   return (
     <>
-      <DebtReminder page="pos" />
+      <DebtReminder page="cash" />
       <PageHeader
         title={t('cash.title')}
         subtitle={

@@ -116,12 +116,12 @@ export type Language = (typeof LANGUAGES)[number];
 export const debtReminderSchema = z.object({
   stations: z.boolean(),
   pos: z.boolean(),
-  scope: z.enum(['all', 'selected']),
+  scope: z.enum(['all', 'selected', 'except']),
   customerIds: z
     .array(z.string().uuid())
     .max(500)
     .refine((ids) => new Set(ids).size === ids.length, 'Duplicate customer'),
-  order: z.enum(['due', 'amount', 'name', 'manual']),
+  order: z.enum(['due', 'due_latest', 'amount', 'amount_low', 'name', 'name_desc', 'manual']),
   daysBefore: z.number().int().min(0).max(365),
   showOverdue: z.boolean(),
   showName: z.boolean(),
@@ -130,7 +130,26 @@ export const debtReminderSchema = z.object({
   motion: z.boolean(),
   speed: z.number().int().min(10).max(180),
   fontSize: z.number().int().min(12).max(24),
-  color: z.enum(['auto', 'blue', 'neutral']),
+  color: z.enum(['auto', 'blue', 'neutral', 'custom']),
+  cash: z.boolean().optional(),
+  direction: z.enum(['right', 'left']).default('right'),
+  pauseOnHover: z.boolean().default(true),
+  showDate: z.boolean().default(false),
+  showCode: z.boolean().default(false),
+  showCount: z.boolean().default(false),
+  debtFilter: z.enum(['all', 'overdue', 'today', 'upcoming']).default('all'),
+  minDebtCents: z.number().int().min(0).max(100_000_000).default(0),
+  maxItems: z.number().int().min(0).max(500).default(0),
+  unlimitedDays: z.boolean().default(false),
+  maxOverdueDays: z.number().int().min(0).max(3650).default(0),
+  refreshSeconds: z.number().int().min(10).max(300).default(15),
+  style: z.enum(['subtle', 'outline', 'transparent']).default('outline'),
+  textWeight: z.enum(['normal', 'bold']).default('bold'),
+  customColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .default('#2563eb'),
+  separator: z.enum(['dot', 'line', 'space']).default('dot'),
 });
 export type DebtReminderSettings = z.infer<typeof debtReminderSchema>;
 export const DEFAULT_DEBT_REMINDER: DebtReminderSettings = {
@@ -148,6 +167,21 @@ export const DEFAULT_DEBT_REMINDER: DebtReminderSettings = {
   speed: 45,
   fontSize: 14,
   color: 'auto',
+  direction: 'right',
+  pauseOnHover: true,
+  showDate: false,
+  showCode: false,
+  showCount: false,
+  debtFilter: 'all',
+  minDebtCents: 0,
+  maxItems: 0,
+  unlimitedDays: false,
+  maxOverdueDays: 0,
+  refreshSeconds: 15,
+  style: 'outline',
+  textWeight: 'bold',
+  customColor: '#2563eb',
+  separator: 'dot',
 };
 
 export const SETTING_SCHEMAS = {
