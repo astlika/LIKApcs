@@ -890,70 +890,75 @@ export function SettingsPage() {
                     set('client.session_ad', { ...current['client.session_ad'], enabled })
                   }
                 />
-                <Field label={t('settings.client.sessionAdSize')}>
-                  {() => (
-                    <Segmented
-                      value={current['client.session_ad'].size}
-                      options={(['small', 'normal', 'large'] as const).map((v) => ({
-                        value: v,
-                        label: t(`settings.client.size.${v}`),
-                      }))}
-                      onChange={(size) =>
-                        !ro &&
-                        set('client.session_ad', {
-                          ...current['client.session_ad'],
-                          size,
-                          width: size === 'small' ? 140 : size === 'large' ? 270 : 200,
-                        })
-                      }
-                    />
-                  )}
-                </Field>
-                <Field label={t('settings.client.sessionAdInterval')}>
-                  {(id) => (
-                    <Input
-                      id={id}
-                      type="number"
-                      min={3}
-                      max={120}
-                      value={current['client.session_ad'].seconds}
+                <details className="session-ad-options">
+                  <summary>{t('settings.client.sessionAdTitle')}</summary>
+                  <div className="stack session-ad-options__body">
+                    <Field label={t('settings.client.sessionAdSize')}>
+                      {() => (
+                        <Segmented
+                          value={current['client.session_ad'].size}
+                          options={(['small', 'normal', 'large'] as const).map((v) => ({
+                            value: v,
+                            label: t(`settings.client.size.${v}`),
+                          }))}
+                          onChange={(size) =>
+                            !ro &&
+                            set('client.session_ad', {
+                              ...current['client.session_ad'],
+                              size,
+                              width: size === 'small' ? 140 : size === 'large' ? 270 : 200,
+                            })
+                          }
+                        />
+                      )}
+                    </Field>
+                    <Field label={t('settings.client.sessionAdInterval')}>
+                      {(id) => (
+                        <Input
+                          id={id}
+                          type="number"
+                          min={3}
+                          max={120}
+                          value={current['client.session_ad'].seconds}
+                          disabled={ro}
+                          onChange={(e) =>
+                            set('client.session_ad', {
+                              ...current['client.session_ad'],
+                              seconds: Number(e.target.value),
+                            })
+                          }
+                        />
+                      )}
+                    </Field>
+                    <Switch
+                      checked={current['client.session_ad'].background === 'dark'}
                       disabled={ro}
-                      onChange={(e) =>
+                      label={t('settings.client.sessionAdDark')}
+                      onChange={(dark) =>
                         set('client.session_ad', {
                           ...current['client.session_ad'],
-                          seconds: Number(e.target.value),
+                          background: dark ? 'dark' : 'transparent',
                         })
                       }
                     />
-                  )}
-                </Field>
-                <Switch
-                  checked={current['client.session_ad'].background === 'dark'}
-                  disabled={ro}
-                  label={t('settings.client.sessionAdDark')}
-                  onChange={(dark) =>
-                    set('client.session_ad', {
-                      ...current['client.session_ad'],
-                      background: dark ? 'dark' : 'transparent',
-                    })
-                  }
-                />
-                <Switch
-                  checked={current['client.session_ad'].showName}
-                  disabled={ro}
-                  label={t('settings.client.sessionAdName')}
-                  onChange={(showName) =>
-                    set('client.session_ad', { ...current['client.session_ad'], showName })
-                  }
-                />
-                <Switch
-                  checked={current['client.session_ad'].showPrice}
-                  disabled={ro}
-                  label={t('settings.client.sessionAdPrice')}
-                  onChange={(showPrice) =>
-                    set('client.session_ad', { ...current['client.session_ad'], showPrice })
-                  }
-                />
+                    <Switch
+                      checked={current['client.session_ad'].showName}
+                      disabled={ro}
+                      label={t('settings.client.sessionAdName')}
+                      onChange={(showName) =>
+                        set('client.session_ad', { ...current['client.session_ad'], showName })
+                      }
+                    />
+                    <Switch
+                      checked={current['client.session_ad'].showPrice}
+                      disabled={ro}
+                      label={t('settings.client.sessionAdPrice')}
+                      onChange={(showPrice) =>
+                        set('client.session_ad', { ...current['client.session_ad'], showPrice })
+                      }
+                    />
+                  </div>
+                </details>
                 <SessionAdDesigner
                   value={current['client.session_ad']}
                   disabled={ro}

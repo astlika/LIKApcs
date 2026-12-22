@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+## [0.42.14] - 2026-11-11
+
+### Changed
+
+- Session ad controls are organized into collapsible sections, with an optional one-click square, uncropped image preset. Discount percentage visibility, size and color can be adjusted separately; the displayed percentage is calculated from the actual prices. Preview remains live.
+- Physical Windows and in-game behavior remain unverified; exclusive fullscreen games may cover the overlay.
+
 ## [0.42.13] - 2026-11-11
 
 ### Changed

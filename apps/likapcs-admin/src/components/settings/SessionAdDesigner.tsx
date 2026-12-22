@@ -5,11 +5,21 @@ import { SessionAdCard } from '../../../../likapcs-client/src/components/Session
 import { api, fileUrl } from '../../lib/api';
 import { useI18n } from '../../i18n';
 import { Field, Input, Select, Switch } from '../ui/primitives';
+import './session-ad-designer.css';
 
 type Config = SettingsMap['client.session_ad'];
 const labels = {
   sq: {
     design: 'Dizajno reklamën',
+    imageSection: 'Fotoja',
+    layoutSection: 'Madhësia dhe pozita',
+    nameSection: 'Emri',
+    priceSection: 'Çmimet',
+    discountSection: 'Përqindja e zbritjes',
+    squareContain: 'Përshtat foton e plotë në katror',
+    squareContainHint:
+      'Vendos formën katrore dhe shfaq të gjithë foton pa prerje. Mund t’i ndryshosh veçmas më poshtë.',
+    discountHint: 'Shfaqet vetëm kur çmimi është aktiv dhe produkti ka zbritje.',
     preview: 'Parapamje gjatë seancës',
     sample: 'Shembull produkti',
     product: 'Produkt për parapamje',
@@ -49,6 +59,15 @@ const labels = {
   },
   en: {
     design: 'Design the advertisement',
+    imageSection: 'Image',
+    layoutSection: 'Size and position',
+    nameSection: 'Name',
+    priceSection: 'Prices',
+    discountSection: 'Discount percentage',
+    squareContain: 'Fit the complete image in a square',
+    squareContainHint:
+      'Sets a square shape and shows the entire image without cropping. You can change either option below.',
+    discountHint: 'Shown only when price is enabled and the product has a discount.',
     preview: 'Session preview',
     sample: 'Sample product',
     product: 'Product for preview',
@@ -154,7 +173,19 @@ export function SessionAdDesigner({
       )}
     </Field>
   );
-  const colors = ['textColor', 'priceColor', 'discountColor'] as const;
+  const colorField = (key: 'textColor' | 'priceColor' | 'discountColor') => (
+    <Field key={key} label={l[key]}>
+      {(id) => (
+        <Input
+          id={id}
+          type="color"
+          value={value[key]}
+          disabled={disabled}
+          onChange={(e) => set(key, e.target.value)}
+        />
+      )}
+    </Field>
+  );
   const positions = [
     'top-left',
     'top-center',
@@ -169,98 +200,127 @@ export function SessionAdDesigner({
   return (
     <div className="stack">
       <h4>{l.design}</h4>
-      <div className="form-grid">
-        {numberField('width', 140, 480, l.width)}
-        {numberField('imageHeight', 50, 320, l.imageHeight)}
-        {numberField('imageWidth', 40, 100, l.imageWidth)}
-        <Field label={l.shape}>
-          {(id) => (
-            <Select
-              id={id}
-              value={value.imageShape}
-              disabled={disabled}
-              onChange={(e) => set('imageShape', e.target.value as Config['imageShape'])}
-            >
-              <option value="rectangle">{l.rectangle}</option>
-              <option value="square">{l.square}</option>
-            </Select>
-          )}
-        </Field>
-        <Field label={l.fit}>
-          {(id) => (
-            <Select
-              id={id}
-              value={value.imageFit}
-              disabled={disabled}
-              onChange={(e) => set('imageFit', e.target.value as Config['imageFit'])}
-            >
-              <option value="contain">{l.contain}</option>
-              <option value="cover">{l.cover}</option>
-            </Select>
-          )}
-        </Field>
-        <Field label={l.position}>
-          {(id) => (
-            <Select
-              id={id}
-              value={value.position}
-              disabled={disabled}
-              onChange={(e) => set('position', e.target.value as Config['position'])}
-            >
-              {positions.map((p) => (
-                <option key={p} value={p}>
-                  {l[p]}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-        {numberField('nameSize', 10, 26, l.nameSize)}
-        {numberField('priceSize', 12, 36, l.priceSize)}
-        {numberField('oldPriceSize', 10, 26, l.oldPriceSize)}
-        {numberField('discountSize', 10, 26, l.discountSize)}
-        <Field label={l.align}>
-          {(id) => (
-            <Select
-              id={id}
-              value={value.alignment}
-              disabled={disabled}
-              onChange={(e) => set('alignment', e.target.value as Config['alignment'])}
-            >
-              {(['left', 'center', 'right'] as const).map((p) => (
-                <option key={p} value={p}>
-                  {l[p]}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-        {colors.map((key) => (
-          <Field key={key} label={l[key]}>
+      <details className="session-ad-options">
+        <summary>{l.imageSection}</summary>
+        <div className="stack session-ad-options__body">
+          <button
+            type="button"
+            className="btn btn--sm"
+            disabled={disabled}
+            onClick={() => onChange({ ...value, imageShape: 'square', imageFit: 'contain' })}
+          >
+            {l.squareContain}
+          </button>
+          <p className="faint">{l.squareContainHint}</p>
+          <div className="form-grid">
+            {numberField('imageHeight', 50, 320, l.imageHeight)}
+            {numberField('imageWidth', 40, 100, l.imageWidth)}
+            <Field label={l.shape}>
+              {(id) => (
+                <Select
+                  id={id}
+                  value={value.imageShape}
+                  disabled={disabled}
+                  onChange={(e) => set('imageShape', e.target.value as Config['imageShape'])}
+                >
+                  <option value="rectangle">{l.rectangle}</option>
+                  <option value="square">{l.square}</option>
+                </Select>
+              )}
+            </Field>
+            <Field label={l.fit}>
+              {(id) => (
+                <Select
+                  id={id}
+                  value={value.imageFit}
+                  disabled={disabled}
+                  onChange={(e) => set('imageFit', e.target.value as Config['imageFit'])}
+                >
+                  <option value="contain">{l.contain}</option>
+                  <option value="cover">{l.cover}</option>
+                </Select>
+              )}
+            </Field>
+          </div>
+        </div>
+      </details>
+      <details className="session-ad-options">
+        <summary>{l.layoutSection}</summary>
+        <div className="form-grid session-ad-options__body">
+          {numberField('width', 140, 480, l.width)}
+          <Field label={l.position}>
             {(id) => (
-              <Input
+              <Select
                 id={id}
-                type="color"
-                value={value[key]}
+                value={value.position}
                 disabled={disabled}
-                onChange={(e) => set(key, e.target.value)}
-              />
+                onChange={(e) => set('position', e.target.value as Config['position'])}
+              >
+                {positions.map((p) => (
+                  <option key={p} value={p}>
+                    {l[p]}
+                  </option>
+                ))}
+              </Select>
             )}
           </Field>
-        ))}
-      </div>
-      <Switch
-        checked={value.showOldPrice}
-        label={l.old}
-        disabled={disabled}
-        onChange={(v) => set('showOldPrice', v)}
-      />
-      <Switch
-        checked={value.showDiscount}
-        label={l.discount}
-        disabled={disabled}
-        onChange={(v) => set('showDiscount', v)}
-      />
+          <Field label={l.align}>
+            {(id) => (
+              <Select
+                id={id}
+                value={value.alignment}
+                disabled={disabled}
+                onChange={(e) => set('alignment', e.target.value as Config['alignment'])}
+              >
+                {(['left', 'center', 'right'] as const).map((p) => (
+                  <option key={p} value={p}>
+                    {l[p]}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        </div>
+      </details>
+      <details className="session-ad-options">
+        <summary>{l.nameSection}</summary>
+        <div className="form-grid session-ad-options__body">
+          {numberField('nameSize', 10, 26, l.nameSize)}
+          {colorField('textColor')}
+        </div>
+      </details>
+      <details className="session-ad-options">
+        <summary>{l.priceSection}</summary>
+        <div className="stack session-ad-options__body">
+          <Switch
+            checked={value.showOldPrice}
+            label={l.old}
+            disabled={disabled}
+            onChange={(v) => set('showOldPrice', v)}
+          />
+          <div className="form-grid">
+            {numberField('priceSize', 12, 36, l.priceSize)}
+            {numberField('oldPriceSize', 10, 26, l.oldPriceSize)}
+            {colorField('priceColor')}
+          </div>
+        </div>
+      </details>
+      <details className="session-ad-options">
+        <summary>{l.discountSection}</summary>
+        <div className="stack session-ad-options__body">
+          <Switch
+            checked={value.showDiscount}
+            label={l.discount}
+            disabled={disabled}
+            onChange={(v) => set('showDiscount', v)}
+          />
+          <p className="faint">{l.discountHint}</p>
+          <div className="form-grid">
+            {numberField('discountSize', 10, 26, l.discountSize)}
+            {colorField('discountColor')}
+          </div>
+        </div>
+      </details>
       <Field label={l.search}>
         {(fieldId) => (
           <Input id={fieldId} value={search} onChange={(e) => setSearch(e.target.value)} />
