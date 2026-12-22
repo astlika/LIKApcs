@@ -1191,6 +1191,8 @@ export class Agent {
       this.guard = new CommandGuard();
       let online = false;
       let lastServerError: string | null = null;
+      // A push can arrive while the server is still assembling an older welcome snapshot.
+      let pendingKeyboardPush: KeyboardPolicy | null = null;
 
       const connectTimer = setTimeout(() => {
         if (!online) socket.close(4000, 'handshake timeout');
@@ -1224,8 +1226,9 @@ export class Agent {
             online = true;
             clearTimeout(connectTimer);
             this.clock.sync(message.serverTime);
-            if (message.keyboardPolicy)
-              this.applyKeyboard(message.keyboardPolicy, this.clock.offset, true);
+            const keyboardPolicy = pendingKeyboardPush ?? message.keyboardPolicy;
+            if (keyboardPolicy) this.applyKeyboard(keyboardPolicy, this.clock.offset, true);
+            pendingKeyboardPush = null;
             this.heartbeatIntervalMs = Math.max(3, message.heartbeatIntervalSeconds) * 1000;
             this.lastAckAt = Date.now();
             this.setState(applyWelcome(this.snapshot.state, this.withWallpaper(message)));
@@ -1272,7 +1275,8 @@ export class Agent {
             this.refreshAds(true);
             break;
           case 'server.keyboard':
-            this.applyKeyboard(message.policy, this.clock.offset, true);
+            if (online) this.applyKeyboard(message.policy, this.clock.offset, true);
+            else pendingKeyboardPush = message.policy;
             break;
           case 'server.command':
             this.handleCommand(message);

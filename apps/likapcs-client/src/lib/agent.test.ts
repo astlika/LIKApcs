@@ -784,6 +784,28 @@ describe('CS2 request', () => {
 });
 
 describe('per-PC keyboard policy', () => {
+  it('applies newer pushes instead of a stale welcome, and replaces rules on one update', async () => {
+    pairedWithOld();
+    await agent.start();
+    await settle();
+    const socket = FakeSocket.all[0]!;
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: 'server.keyboard',
+        policy: { rules: [{ code: 'KeyX', blockAt: T0 }] },
+      }),
+    });
+    socket.welcome({ ...welcome, keyboardPolicy: { rules: [{ code: 'KeyM', blockAt: T0 }] } });
+    await settle();
+    expect(h.keyboardPolicy).toHaveBeenLastCalledWith([{ scan: 0x2d, blockAt: T0 }]);
+    socket.onmessage?.({
+      data: JSON.stringify({ type: 'server.keyboard', policy: { rules: [] } }),
+    });
+    await settle();
+    expect(h.keyboardPolicy).toHaveBeenLastCalledWith([]);
+    expect(JSON.parse(h.store.get('keyboard-policy')!).policy.rules).toEqual([]);
+  });
+
   it('receives and stores policy, activates only during a running session, and removes it on forget', async () => {
     pairedWithOld();
     await agent.start();

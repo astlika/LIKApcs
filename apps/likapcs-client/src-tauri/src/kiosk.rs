@@ -85,8 +85,8 @@ pub fn arm_boot() {
     std::thread::spawn(|| policy::startup_no_delay());
 }
 
-/// Installs the keyboard hook. Must be called from the thread that runs the UI message loop —
-/// low-level hooks are delivered to the installing thread.
+/// Installs the keyboard hook on a dedicated message-loop thread, keeping the hook responsive
+/// even while the Tauri UI thread is busy.
 pub fn install() {
     imp::install();
     #[cfg(windows)]
@@ -250,8 +250,8 @@ mod imp {
         GetAsyncKeyState, VK_APPS, VK_CONTROL, VK_ESCAPE, VK_F4, VK_LWIN, VK_RWIN, VK_TAB,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetForegroundWindow, GetWindowThreadProcessId, SetWindowsHookExW,
-        HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_EXTENDED, WH_KEYBOARD_LL,
+        CallNextHookEx, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, SetWindowsHookExW,
+        UnhookWindowsHookEx, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_EXTENDED, MSG, WH_KEYBOARD_LL,
         WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
 
@@ -336,14 +336,27 @@ mod imp {
     }
 
     pub fn install() {
-        // SAFETY: standard global low-level hook registration; the callback lives for the whole
-        // process and only reads an atomic plus the struct the system hands it.
-        unsafe {
-            let module = GetModuleHandleW(std::ptr::null());
-            let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), module, 0);
-            if hook.is_null() {
-                eprintln!("kiosk: low-level keyboard hook could not be installed");
+        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            // The installing thread must pump messages for WH_KEYBOARD_LL. Keeping it separate
+            // from the UI prevents slow window operations from stalling keyboard processing.
+            unsafe {
+                let module = GetModuleHandleW(std::ptr::null());
+                let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), module, 0);
+                if hook.is_null() {
+                    eprintln!("kiosk: low-level keyboard hook could not be installed");
+                    let _ = ready_tx.send(false);
+                    return;
+                }
+                let _ = ready_tx.send(true);
+                let mut message: MSG = std::mem::zeroed();
+                while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {}
+                UnhookWindowsHookEx(hook);
+                eprintln!("kiosk: keyboard hook message loop stopped");
             }
+        });
+        if ready_rx.recv_timeout(std::time::Duration::from_secs(2)) != Ok(true) {
+            eprintln!("kiosk: keyboard hook did not become ready");
         }
     }
 }

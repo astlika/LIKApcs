@@ -25,6 +25,9 @@ export function KeyboardDialog({
       return { policies, serverTime: Date.parse(info.time), recorded: performance.now() };
     },
     staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
   const save = useMutation({
     mutationFn: async (policy: KeyboardPolicy) =>
@@ -44,7 +47,8 @@ export function KeyboardDialog({
       else setFailures(failed);
     },
   });
-  if (!data.data)
+  // Never mount the editor with stale cached policy: its draft is initialized only once.
+  if (data.isFetching || !data.data || data.isError)
     return (
       <Dialog open onClose={onClose} title={t('stations.keyboardEditor.title')}>
         {data.isError ? (

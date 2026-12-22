@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Keyboard editor reloads the authoritative policy before editing and offers “block all” with individually selectable exceptions. Concurrent saves are pushed in order, and a reconnect welcome cannot overwrite a newer keyboard push. The Windows keyboard hook uses its own message loop to avoid UI-thread stalls. Policies still apply only to active sessions, offline PCs receive them on reconnect, and raw-input games and Windows secure shortcuts may bypass the hook. Physical Windows/game testing is still required; a saved policy is not an acknowledgment that the PC applied it.
+
 ## [0.42.6] - 2026-11-11
 
 ### Added

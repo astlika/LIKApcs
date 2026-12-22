@@ -62,7 +62,7 @@ export function KeyboardEditor({
       footer={
         <>
           <Button onClick={onClose}>{t('common.cancel')}</Button>
-          <Button variant="primary" disabled={!valid} loading={saving} onClick={save}>
+          <Button variant="primary" disabled={!valid || saving} loading={saving} onClick={save}>
             {t('stations.keyboardEditor.save')}
           </Button>
         </>
@@ -75,6 +75,31 @@ export function KeyboardEditor({
           {t('stations.keyboardEditor.failed', { codes: failures.join(', ') })}
         </div>
       )}
+      <div className="keyboard-editor__actions">
+        <Button
+          size="sm"
+          onClick={() =>
+            setRules((current) => {
+              const existing = new Map(current.map((rule) => [rule.code, rule]));
+              return KEYBOARD_ROWS.flat().map(
+                (key) =>
+                  existing.get(key.code) ?? {
+                    code: key.code,
+                    label: key.label,
+                    delay: '0',
+                    blockAt: null,
+                  },
+              );
+            })
+          }
+        >
+          {t('stations.keyboardEditor.blockAll')}
+        </Button>{' '}
+        <Button size="sm" onClick={() => setRules([])}>
+          {t('stations.keyboardEditor.clear')}
+        </Button>
+        <span> {t('stations.keyboardEditor.exceptionsHint')}</span>
+      </div>
       <div className="keyboard-editor__scroll">
         <div
           className="keyboard-editor"
