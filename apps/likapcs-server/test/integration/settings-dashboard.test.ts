@@ -28,6 +28,52 @@ describe('settings and dashboard', () => {
     expect(body).not.toHaveProperty('security.session_hours');
   });
 
+  it('preserves older session ad settings and fills the new layout defaults', async () => {
+    const legacy = {
+      enabled: true,
+      size: 'large',
+      seconds: 12,
+      background: 'dark',
+      showName: true,
+      showPrice: true,
+    };
+    await ctx.pool.query("UPDATE settings SET value = $1::jsonb WHERE key = 'client.session_ad'", [
+      JSON.stringify(legacy),
+    ]);
+    ctx.app.services.settings.invalidate();
+    const read = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/v1/settings',
+      headers: authHeader(owner.token),
+    });
+    expect(read.statusCode).toBe(200);
+    expect(read.json()['client.session_ad']).toMatchObject({
+      ...legacy,
+      width: 270,
+      imageFit: 'contain',
+      imageShape: 'rectangle',
+    });
+    const saved = await ctx.app.inject({
+      method: 'PATCH',
+      url: '/api/v1/settings',
+      headers: authHeader(owner.token),
+      payload: {
+        'client.session_ad': {
+          ...read.json()['client.session_ad'],
+          width: 330,
+          imageShape: 'square',
+          imageFit: 'cover',
+        },
+      },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()['client.session_ad']).toMatchObject({
+      width: 330,
+      imageShape: 'square',
+      imageFit: 'cover',
+    });
+  });
+
   it('persists and validates a free widget position, including resetting to a corner', async () => {
     const patch = (value: unknown) =>
       ctx.app.inject({

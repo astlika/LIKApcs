@@ -200,6 +200,7 @@ import { WidgetDesignPicker } from '../components/settings/WidgetMock';
 import { UpdatePanel } from '../components/UpdatePanel';
 import { LocalServerPanel } from '../components/LocalServerPanel';
 import { CustomerDisplayCard } from '../components/settings/CustomerDisplayCard';
+import { SessionAdDesigner } from '../components/settings/SessionAdDesigner';
 
 type TabId =
   | 'business'
@@ -898,7 +899,12 @@ export function SettingsPage() {
                         label: t(`settings.client.size.${v}`),
                       }))}
                       onChange={(size) =>
-                        !ro && set('client.session_ad', { ...current['client.session_ad'], size })
+                        !ro &&
+                        set('client.session_ad', {
+                          ...current['client.session_ad'],
+                          size,
+                          width: size === 'small' ? 140 : size === 'large' ? 270 : 200,
+                        })
                       }
                     />
                   )}
@@ -947,6 +953,12 @@ export function SettingsPage() {
                   onChange={(showPrice) =>
                     set('client.session_ad', { ...current['client.session_ad'], showPrice })
                   }
+                />
+                <SessionAdDesigner
+                  value={current['client.session_ad']}
+                  disabled={ro}
+                  currency={current['locale.currency']}
+                  onChange={(value) => set('client.session_ad', value)}
                 />
                 <Link to="/ads" className="btn btn--sm">
                   {t('settings.client.manageAds')}

@@ -402,6 +402,31 @@ export interface ClientDisplayConfig {
     background: 'transparent' | 'dark';
     showName: boolean;
     showPrice: boolean;
+    /** Optional for compatibility with older servers; updated clients use sensible defaults. */
+    width?: number;
+    imageHeight?: number;
+    imageWidth?: number;
+    imageShape?: 'square' | 'rectangle';
+    imageFit?: 'contain' | 'cover';
+    nameSize?: number;
+    priceSize?: number;
+    oldPriceSize?: number;
+    discountSize?: number;
+    alignment?: 'left' | 'center' | 'right';
+    position?:
+      | 'top-left'
+      | 'top-center'
+      | 'top-right'
+      | 'center-left'
+      | 'center-right'
+      | 'bottom-left'
+      | 'bottom-center'
+      | 'bottom-right';
+    showOldPrice?: boolean;
+    showDiscount?: boolean;
+    textColor?: string;
+    priceColor?: string;
+    discountColor?: string;
   };
   ads: {
     enabled: boolean;

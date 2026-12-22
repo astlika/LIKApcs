@@ -331,6 +331,42 @@ export const SETTING_SCHEMAS = {
       background: z.enum(['transparent', 'dark']),
       showName: z.boolean(),
       showPrice: z.boolean(),
+      width: z.number().int().min(140).max(480).default(200),
+      imageHeight: z.number().int().min(50).max(320).default(115),
+      imageWidth: z.number().int().min(40).max(100).default(85),
+      imageShape: z.enum(['square', 'rectangle']).default('rectangle'),
+      imageFit: z.enum(['contain', 'cover']).default('contain'),
+      nameSize: z.number().int().min(10).max(26).default(14),
+      priceSize: z.number().int().min(12).max(36).default(22),
+      oldPriceSize: z.number().int().min(10).max(26).default(14),
+      discountSize: z.number().int().min(10).max(26).default(14),
+      alignment: z.enum(['left', 'center', 'right']).default('center'),
+      position: z
+        .enum([
+          'top-left',
+          'top-center',
+          'top-right',
+          'center-left',
+          'center-right',
+          'bottom-left',
+          'bottom-center',
+          'bottom-right',
+        ])
+        .default('center-right'),
+      showOldPrice: z.boolean().default(true),
+      showDiscount: z.boolean().default(true),
+      textColor: z
+        .string()
+        .regex(/^#[0-9a-fA-F]{6}$/)
+        .default('#ffffff'),
+      priceColor: z
+        .string()
+        .regex(/^#[0-9a-fA-F]{6}$/)
+        .default('#ffffff'),
+      discountColor: z
+        .string()
+        .regex(/^#[0-9a-fA-F]{6}$/)
+        .default('#ffdc55'),
     })
     .strict(),
   'client.ads_enabled': z.boolean(),
@@ -504,6 +540,22 @@ export const SETTING_DEFAULTS: SettingsMap = {
     background: 'transparent',
     showName: true,
     showPrice: true,
+    width: 200,
+    imageHeight: 115,
+    imageWidth: 85,
+    imageShape: 'rectangle',
+    imageFit: 'contain',
+    nameSize: 14,
+    priceSize: 22,
+    oldPriceSize: 14,
+    discountSize: 14,
+    alignment: 'center',
+    position: 'center-right',
+    showOldPrice: true,
+    showDiscount: true,
+    textColor: '#ffffff',
+    priceColor: '#ffffff',
+    discountColor: '#ffdc55',
   },
   'client.ads_enabled': false,
   'client.ads_layout': 'card',

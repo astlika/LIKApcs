@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+## [0.42.13] - 2026-11-11
+
+### Changed
+
+- Session product advertisements have a live designer for position, image dimensions and fit, colours, alignment, text sizes, old price and discount visibility. The preview and client use the same card; legacy settings keep their previous size. Existing products and their active discounts can be previewed.
+- Ads remain a click-through overlay; exclusive fullscreen games may cover them. Physical Windows and in-game testing remain outstanding. Update the main PC, then gaming clients.
+
 ## [0.42.12] - 2026-11-11
 
 ### Changed

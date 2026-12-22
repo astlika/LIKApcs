@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { formatMoney, type ClientAdItem, type ClientDisplayConfig } from '@likapcs/shared';
+import { type ClientAdItem, type ClientDisplayConfig } from '@likapcs/shared';
+import { SessionAdCard } from './components/SessionAdCard';
 import './session-ad.css';
 import { selectSessionAd } from './lib/session-ad';
 
@@ -51,22 +52,13 @@ function Promotion() {
     payload.config.seconds,
   );
   if (!item) return null;
-  const money = (n: number) =>
-    formatMoney(n, { currency: payload.currency, locale: payload.language });
   return (
-    <div className={`promo promo--${payload.config.background}`}>
-      <img className="promo__image" src={item.imageUrl!} alt="" />
-      {payload.config.showName && <strong className="promo__name">{item.name}</strong>}
-      {payload.config.showPrice && item.priceCents !== null && (
-        <b className="promo__price">{money(item.priceCents)}</b>
-      )}
-      {payload.config.showPrice &&
-        item.oldPriceCents !== null &&
-        item.priceCents !== null &&
-        item.oldPriceCents > item.priceCents && (
-          <s className="promo__old">{money(item.oldPriceCents)}</s>
-        )}
-    </div>
+    <SessionAdCard
+      item={item}
+      config={payload.config}
+      currency={payload.currency}
+      language={payload.language}
+    />
   );
 }
 createRoot(document.getElementById('root')!).render(<Promotion />);

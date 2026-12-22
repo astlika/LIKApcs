@@ -81,8 +81,22 @@ async fn update_session_ad(app: AppHandle, state: tauri::State<'_, SessionAdStat
     let kiosk_locked = app.state::<KioskState>().locked.load(Ordering::SeqCst);
     let overlay = app.state::<WidgetState>().overlay.load(Ordering::SeqCst);
     let Some(value) = current.filter(|_| !kiosk_locked && overlay) else { let _ = w.hide(); return Ok(()); };
-    let size = value.get("config").and_then(|v| v.get("size")).and_then(|v| v.as_str()).unwrap_or("normal");
-    let (width, height) = match size { "small" => (140.0, 160.0), "large" => (270.0, 300.0), _ => (200.0, 220.0) };
+    let config = value.get("config").ok_or("ad config missing")?;
+    let size = config.get("size").and_then(|v| v.as_str()).unwrap_or("normal");
+    let legacy_width = match size { "small" => 140.0, "large" => 270.0, _ => 200.0 };
+    let number = |key: &str, default: f64, min: f64, max: f64| {
+        config.get(key).and_then(|v| v.as_f64()).unwrap_or(default).clamp(min, max)
+    };
+    let width = number("width", legacy_width, 140.0, 480.0);
+    let image = number("imageHeight", 115.0, 50.0, 320.0);
+    let name = number("nameSize", 14.0, 10.0, 26.0);
+    let price = number("priceSize", 22.0, 12.0, 36.0);
+    let old = number("oldPriceSize", 14.0, 10.0, 26.0);
+    let discount = number("discountSize", 14.0, 10.0, 26.0);
+    let show_name = config.get("showName").and_then(|v| v.as_bool()).unwrap_or(true);
+    let show_price = config.get("showPrice").and_then(|v| v.as_bool()).unwrap_or(true);
+    let height = (26.0 + image + if show_name { name * 2.4 + 5.0 } else { 0.0 }
+        + if show_price { (price + old + discount) * 1.2 + 11.0 } else { 0.0 }).ceil();
     let _ = w.set_size(LogicalSize::new(width, height));
     if let Some(main) = app.get_webview_window("main") {
         if let Ok(Some(monitor)) = main.current_monitor() {
@@ -90,8 +104,15 @@ async fn update_session_ad(app: AppHandle, state: tauri::State<'_, SessionAdStat
             let area = monitor.work_area();
             let pos = area.position.to_logical::<f64>(scale);
             let dim = area.size.to_logical::<f64>(scale);
-            let x = pos.x + (dim.width - width - 16.0).max(0.0);
-            let y = pos.y + ((dim.height - height) / 2.0).max(0.0);
+            let position = config.get("position").and_then(|v| v.as_str()).unwrap_or("center-right");
+            let available_x = (dim.width - width).max(0.0);
+            let available_y = (dim.height - height).max(0.0);
+            let x = pos.x + if position.ends_with("left") { 16.0_f64.min(available_x) }
+                else if position.ends_with("center") { available_x / 2.0 }
+                else { (available_x - 16.0).max(0.0) };
+            let y = pos.y + if position.starts_with("top") { 16.0_f64.min(available_y) }
+                else if position.starts_with("bottom") { (available_y - 16.0).max(0.0) }
+                else { available_y / 2.0 };
             let _ = w.set_position(LogicalPosition::new(x, y));
         }
     }
