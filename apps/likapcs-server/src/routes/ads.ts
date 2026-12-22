@@ -48,16 +48,21 @@ export const adsRoutes: FastifyPluginAsync = async (app) => {
       priceCents: z.number().int().min(0).max(100_000_000),
       hideAdAfter: z.boolean().default(false),
       startsAt: z.string().datetime({ offset: true }),
-      endsAt: z.string().datetime({ offset: true }),
+      endsAt: z.string().datetime({ offset: true }).nullable().default(null),
     })
     .refine(
-      (v) => Date.parse(v.endsAt) > Date.parse(v.startsAt) && Date.parse(v.endsAt) > Date.now(),
+      (v) =>
+        v.endsAt === null ||
+        (Date.parse(v.endsAt) > Date.parse(v.startsAt) && Date.parse(v.endsAt) > Date.now()),
       {
         message: 'End must be in the future and after start',
         path: ['endsAt'],
       },
     );
-  app.get('/discounts', view, async () => ({ items: await services.ads.listDiscounts() }));
+  app.get('/discounts', view, async (request) => {
+    const query = z.object({ productId: uuidSchema.optional() }).parse(request.query);
+    return { items: await services.ads.listDiscounts(query.productId) };
+  });
   app.post('/discounts', manage, async (request, reply) => {
     const result = await services.ads.createDiscount(
       discountInput.parse(request.body),

@@ -50,7 +50,7 @@ import type { AdVideoStore } from './ad-videos.js';
 export const ACTIVE_PROMO_SQL = (p = 'p') => `COALESCE((
   SELECT d.price_cents FROM product_discounts d
    WHERE d.product_id = ${p}.id AND d.stopped_at IS NULL
-     AND d.starts_at <= now() AND d.ends_at > now()
+     AND d.starts_at <= now() AND (d.ends_at IS NULL OR d.ends_at > now())
      AND d.price_cents < ${p}.selling_price_cents
    ORDER BY d.starts_at DESC, d.created_at DESC, d.id DESC LIMIT 1
 ), (
@@ -260,15 +260,18 @@ export class AdsService {
   }
 
   /** Discount history is independent of advertising; date ranges may not overlap. */
-  async listDiscounts() {
-    const result = await this.pool
-      .query(`SELECT d.id, d.product_id AS "productId", p.name AS "productName",
+  async listDiscounts(productId?: string) {
+    const result = await this.pool.query(
+      `SELECT d.id, d.product_id AS "productId", p.name AS "productName",
       d.price_cents::int AS "priceCents", p.selling_price_cents::int AS "regularPriceCents",
       d.starts_at AS "startsAt", d.ends_at AS "endsAt", d.stopped_at AS "stoppedAt", d.hide_ad_after AS "hideAdAfter",
       CASE WHEN d.stopped_at IS NOT NULL THEN 'stopped' WHEN d.ends_at <= now() THEN 'ended'
            WHEN d.starts_at > now() THEN 'planned' ELSE 'active' END AS state
       FROM product_discounts d JOIN products p ON p.id = d.product_id
-      ORDER BY d.created_at DESC LIMIT 500`);
+      WHERE ($1::uuid IS NULL OR d.product_id = $1)
+      ORDER BY CASE WHEN d.stopped_at IS NULL AND (d.ends_at IS NULL OR d.ends_at > now()) THEN 0 ELSE 1 END, d.created_at DESC LIMIT 500`,
+      [productId ?? null],
+    );
     return result.rows;
   }
 
@@ -277,7 +280,7 @@ export class AdsService {
       productId: string;
       priceCents: number;
       startsAt: string;
-      endsAt: string;
+      endsAt: string | null;
       hideAdAfter: boolean;
     },
     actor: AuditActor,
@@ -304,7 +307,7 @@ export class AdsService {
         });
       const overlap = await client.query(
         `SELECT 1 FROM product_discounts WHERE product_id = $1
-        AND stopped_at IS NULL AND starts_at < $3::timestamptz AND ends_at > $2::timestamptz`,
+        AND stopped_at IS NULL AND ($3::timestamptz IS NULL OR starts_at < $3::timestamptz) AND (ends_at IS NULL OR ends_at > $2::timestamptz)`,
         [input.productId, input.startsAt, input.endsAt],
       );
       if (overlap.rowCount)
@@ -339,7 +342,7 @@ export class AdsService {
       productId: string;
       priceCents: number;
       startsAt: string;
-      endsAt: string;
+      endsAt: string | null;
       hideAdAfter: boolean;
     },
     actor: AuditActor,
@@ -356,7 +359,7 @@ export class AdsService {
           code: 'PROMO_NOT_BELOW_PRICE',
         });
       const current = await client.query(
-        'SELECT 1 FROM product_discounts WHERE id = $1 AND product_id = $2 AND stopped_at IS NULL AND ends_at > now() FOR UPDATE',
+        'SELECT 1 FROM product_discounts WHERE id = $1 AND product_id = $2 AND stopped_at IS NULL AND (ends_at IS NULL OR ends_at > now()) FOR UPDATE',
         [id, input.productId],
       );
       if (!current.rowCount) throw conflict('Only planned or active discounts can be edited');
@@ -368,7 +371,7 @@ export class AdsService {
         throw conflict('Remove the existing ad promotion first', { code: 'LEGACY_PROMO' });
       const overlap = await client.query(
         `SELECT 1 FROM product_discounts WHERE product_id = $1 AND id <> $4
-        AND stopped_at IS NULL AND starts_at < $3::timestamptz AND ends_at > $2::timestamptz`,
+        AND stopped_at IS NULL AND ($3::timestamptz IS NULL OR starts_at < $3::timestamptz) AND (ends_at IS NULL OR ends_at > $2::timestamptz)`,
         [input.productId, input.startsAt, input.endsAt, id],
       );
       if (overlap.rowCount)
@@ -442,7 +445,7 @@ export class AdsService {
               OR (p.is_active AND (NOT p.track_stock OR p.stock_milli > 0)))
          AND (a.kind = 'custom' OR EXISTS (
            SELECT 1 FROM product_discounts current_discount WHERE current_discount.product_id = p.id
-             AND current_discount.stopped_at IS NULL AND current_discount.starts_at <= now() AND current_discount.ends_at > now()
+             AND current_discount.stopped_at IS NULL AND current_discount.starts_at <= now() AND (current_discount.ends_at IS NULL OR current_discount.ends_at > now())
          ) OR NOT COALESCE((SELECT previous.hide_ad_after FROM product_discounts previous
            WHERE previous.product_id = p.id AND previous.stopped_at IS NULL AND previous.ends_at <= now()
            ORDER BY previous.ends_at DESC, previous.created_at DESC, previous.id DESC LIMIT 1), false))
@@ -617,7 +620,7 @@ export class AdsService {
     );
     if (!r.rows[0]) throw notFound('Product');
     const scheduled = await db.query(
-      'SELECT 1 FROM product_discounts WHERE product_id = $1 AND stopped_at IS NULL AND ends_at > now()',
+      'SELECT 1 FROM product_discounts WHERE product_id = $1 AND stopped_at IS NULL AND (ends_at IS NULL OR ends_at > now())',
       [productId],
     );
     if (scheduled.rowCount)

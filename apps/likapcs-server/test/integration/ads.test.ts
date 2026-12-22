@@ -1251,4 +1251,65 @@ describe('ads: curated customer-screen slideshow and promo prices', () => {
     ]);
     expect((await feed()).find((item) => item.id === ad.id)?.priceCents).toBe(300);
   });
+  it('allows an owner-controlled open-ended discount that lasts until stopped', async () => {
+    const product = (
+      await call<ProductSummary>(owner.token, 'POST', '/products', {
+        name: 'Manual discount test',
+        sellingPriceCents: 200,
+        purchaseCostCents: 80,
+        initialStockMilli: 10000,
+      })
+    ).body;
+    const startsAt = new Date(Date.now() - 60_000).toISOString();
+    const discount = await call<{ id: string }>(owner.token, 'POST', '/discounts', {
+      productId: product.id,
+      priceCents: 125,
+      startsAt,
+      endsAt: null,
+    });
+    expect(discount.status).toBe(201);
+    const list = await call<{ items: { id: string; endsAt: string | null; state: string }[] }>(
+      owner.token,
+      'GET',
+      `/discounts?productId=${product.id}`,
+    );
+    expect(list.body.items).toMatchObject([
+      { id: discount.body.id, endsAt: null, state: 'active' },
+    ]);
+    expect(
+      (await call<ProductSummary>(owner.token, 'GET', `/products/${product.id}`)).body
+        .promoPriceCents,
+    ).toBe(125);
+    expect(
+      (
+        await call(owner.token, 'POST', '/discounts', {
+          productId: product.id,
+          priceCents: 100,
+          startsAt: new Date(Date.now() + 60000).toISOString(),
+          endsAt: new Date(Date.now() + 120000).toISOString(),
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await call(owner.token, 'PATCH', `/discounts/${discount.body.id}`, {
+          productId: product.id,
+          priceCents: 110,
+          startsAt,
+          endsAt: null,
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await call<ProductSummary>(owner.token, 'GET', `/products/${product.id}`)).body
+        .promoPriceCents,
+    ).toBe(110);
+    expect((await call(owner.token, 'POST', `/discounts/${discount.body.id}/stop`)).status).toBe(
+      204,
+    );
+    expect(
+      (await call<ProductSummary>(owner.token, 'GET', `/products/${product.id}`)).body
+        .promoPriceCents,
+    ).toBeNull();
+  });
 });

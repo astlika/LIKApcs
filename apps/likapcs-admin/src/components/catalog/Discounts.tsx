@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ProductSummary } from '@likapcs/shared';
+import type { AdSummary, ProductSummary } from '@likapcs/shared';
 import { api, ApiError } from '../../lib/api';
 import { useFormat } from '../../lib/format';
 import { useI18n } from '../../i18n';
@@ -14,7 +14,7 @@ type Discount = {
   priceCents: number;
   regularPriceCents: number;
   startsAt: string;
-  endsAt: string;
+  endsAt: string | null;
   hideAdAfter: boolean;
   state: 'active' | 'planned' | 'ended' | 'stopped';
 };
@@ -45,6 +45,12 @@ const words = {
     confirm: 'A dëshiron ta ndalosh këtë zbritje?',
     regular: 'Çmimi normal',
     hideAd: 'Fshihe reklamën kur të përfundojë zbritja',
+    manual: 'Pa datë mbarimi — derisa ta heq unë',
+    endOptional: 'Mbarimi (opsional)',
+    remove: 'Hiq zbritjen',
+    removeLegacy: 'Hiq zbritjen e vjetër të reklamës',
+    removed: 'Zbritja u hoq.',
+    legacy: 'Zbritje e vendosur te reklama',
   },
   en: {
     title: 'Product discounts',
@@ -71,6 +77,12 @@ const words = {
     confirm: 'Stop this discount?',
     regular: 'Regular price',
     hideAd: 'Hide the advertisement when the discount ends',
+    manual: 'No end date — until I remove it',
+    endOptional: 'End (optional)',
+    remove: 'Remove discount',
+    removeLegacy: 'Remove old advertisement discount',
+    removed: 'Discount removed.',
+    legacy: 'Discount set on the advertisement',
   },
 };
 
@@ -132,7 +144,7 @@ export function DiscountsCard({ canManage }: { canManage: boolean }) {
                   <br />
                   <small>
                     {new Date(d.startsAt).toLocaleString(language)} –{' '}
-                    {new Date(d.endsAt).toLocaleString(language)}
+                    {d.endsAt ? new Date(d.endsAt).toLocaleString(language) : w.manual}
                   </small>
                 </span>
                 {canManage && (d.state === 'active' || d.state === 'planned') && (
@@ -194,7 +206,7 @@ export function DiscountDialog({
   );
   const [now, setNow] = useState(!discount);
   const [start, setStart] = useState(discount ? localDate(discount.startsAt) : '');
-  const [end, setEnd] = useState(discount ? localDate(discount.endsAt) : '');
+  const [end, setEnd] = useState(discount?.endsAt ? localDate(discount.endsAt) : '');
   const [error, setError] = useState<string | null>(null);
   const [hideAdAfter, setHideAdAfter] = useState(discount?.hideAdAfter ?? false);
   const regular = product.sellingPriceCents;
@@ -207,19 +219,17 @@ export function DiscountDialog({
     cents >= 0 &&
     cents < regular &&
     Number.isFinite(startMs) &&
-    Number.isFinite(endMs) &&
-    endMs > startMs &&
-    endMs > Date.now();
+    (!end || (Number.isFinite(endMs) && endMs > startMs && endMs > Date.now()));
   const save = useMutation({
     mutationFn: () =>
       api(discount ? `/discounts/${discount.id}` : '/discounts', {
         method: discount ? 'PATCH' : 'POST',
         body: {
           productId: product.id,
-          hideAdAfter,
+          hideAdAfter: Boolean(end) && hideAdAfter,
           priceCents: cents,
           startsAt: new Date(startMs).toISOString(),
-          endsAt: new Date(endMs).toISOString(),
+          endsAt: end ? new Date(endMs).toISOString() : null,
         },
       }),
     onSuccess: () => {
@@ -306,7 +316,7 @@ export function DiscountDialog({
             )}
           </Field>
         )}
-        <Field label={w.end}>
+        <Field label={w.endOptional}>
           {(id) => (
             <Input
               id={id}
@@ -316,14 +326,17 @@ export function DiscountDialog({
             />
           )}
         </Field>
-        <label>
-          <input
-            type="checkbox"
-            checked={hideAdAfter}
-            onChange={(e) => setHideAdAfter(e.target.checked)}
-          />{' '}
-          {w.hideAd}
-        </label>
+        {!end && <p className="faint">{w.manual}</p>}
+        {end && (
+          <label>
+            <input
+              type="checkbox"
+              checked={hideAdAfter}
+              onChange={(e) => setHideAdAfter(e.target.checked)}
+            />{' '}
+            {w.hideAd}
+          </label>
+        )}
         {Number.isFinite(cents) && cents >= 0 && cents < regular && (
           <p>
             {w.saving}: <strong>{fmt.money(regular - cents)}</strong>
@@ -336,5 +349,131 @@ export function DiscountDialog({
         {error && <Alert tone="danger">{error}</Alert>}
       </div>
     </Dialog>
+  );
+}
+
+/** Product-row control: create, modify or remove a specific current or planned price. */
+export function ProductDiscountManager({
+  product,
+  onClose,
+}: {
+  product: ProductSummary;
+  onClose: () => void;
+}) {
+  const { language } = useI18n();
+  const w = words[language];
+  const fmt = useFormat();
+  const toast = useToast();
+  const qc = useQueryClient();
+  const [draft, setDraft] = useState<Discount | 'new' | null>(null);
+  const discounts = useQuery({
+    queryKey: ['discounts', product.id],
+    queryFn: () => api<{ items: Discount[] }>('/discounts', { query: { productId: product.id } }),
+  });
+  const ads = useQuery({ queryKey: ['ads'], queryFn: () => api<{ items: AdSummary[] }>('/ads') });
+  const legacy = ads.data?.items.find(
+    (ad) => ad.productId === product.id && ad.promoPriceCents !== null,
+  );
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['discounts'] });
+    void qc.invalidateQueries({ queryKey: ['products'] });
+    void qc.invalidateQueries({ queryKey: ['ads'] });
+  };
+  const remove = useMutation({
+    mutationFn: (target: { id: string; legacy: boolean }) =>
+      target.legacy
+        ? api(`/ads/${target.id}`, { method: 'PATCH', body: { promoPriceCents: null } })
+        : api(`/discounts/${target.id}/stop`, { method: 'POST' }),
+    onSuccess: () => {
+      refresh();
+      toast.success(w.removed);
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : w.error),
+  });
+  const rows =
+    discounts.data?.items.filter((item) => item.state === 'active' || item.state === 'planned') ??
+    [];
+  return (
+    <>
+      <Dialog
+        open
+        onClose={onClose}
+        title={`${w.title} · ${product.name}`}
+        description={w.hint}
+        footer={<Button onClick={onClose}>{w.cancel}</Button>}
+      >
+        <div className="stack">
+          <p>
+            {w.regular}: <strong>{fmt.money(product.sellingPriceCents)}</strong>
+          </p>
+          {(discounts.isLoading || ads.isLoading) && <span>...</span>}
+          {(discounts.isError || ads.isError) && <Alert tone="danger">{w.error}</Alert>}
+          {legacy && (
+            <div className="stack">
+              <span>
+                {w.legacy}: <strong>{fmt.money(legacy.promoPriceCents!)}</strong>
+              </span>
+              <Button
+                disabled={remove.isPending}
+                onClick={() => {
+                  if (window.confirm(w.confirm)) remove.mutate({ id: legacy.id, legacy: true });
+                }}
+              >
+                {w.removeLegacy}
+              </Button>
+            </div>
+          )}
+          {rows.map((d) => (
+            <div key={d.id} className="stack" style={{ gap: 6 }}>
+              <span>
+                <strong>{fmt.money(d.priceCents)}</strong> · {w[d.state]} ·{' '}
+                {new Date(d.startsAt).toLocaleString(language)} –{' '}
+                {d.endsAt ? new Date(d.endsAt).toLocaleString(language) : w.manual}
+              </span>
+              <div className="row" style={{ gap: 6 }}>
+                <Button size="sm" onClick={() => setDraft(d)}>
+                  {w.edit}
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={remove.isPending}
+                  onClick={() => {
+                    if (window.confirm(w.confirm)) remove.mutate({ id: d.id, legacy: false });
+                  }}
+                >
+                  {w.remove}
+                </Button>
+              </div>
+            </div>
+          ))}
+          {!legacy && rows.length === 0 && !discounts.isLoading && !ads.isLoading && (
+            <span className="faint">{w.empty}</span>
+          )}
+          <Button
+            variant="primary"
+            disabled={
+              Boolean(legacy) ||
+              discounts.isLoading ||
+              ads.isLoading ||
+              discounts.isError ||
+              ads.isError
+            }
+            onClick={() => setDraft('new')}
+          >
+            {w.new}
+          </Button>
+        </div>
+      </Dialog>
+      {draft && (
+        <DiscountDialog
+          product={product}
+          discount={draft === 'new' ? undefined : draft}
+          onClose={() => {
+            setDraft(null);
+            refresh();
+          }}
+        />
+      )}
+    </>
   );
 }

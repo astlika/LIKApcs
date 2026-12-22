@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+## [0.42.12] - 2026-11-11
+
+### Changed
+
+- Product rows have a visible discount control to create, edit or remove a chosen active or planned discount, including removal of an older ad-linked promotion. A discount may be scheduled with an end time or left open until manually stopped. The server enforces a single non-overlapping price period and preserves existing order and offline-sale snapshots.
+- Migration 0071 permits discounts without an end date. Backups made after this migration require this version or newer. Update the main PC before gaming clients; physical Windows and in-game testing remain outstanding.
+
 ## [0.42.11] - 2026-11-11
 
 ### Added

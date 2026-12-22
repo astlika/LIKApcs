@@ -47,7 +47,7 @@ import {
   InternetAccessLoadDialog,
 } from '../components/catalog/InternetAccess';
 import { OfferDialog, OffersCard, type OfferDraft } from '../components/catalog/Offers';
-import { DiscountsCard, DiscountDialog } from '../components/catalog/Discounts';
+import { DiscountsCard, ProductDiscountManager } from '../components/catalog/Discounts';
 import { useBarcodeScanner } from '../lib/scanner';
 import { useI18n } from '../i18n';
 import { useAuth } from '../state/auth';
@@ -370,12 +370,11 @@ export function ProductsPage() {
                         <Button
                           size="sm"
                           variant="ghost"
-                          icon
                           onClick={() => setDiscountProduct(p)}
                           aria-label={language === 'sq' ? 'Vendos në zbritje' : 'Schedule discount'}
                           title={language === 'sq' ? 'Vendos në zbritje' : 'Schedule discount'}
                         >
-                          <Tag size={14} />
+                          <Tag size={14} /> {language === 'sq' ? 'Zbritja' : 'Discount'}
                         </Button>
                       )}
                       {canManage && p.isActive && p.kind !== 'internet_access' && (
@@ -475,7 +474,10 @@ export function ProductsPage() {
         />
       )}
       {discountProduct && (
-        <DiscountDialog product={discountProduct} onClose={() => setDiscountProduct(null)} />
+        <ProductDiscountManager
+          product={discountProduct}
+          onClose={() => setDiscountProduct(null)}
+        />
       )}
       {offerDraft && <OfferDialog draft={offerDraft} onClose={() => setOfferDraft(null)} />}
     </>
