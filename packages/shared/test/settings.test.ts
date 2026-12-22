@@ -19,6 +19,19 @@ describe('settings schema', () => {
     }
   });
 
+  it('distributes opt-in session advertising settings and rejects unsafe intervals', () => {
+    expect(SETTING_DEFAULTS['client.session_ad'].enabled).toBe(false);
+    expect(CLIENT_DISPLAY_SETTING_KEYS).toContain('client.session_ad');
+    expect(clientDisplayFromSettings(SETTING_DEFAULTS).sessionAd).toEqual(
+      SETTING_DEFAULTS['client.session_ad'],
+    );
+    expect(() =>
+      validateSettingsPatch({
+        'client.session_ad': { ...SETTING_DEFAULTS['client.session_ad'], seconds: 1 },
+      }),
+    ).toThrow();
+  });
+
   it('accepts valid patches and rejects unknown keys / invalid values', () => {
     expect(
       validateSettingsPatch({ 'business.name': 'Arena X', 'tax.default_rate_bp': 800 }),

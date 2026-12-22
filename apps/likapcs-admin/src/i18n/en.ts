@@ -1120,6 +1120,13 @@ export const en = {
     imageFromLink: 'From link',
     imageLinkPlaceholder: 'https://…/photo.jpg',
     imageLinkApply: 'Fetch',
+    backgroundTry: 'Try removing background',
+    backgroundHint:
+      'For plain backgrounds. Check the result: parts of the product may be removed. The original is unchanged.',
+    backgroundPreview: 'Preview without background',
+    backgroundDownload: 'Download PNG',
+    backgroundError:
+      'This picture could not be processed here. Try a local PNG or JPEG under 12 MB.',
     imageRemove: 'Remove picture',
     imageSaved: 'Picture saved.',
     imageRemoved: 'Picture removed.',
@@ -1895,6 +1902,15 @@ export const en = {
     },
     client: {
       dragWidget: 'Drag the widget on the screen or use the arrow keys, then press Save.',
+      sessionAdTitle: 'Session advertising',
+      sessionAdHint:
+        'Active image ads from Ads. Click-through; exclusive fullscreen games may hide it.',
+      sessionAdEnable: 'Show ads during sessions',
+      sessionAdSize: 'Size',
+      sessionAdInterval: 'Change every (seconds)',
+      sessionAdDark: 'Dark background',
+      sessionAdName: 'Show name',
+      sessionAdPrice: 'Show price',
       widgetTitle: 'Countdown widget',
       widgetHint: 'The small always-on-top window the customer sees during a session.',
       widgetStyle: 'Design',

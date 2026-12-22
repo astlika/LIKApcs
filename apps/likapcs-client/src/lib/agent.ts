@@ -394,6 +394,10 @@ export class Agent {
   private ads: ClientAdItem[] = [];
   private adAlbums: ClientAdAlbum[] = [];
   private adsLoadedAt = 0;
+  /** A timed-out feed must never leave stale promotional prices on screen. */
+  adsFresh(): boolean {
+    return this.adsLoadedAt > 0 && Date.now() - this.adsLoadedAt < ADS_REFRESH_MS + 15_000;
+  }
   private adsLoading = false;
   /** Server-announced instant the slideshow changes by itself (a promo or schedule starts/ends). */
   private adsNextChangeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1353,8 +1357,9 @@ export class Agent {
   /** The owner's ads (Admin › Ads) for the lock screen; refreshed on connect, on `server.display`, every 10 min. */
   private refreshAds(force = false): void {
     const { pairing, state } = this.snapshot;
-    if (!pairing || !state.display?.ads.enabled) {
-      if (!state.display?.ads.enabled && this.ads.length > 0) this.setAds([], []);
+    if (!pairing || !(state.display?.ads.enabled || state.display?.sessionAd?.enabled)) {
+      if (!(state.display?.ads.enabled || state.display?.sessionAd?.enabled) && this.ads.length > 0)
+        this.setAds([], []);
       return;
     }
     if (this.adsLoading || (!force && Date.now() - this.adsLoadedAt < ADS_REFRESH_MS)) return;
@@ -1408,6 +1413,8 @@ export class Agent {
     this.adsNextChangeTimer = setTimeout(
       () => {
         this.adsNextChangeTimer = null;
+        // At a schedule boundary the cached price/slide is no longer trustworthy.
+        this.setAds([], []);
         this.refreshAds(true);
       },
       Math.max(1000, delay),
@@ -1935,7 +1942,7 @@ export class Agent {
     const now = this.clock.now();
     const { state } = this.snapshot;
     // 0.19.3: keep the lock-screen ads fresh (stock changes do not push to PCs).
-    if (state.mode === 'locked' && this.snapshot.phase.phase === 'online') this.refreshAds();
+    if (this.snapshot.phase.phase === 'online') this.refreshAds();
     let next = state;
     if (state.session && sessionView(state.session, now).expired) {
       next = { ...state, mode: 'locked', session: null };

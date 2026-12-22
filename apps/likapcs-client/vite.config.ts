@@ -34,6 +34,7 @@ export default defineConfig({
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
         // Black cover page for secondary monitors while the PC is locked (opened by src-tauri).
         cover: fileURLToPath(new URL('./cover.html', import.meta.url)),
+        sessionAd: fileURLToPath(new URL('./session-ad.html', import.meta.url)),
       },
     },
   },

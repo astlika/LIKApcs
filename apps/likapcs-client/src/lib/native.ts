@@ -533,3 +533,17 @@ export function randomToken(bytes = 32): string {
     .replace(/\//g, '_')
     .replace(/=+$/, '');
 }
+
+/** Serialize changes so an old asynchronous show cannot arrive after a newer hide. */
+let sessionAdQueue: Promise<void> = Promise.resolve();
+export function updateSessionAd(payload: unknown | null): Promise<void> {
+  if (!isDesktopApp()) return Promise.resolve();
+  sessionAdQueue = sessionAdQueue.then(async () => {
+    try {
+      await invoke('update_session_ad', { payload });
+    } catch {
+      /* unavailable click-through */
+    }
+  });
+  return sessionAdQueue;
+}

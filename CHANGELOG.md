@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+### Added
+
+- An opt-in experimental right-side session promotion using active, in-stock product ads from existing ad albums. Shows product image, name and current/old prices with size, rotation, background and label options; hides on disconnection or stale feed. It is a separate click-through window, not a guarantee over exclusive fullscreen games. Requires physical Windows/CS2 verification. Product selection and schedules use the existing Ads page. Placement, per-station configuration, custom duration per ad, animation and extra image controls are not yet implemented.
+- A local plain-background removal preview and PNG download in the product editor; original image is unchanged. This is a simple edge-colour method, not AI, and can remove parts of a product. GIF and some cross-origin images cannot be processed. Physical Windows download remains unverified.
+
+### Changed
+
+- Client screen settings collapse the countdown section and keep the Settings save/discard controls sticky while scrolling.
+
 ### Changed
 
 - The session preview can drag the widget to a normalized position within the screen work area; station-specific corner overrides remain in effect. Selecting a corner resets the custom position. Updated clients are required; physical Windows and fullscreen-game positioning still needs verification.

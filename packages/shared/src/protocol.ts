@@ -394,6 +394,15 @@ export interface ClientDisplayConfig {
   ordersLocked: boolean;
   /** 0.11.0: the prepaid balance is in use — the PC shows the customer's balance (even 0.00). */
   wallet: boolean;
+  /** Optional small click-through promotion during an active session. */
+  sessionAd?: {
+    enabled: boolean;
+    size: 'small' | 'normal' | 'large';
+    seconds: number;
+    background: 'transparent' | 'dark';
+    showName: boolean;
+    showPrice: boolean;
+  };
   ads: {
     enabled: boolean;
     layout: ClientAdsLayout;

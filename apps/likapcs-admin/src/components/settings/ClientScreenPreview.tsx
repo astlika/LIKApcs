@@ -231,6 +231,20 @@ export function ClientScreenPreview({
       ref={desktopRef}
     >
       <div className="csp__wallpaper" />
+      {display.sessionAd?.enabled && (
+        <div
+          className={`csp__session-ad csp__session-ad--${display.sessionAd.size} ${display.sessionAd.background === 'dark' ? 'csp__session-ad--dark' : ''}`}
+        >
+          <Photo hue={4} />
+          {display.sessionAd.showName && <b>Coca-Cola</b>}
+          {display.sessionAd.showPrice && (
+            <>
+              <strong>{money(120)}</strong>
+              <s>{money(150)}</s>
+            </>
+          )}
+        </div>
+      )}
       <div
         style={{
           ...cornerStyle,

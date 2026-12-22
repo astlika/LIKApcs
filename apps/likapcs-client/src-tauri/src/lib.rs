@@ -44,6 +44,69 @@ struct DeviceIdentity {
     os_info: String,
 }
 
+/// Data for a separate click-through promotion window. The window never receives credentials.
+struct SessionAdState {
+    payload: Mutex<Option<serde_json::Value>>,
+    creating: AtomicBool,
+}
+
+#[tauri::command]
+fn session_ad_data(state: tauri::State<'_, SessionAdState>) -> Option<serde_json::Value> {
+    state.payload.lock().ok().and_then(|data| data.clone())
+}
+
+#[tauri::command]
+async fn update_session_ad(app: AppHandle, state: tauri::State<'_, SessionAdState>, payload: Option<serde_json::Value>) -> Result<(), String> {
+    *state.payload.lock().map_err(|_| "ad state poisoned")? = payload;
+    let mut window = app.get_webview_window("session-ad");
+    let enabled = state.payload.lock().map_err(|_| "ad state poisoned")?.is_some();
+    if !enabled {
+        if let Some(w) = window { let _ = w.hide(); }
+        return Ok(());
+    }
+    if window.is_none() {
+        if state.creating.swap(true, Ordering::SeqCst) { return Ok(()); }
+        let built = WebviewWindowBuilder::new(&app, "session-ad", WebviewUrl::App("session-ad.html".into()))
+            .title("LIKApcs")
+            .decorations(false).resizable(false).always_on_top(true).skip_taskbar(true)
+            .transparent(true).shadow(false).visible(false).focused(false)
+            .inner_size(200.0, 220.0).build();
+        state.creating.store(false, Ordering::SeqCst);
+        window = Some(built.map_err(|e| e.to_string())?);
+    }
+    let w = window.ok_or("ad window missing")?;
+    // Fail closed: if click-through cannot be enabled, never cover the customer's input.
+    if let Err(e) = w.set_ignore_cursor_events(true) { let _ = w.hide(); return Err(e.to_string()); }
+    let current = state.payload.lock().map_err(|_| "ad state poisoned")?.clone();
+    let kiosk_locked = app.state::<KioskState>().locked.load(Ordering::SeqCst);
+    let overlay = app.state::<WidgetState>().overlay.load(Ordering::SeqCst);
+    let Some(value) = current.filter(|_| !kiosk_locked && overlay) else { let _ = w.hide(); return Ok(()); };
+    let size = value.get("config").and_then(|v| v.get("size")).and_then(|v| v.as_str()).unwrap_or("normal");
+    let (width, height) = match size { "small" => (140.0, 160.0), "large" => (270.0, 300.0), _ => (200.0, 220.0) };
+    let _ = w.set_size(LogicalSize::new(width, height));
+    if let Some(main) = app.get_webview_window("main") {
+        if let Ok(Some(monitor)) = main.current_monitor() {
+            let scale = monitor.scale_factor();
+            let area = monitor.work_area();
+            let pos = area.position.to_logical::<f64>(scale);
+            let dim = area.size.to_logical::<f64>(scale);
+            let x = pos.x + (dim.width - width - 16.0).max(0.0);
+            let y = pos.y + ((dim.height - height) / 2.0).max(0.0);
+            let _ = w.set_position(LogicalPosition::new(x, y));
+        }
+    }
+    let _ = w.emit("session-ad-update", value);
+    // Serialize the final visibility change with lock/panel transitions.
+    let guard = state.payload.lock().map_err(|_| "ad state poisoned")?;
+    if guard.is_none() || app.state::<KioskState>().locked.load(Ordering::SeqCst)
+        || !app.state::<WidgetState>().overlay.load(Ordering::SeqCst) {
+        let _ = w.hide();
+        return Ok(());
+    }
+    w.show().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 struct KioskState {
     locked: Arc<AtomicBool>,
 }
@@ -1427,7 +1490,15 @@ async fn set_window_mode(app: AppHandle, mode: String) -> Result<(), String> {
     let window = app.get_webview_window("main").ok_or("main window missing")?;
     let locked = app.state::<KioskState>().locked.clone();
     let widget = app.state::<WidgetState>();
-    let was_widget = widget.overlay.swap(mode == "overlay", Ordering::SeqCst);
+    let was_widget = {
+        let ad_state = app.state::<SessionAdState>();
+        let _guard = ad_state.payload.lock().map_err(|_| "ad state poisoned")?;
+        let old = widget.overlay.swap(mode == "overlay", Ordering::SeqCst);
+        if mode != "overlay" {
+            if let Some(ad) = app.get_webview_window("session-ad") { let _ = ad.hide(); }
+        }
+        old
+    };
     match mode.as_str() {
         "locked" => {
             locked.store(true, Ordering::SeqCst);
@@ -1722,6 +1793,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .manage(KioskState { locked: locked.clone() })
+        .manage(SessionAdState { payload: Mutex::new(None), creating: AtomicBool::new(false) })
         .manage(WebviewReady(AtomicBool::new(false)))
         .manage(PanelAnchor(Mutex::new(None)))
         // Cheap handle only — the sysinfo/WMI workers start lazily on their own threads
@@ -1763,6 +1835,8 @@ pub fn run() {
             restore_desktop_wallpaper,
             discover_servers,
             set_window_mode,
+            session_ad_data,
+            update_session_ad,
             power_action,
             set_system_volume,
             launch_cs2,

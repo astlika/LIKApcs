@@ -23,6 +23,7 @@ import {
   setBlockWinInGames,
   reportWebviewReady,
   setWidgetLayout,
+  updateSessionAd,
   widgetWindowSizeOk,
   type TrayLabels,
 } from './lib/native';
@@ -224,6 +225,36 @@ export function App() {
   useEffect(() => {
     agent.setTrayLabels(trayLabelsFor);
   }, []);
+
+  const sessionAd = snap.state.display?.sessionAd;
+  const adVisible = Boolean(
+    sessionAd?.enabled &&
+    snap.state.mode === 'session' &&
+    snap.state.session?.status === 'active' &&
+    snap.windowMode === 'overlay' &&
+    snap.phase.phase === 'online' &&
+    agent.adsFresh(),
+  );
+  const adConfig = JSON.stringify(sessionAd ?? null);
+  useEffect(() => {
+    const config = JSON.parse(adConfig) as typeof sessionAd;
+    const items = snap.ads.filter((item) => item.kind === 'product' && item.imageUrl);
+    if (!adVisible || !config || !items.length) {
+      void updateSessionAd(null);
+      return;
+    }
+    const payload = {
+      items,
+      config,
+      currency: snap.state.display?.currency ?? 'EUR',
+      language: snap.state.language,
+      serverOffset: agent.getSnapshot().serverNowMs - Date.now(),
+    };
+    void updateSessionAd(payload);
+    // The native fullscreen-to-overlay transition can complete after the React state change.
+    const retry = window.setTimeout(() => void updateSessionAd(payload), 700);
+    return () => window.clearTimeout(retry);
+  }, [adVisible, adConfig, snap.ads, snap.state.display?.currency, snap.state.language]);
 
   // Widget design / footprint / corner chosen by the owner → native window (moves live during a
   // session). A design without room for words gives way to the classic card while a staff notice,

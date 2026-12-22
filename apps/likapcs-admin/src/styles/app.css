@@ -3818,6 +3818,35 @@ tr:hover .debt-cell .btn,
   color: var(--danger, #ef4444);
 }
 
+/* Settings actions stay available while the settings page scrolls. */
+.settings-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding: 12px 0;
+  background: var(--bg-app);
+}
+.settings-widget__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 16px;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.settings-widget__toggle .card__title,
+.settings-widget__toggle .card__subtitle {
+  display: block;
+}
+.settings-widget__toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+
 /* ─── Settings → Client screen ──────────────────────────────────────────────── */
 .card__heading {
   min-width: 0;
@@ -3840,7 +3869,7 @@ tr:hover .debt-cell .btn,
 }
 .client-screen__preview {
   position: sticky;
-  top: 12px;
+  top: 82px;
   display: grid;
   gap: 10px;
 }
@@ -4218,6 +4247,40 @@ tr:hover .debt-cell .btn,
   background:
     radial-gradient(40% 60% at 70% 40%, rgba(99, 102, 241, 0.25), transparent 70%),
     linear-gradient(160deg, #1e293b, #0f172a);
+}
+.csp__session-ad {
+  position: absolute;
+  right: 2%;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 15%;
+  height: 42%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  text-shadow: 0 1px 3px black;
+}
+.csp__session-ad--small {
+  width: 10%;
+  height: 32%;
+}
+.csp__session-ad--large {
+  width: 21%;
+  height: 52%;
+}
+.csp__session-ad--dark {
+  background: rgba(8, 12, 20, 0.8);
+  border-radius: 6px;
+}
+.csp__session-ad .csp-photo {
+  width: 50%;
+  height: 50%;
+  border-radius: 30%;
+}
+.csp__session-ad s {
+  color: #ff6262;
 }
 /* ─── Ads (Admin › Ads) ─────────────────────────────────────────────────────── */
 .ads-master {

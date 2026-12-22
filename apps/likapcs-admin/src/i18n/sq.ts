@@ -1132,6 +1132,13 @@ export const sq: Dictionary = {
     imageFromLink: 'Nga linku',
     imageLinkPlaceholder: 'https://…/foto.jpg',
     imageLinkApply: 'Merre',
+    backgroundTry: 'Provo të heqësh sfondin',
+    backgroundHint:
+      'Për sfond njëngjyrësh. Kontrolloje rezultatin: produkti mund të humbasë pjesë. Origjinali nuk ndryshohet.',
+    backgroundPreview: 'Parapamja pa sfond',
+    backgroundDownload: 'Shkarko PNG',
+    backgroundError:
+      'Fotoja nuk mund të përpunohet në këtë pajisje. Provo një PNG ose JPEG lokal deri në 12 MB.',
     imageRemove: 'Hiq foton',
     imageSaved: 'Fotoja u ruajt.',
     imageRemoved: 'Fotoja u hoq.',
@@ -1905,6 +1912,15 @@ export const sq: Dictionary = {
     client: {
       dragWidget:
         'Tërhiqeni widget-in në ekran me maus ose përdorni shigjetat, pastaj shtypni Ruaj.',
+      sessionAdTitle: 'Reklama gjatë seancës',
+      sessionAdHint:
+        'Reklamat aktive me foto nga faqja Reklama. Nuk kap klikimet; disa lojëra ekskluzive mund ta fshehin.',
+      sessionAdEnable: 'Shfaq reklamat gjatë seancës',
+      sessionAdSize: 'Madhësia',
+      sessionAdInterval: 'Ndërro çdo (sekonda)',
+      sessionAdDark: 'Sfond i errët',
+      sessionAdName: 'Shfaq emrin',
+      sessionAdPrice: 'Shfaq çmimin',
       widgetTitle: 'Widget-i i numërimit',
       widgetHint: 'Dritarja e vogël gjithmonë sipër që klienti e sheh gjatë seancës.',
       widgetStyle: 'Dizajni',

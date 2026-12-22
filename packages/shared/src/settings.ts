@@ -323,6 +323,16 @@ export const SETTING_SCHEMAS = {
   /** Lock screen title: the brand ("LIKApcs") or the station code ("PC 01"). */
   'client.lock_title': z.enum(CLIENT_LOCK_TITLES),
   /** Lock-screen slideshow of in-stock products with photos. */
+  'client.session_ad': z
+    .object({
+      enabled: z.boolean(),
+      size: z.enum(['small', 'normal', 'large']),
+      seconds: z.number().int().min(3).max(120),
+      background: z.enum(['transparent', 'dark']),
+      showName: z.boolean(),
+      showPrice: z.boolean(),
+    })
+    .strict(),
   'client.ads_enabled': z.boolean(),
   /** `card` one product at a time; `full` edge-to-edge photo; `grid` a classic box of several. */
   'client.ads_layout': z.enum(CLIENT_ADS_LAYOUTS),
@@ -487,6 +497,14 @@ export const SETTING_DEFAULTS: SettingsMap = {
   'client.voice_chime': true,
   'client.voice_custom': {},
   'client.lock_title': 'brand',
+  'client.session_ad': {
+    enabled: false,
+    size: 'normal',
+    seconds: 12,
+    background: 'transparent',
+    showName: true,
+    showPrice: true,
+  },
   'client.ads_enabled': false,
   'client.ads_layout': 'card',
   'client.ads_transition': 'slide-left',
@@ -574,6 +592,7 @@ export const PUBLIC_SETTING_KEYS: readonly SettingKey[] = [
   'client.widget_hide_in_games',
   'client.block_win_in_games',
   'client.lock_title',
+  'client.session_ad',
   'client.ads_enabled',
   'client.ads_layout',
   'client.ads_transition',
@@ -651,6 +670,7 @@ export const CLIENT_DISPLAY_SETTING_KEYS: readonly SettingKey[] = [
   'client.voice_chime',
   'client.voice_custom',
   'client.lock_title',
+  'client.session_ad',
   'client.ads_enabled',
   'client.ads_layout',
   'client.ads_transition',
@@ -712,6 +732,7 @@ export function clientDisplayFromSettings(settings: SettingsMap): ClientDisplayC
     ordersNote: settings['orders.allow_note'],
     ordersLocked: settings['orders.enabled'] && settings['orders.locked_screen'],
     wallet: settings['wallet.enabled'],
+    sessionAd: settings['client.session_ad'],
     ads: {
       enabled: settings['client.ads_enabled'],
       layout: settings['client.ads_layout'],
