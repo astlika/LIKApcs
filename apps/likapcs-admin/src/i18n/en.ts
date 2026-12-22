@@ -860,6 +860,7 @@ export const en = {
     weekdays: { 1: 'Mon', 2: 'Tue', 3: 'Wed', 4: 'Thu', 5: 'Fri', 6: 'Sat', 7: 'Sun' },
   },
   pos: {
+    priceChanged: 'Price changed. Remove the affected product and add it again before payment.',
     offlineDeviceAsk: 'Enter this PC’s number for offline sales (e.g. PC2):',
     offlineDeviceLabel: 'PC number',
     offlineDeviceInvalid: 'The PC number must look like PC2',

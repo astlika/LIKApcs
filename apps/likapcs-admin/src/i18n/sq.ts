@@ -873,6 +873,7 @@ export const sq: Dictionary = {
     weekdays: { 1: 'Hën', 2: 'Mar', 3: 'Mër', 4: 'Enj', 5: 'Pre', 6: 'Sht', 7: 'Die' },
   },
   pos: {
+    priceChanged: 'Çmimi ndryshoi. Hiqe produktin nga shporta dhe shtoje përsëri para pagesës.',
     offlineDeviceAsk: 'Shkruani numrin e kësaj PC-je për shitjet offline (p.sh. PC2):',
     offlineDeviceLabel: 'Numri i PC-së',
     offlineDeviceInvalid: 'Numri i PC-së duhet të jetë si PC2',

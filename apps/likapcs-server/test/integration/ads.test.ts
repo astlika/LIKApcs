@@ -77,8 +77,12 @@ describe('ads: curated customer-screen slideshow and promo prices', () => {
       })
       .then((r) => ({ status: r.statusCode, body: r.body ? (r.json<T>() as T) : (null as T) }));
   };
-  const feed = async () =>
-    (await call<{ items: ClientAdItem[] }>(deviceToken, 'GET', '/client/ads')).body.items;
+  const feed = async () => {
+    const response = await call<{ items: ClientAdItem[] }>(deviceToken, 'GET', '/client/ads');
+    if (response.status !== 200)
+      throw new Error(`Feed ${response.status}: ${JSON.stringify(response.body)}`);
+    return response.body.items;
+  };
   const upload = (url: string, token: string, payload: Buffer) =>
     ctx.app.inject({
       method: 'PUT',
@@ -320,6 +324,34 @@ describe('ads: curated customer-screen slideshow and promo prices', () => {
     });
     expect(live.body.state).toBe('live');
     expect((await feed()).map((i) => i.priceCents)).toEqual([100, 90]);
+  });
+
+  it('reports future date boundaries even when the slide is not yet visible', async () => {
+    const startsAt = new Date(Date.now() + 120_000).toISOString();
+    const endsAt = new Date(Date.now() + 240_000).toISOString();
+    const ad = await call<AdSummary>(owner.token, 'POST', '/ads', {
+      kind: 'custom',
+      title: 'Scheduled boundary',
+      startsAt,
+      endsAt,
+    });
+    expect(ad.status).toBe(201);
+    const future = await call<{ items: ClientAdItem[]; nextChangeAt: string | null }>(
+      deviceToken,
+      'GET',
+      '/client/ads',
+    );
+    expect(future.body.items.some((item) => item.id === ad.body.id)).toBe(false);
+    expect(future.body.nextChangeAt).toBe(startsAt);
+    await call(owner.token, 'PATCH', `/ads/${ad.body.id}`, { startsAt: null });
+    const active = await call<{ items: ClientAdItem[]; nextChangeAt: string | null }>(
+      deviceToken,
+      'GET',
+      '/client/ads',
+    );
+    expect(active.body.items.some((item) => item.id === ad.body.id)).toBe(true);
+    expect(active.body.nextChangeAt).toBe(endsAt);
+    await call(owner.token, 'DELETE', `/ads/${ad.body.id}`);
   });
 
   it('out of stock leaves the screens (state out_of_stock); an archived product is unavailable', async () => {
@@ -644,7 +676,8 @@ describe('ads: curated customer-screen slideshow and promo prices', () => {
       'GET',
       '/client/ads',
     );
-    expect(feedWithMeta.body.nextChangeAt).toBeNull();
+    // The earlier chips promotion has an end date, now included in the feed metadata.
+    expect(feedWithMeta.body.nextChangeAt).toBeTruthy();
     expect((await call(owner.token, 'DELETE', `/ads/${created.body.id}`)).status).toBe(204);
   });
 
@@ -1107,5 +1140,115 @@ describe('ads: curated customer-screen slideshow and promo prices', () => {
 
     // Nothing else changed: the loose slide is still kept in the admin list, just never fed.
     expect((await feed()).map((i) => i.id)).not.toContain(loose.body.id);
+  });
+  it('independent product discounts drive catalogue, POS and the same advertised price', async () => {
+    const product = (
+      await call<ProductSummary>(owner.token, 'POST', '/products', {
+        name: 'Discount test product',
+        sellingPriceCents: 200,
+        purchaseCostCents: 80,
+        initialStockMilli: 10000,
+      })
+    ).body;
+    const album = (
+      await call<AdAlbumSummary>(owner.token, 'POST', '/ads/albums', { name: 'Discount test' })
+    ).body;
+    const ad = (
+      await call<AdSummary>(owner.token, 'POST', '/ads', {
+        kind: 'product',
+        productId: product.id,
+        albumId: album.id,
+      })
+    ).body;
+    const startsAt = new Date(Date.now() - 60_000).toISOString();
+    const endsAt = new Date(Date.now() + 600_000).toISOString();
+    const body = { productId: product.id, priceCents: 125, startsAt, endsAt };
+    expect((await call(cashier.token, 'POST', '/discounts', body)).status).toBe(403);
+    const created = await call<{ id: string }>(owner.token, 'POST', '/discounts', body);
+    expect(created.status).toBe(201);
+    expect((await call(owner.token, 'POST', '/discounts', body)).status).toBe(409);
+    expect(
+      (await call(owner.token, 'PATCH', `/ads/${ad.id}`, { promoPriceCents: 100 })).status,
+    ).toBe(409);
+    const extended = { ...body, endsAt: new Date(Date.now() + 1_200_000).toISOString() };
+    expect(
+      (await call(owner.token, 'PATCH', `/discounts/${created.body.id}`, extended)).status,
+    ).toBe(200);
+    expect(
+      (
+        await call(owner.token, 'PATCH', `/discounts/${created.body.id}`, {
+          ...extended,
+          priceCents: 200,
+        })
+      ).status,
+    ).toBe(400);
+
+    expect(
+      (await call<ProductSummary>(owner.token, 'GET', `/products/${product.id}`)).body
+        .promoPriceCents,
+    ).toBe(125);
+    const slide = (await feed()).find((item) => item.id === ad.id);
+    expect(slide).toMatchObject({ priceCents: 125, oldPriceCents: 200 });
+    const stale = await call(cashier.token, 'POST', '/sales', {
+      items: [{ productId: product.id, quantityMilli: 1000, expectedPriceCents: 200 }],
+      payments: [{ method: 'cash', amountCents: 200 }],
+    });
+    expect(stale.status).toBe(409);
+    const sale = await call<SaleDetail>(cashier.token, 'POST', '/sales', {
+      items: [{ productId: product.id, quantityMilli: 1000 }],
+      payments: [{ method: 'cash', amountCents: 125 }],
+    });
+    expect(sale.status).toBe(201);
+    expect(sale.body.totalCents).toBe(125);
+    expect((await call(owner.token, 'POST', `/discounts/${created.body.id}/stop`)).status).toBe(
+      204,
+    );
+    expect(
+      (await call<ProductSummary>(owner.token, 'GET', `/products/${product.id}`)).body
+        .promoPriceCents,
+    ).toBeNull();
+    expect((await feed()).find((item) => item.id === ad.id)?.priceCents).toBe(200);
+  });
+  it('can hide the product advertisement after the discount ends, or keep it at normal price', async () => {
+    const product = (
+      await call<ProductSummary>(owner.token, 'POST', '/products', {
+        name: 'Expiry test',
+        sellingPriceCents: 300,
+        purchaseCostCents: 100,
+        initialStockMilli: 1000,
+      })
+    ).body;
+    const album = (
+      await call<AdAlbumSummary>(owner.token, 'POST', '/ads/albums', { name: 'Expiry' })
+    ).body;
+    const ad = (
+      await call<AdSummary>(owner.token, 'POST', '/ads', {
+        kind: 'product',
+        productId: product.id,
+        albumId: album.id,
+      })
+    ).body;
+    const created = await call<{ id: string }>(owner.token, 'POST', '/discounts', {
+      productId: product.id,
+      priceCents: 200,
+      hideAdAfter: true,
+      startsAt: new Date(Date.now() - 120000).toISOString(),
+      endsAt: new Date(Date.now() + 60000).toISOString(),
+    });
+    expect(created.status).toBe(201);
+    expect((await feed()).find((item) => item.id === ad.id)?.priceCents).toBe(200);
+    await ctx.pool.query(
+      "UPDATE product_discounts SET ends_at = now() - interval '1 second' WHERE id = $1",
+      [created.body.id],
+    );
+    expect((await feed()).find((item) => item.id === ad.id)).toBeUndefined();
+    expect(
+      (await call<ProductSummary>(owner.token, 'GET', `/products/${product.id}`)).body
+        .promoPriceCents,
+    ).toBeNull();
+    await ctx.pool.query('UPDATE product_discounts SET hide_ad_after = false WHERE id = $1', [
+      created.body.id,
+    ]);
+    expect((await feed()).find((item) => item.id === ad.id)?.priceCents).toBe(300);
   });
 });

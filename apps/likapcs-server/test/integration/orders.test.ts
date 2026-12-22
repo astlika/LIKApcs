@@ -301,6 +301,47 @@ describe('orders from the PC + customer pause / resume', () => {
     await call(owner.token, 'PATCH', '/settings', { 'orders.locked_screen': true });
   });
 
+  it('a scheduled product discount is shown on the PC and the order keeps its agreed price', async () => {
+    const created = await call<{ id: string }>(owner.token, 'POST', '/discounts', {
+      productId: chips.id,
+      priceCents: 75,
+      startsAt: new Date(Date.now() - 60_000).toISOString(),
+      endsAt: new Date(Date.now() + 600_000).toISOString(),
+    });
+    expect(created.status).toBe(201);
+    expect((await menu()).body.items.find((item) => item.productId === chips.id)).toMatchObject({
+      priceCents: 75,
+      oldPriceCents: 100,
+    });
+    const stale = await order({
+      items: [{ productId: chips.id, quantity: 1, expectedPriceCents: 100 }],
+    });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error?.code).toBe('price_changed');
+    const sessionId = (await stationNow()).activeSession!.id;
+    const staleDesk = await call(owner.token, 'POST', `/sessions/${sessionId}/orders`, {
+      items: [{ productId: chips.id, quantity: 1, expectedPriceCents: 100 }],
+    });
+    expect(staleDesk.status).toBe(409);
+    const sent = await order({
+      items: [{ productId: chips.id, quantity: 1, expectedPriceCents: 75 }],
+    });
+    expect(sent.status).toBe(201);
+    expect(sent.body.totalCents).toBe(75);
+    expect((await call(owner.token, 'POST', `/discounts/${created.body.id}/stop`)).status).toBe(
+      204,
+    );
+    expect((await menu()).body.items.find((item) => item.productId === chips.id)?.priceCents).toBe(
+      100,
+    );
+    const pending = await call<StationOrder>(owner.token, 'GET', `/orders/${sent.body.id}`);
+    expect(pending.body.totalCents).toBe(75);
+    expect(
+      (await call(owner.token, 'POST', `/orders/${sent.body.id}/reject`, { reason: 'test' }))
+        .status,
+    ).toBe(200);
+  });
+
   // ─── Order → reject ───────────────────────────────────────────────────────────
 
   it('an order is snapshotted, shown to the Admin at once and can be rejected with a reason', async () => {
@@ -438,6 +479,7 @@ describe('orders from the PC + customer pause / resume', () => {
       'accepted',
       'paid',
       'rejected',
+      'rejected', // The discount snapshot test rejected its order too.
     ]);
   });
 

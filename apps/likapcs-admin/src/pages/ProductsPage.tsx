@@ -47,6 +47,7 @@ import {
   InternetAccessLoadDialog,
 } from '../components/catalog/InternetAccess';
 import { OfferDialog, OffersCard, type OfferDraft } from '../components/catalog/Offers';
+import { DiscountsCard, DiscountDialog } from '../components/catalog/Discounts';
 import { useBarcodeScanner } from '../lib/scanner';
 import { useI18n } from '../i18n';
 import { useAuth } from '../state/auth';
@@ -78,7 +79,7 @@ const toMilli = (text: string): number | null => {
 };
 
 export function ProductsPage() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const fmt = useFormat();
   const { can } = useAuth();
   const canManage = can(PERMISSIONS.PRODUCTS_MANAGE);
@@ -103,6 +104,7 @@ export function ProductsPage() {
   const [accessCodes, setAccessCodes] = useState<ProductSummary | null>(null);
   // 0.36.0: an offer being made or changed (from the offers list, or from a product's row).
   const [offerDraft, setOfferDraft] = useState<OfferDraft | null>(null);
+  const [discountProduct, setDiscountProduct] = useState<ProductSummary | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   // A scan on the list finds the product (exact barcode match in the search); while a dialog is
   // open the dialog owns the scanner.
@@ -114,7 +116,8 @@ export function ProductsPage() {
     categoriesOpen ||
     accessLoad ||
     accessCodes ||
-    offerDraft,
+    offerDraft ||
+    discountProduct,
   );
   const onListScan = useCallback((code: string) => {
     setQ(code);
@@ -197,6 +200,7 @@ export function ProductsPage() {
         }
       />
       <OffersCard canManage={canManage} onEdit={setOfferDraft} />
+      <DiscountsCard canManage={canManage} />
       <div className="toolbar">
         <Input
           ref={searchRef}
@@ -310,7 +314,15 @@ export function ProductsPage() {
                       <span className="faint">—</span>
                     )}
                   </td>
-                  <td className="right num">{fmt.unitMoney(p.sellingPriceMills)}</td>
+                  <td className="right num">
+                    {fmt.unitMoney(p.sellingPriceMills)}
+                    {p.promoPriceCents !== null && (
+                      <>
+                        {' '}
+                        → <strong>{fmt.money(p.promoPriceCents)}</strong>
+                      </>
+                    )}
+                  </td>
                   <td className="right num faint">
                     {fmt.unitMoney(p.averageCostMills || p.purchaseCostMills)}
                   </td>
@@ -352,6 +364,18 @@ export function ProductsPage() {
                           data-testid="internet-codes-open"
                         >
                           <Wifi size={14} />
+                        </Button>
+                      )}
+                      {canManage && p.isActive && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          icon
+                          onClick={() => setDiscountProduct(p)}
+                          aria-label={language === 'sq' ? 'Vendos në zbritje' : 'Schedule discount'}
+                          title={language === 'sq' ? 'Vendos në zbritje' : 'Schedule discount'}
+                        >
+                          <Tag size={14} />
                         </Button>
                       )}
                       {canManage && p.isActive && p.kind !== 'internet_access' && (
@@ -449,6 +473,9 @@ export function ProductsPage() {
           initialProductId={accessLoad.productId}
           onClose={() => setAccessLoad(null)}
         />
+      )}
+      {discountProduct && (
+        <DiscountDialog product={discountProduct} onClose={() => setDiscountProduct(null)} />
       )}
       {offerDraft && <OfferDialog draft={offerDraft} onClose={() => setOfferDraft(null)} />}
     </>

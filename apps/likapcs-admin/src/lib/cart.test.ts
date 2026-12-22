@@ -318,7 +318,9 @@ describe('0.27.4: a cart can go to a PC bill', () => {
   it('a product-only cart with whole units goes to a PC', () => {
     const cart = addToCart(emptyCart(), product({ id: 'cola' }), 2000);
     expect(pcBlocker(cart)).toBeNull();
-    expect(pcItemsFromCart(cart)).toEqual([{ productId: 'cola', quantity: 2 }]);
+    expect(pcItemsFromCart(cart)).toEqual([
+      { productId: 'cola', quantity: 2, expectedPriceCents: 150 },
+    ]);
   });
 
   it('PC time and free items stop it', () => {

@@ -1855,6 +1855,8 @@ export const REFUND_METHODS = ['cash', 'card', 'bank_transfer', 'other', 'wallet
 export const productSaleItemSchema = z.object({
   productId: z.string().uuid(),
   quantityMilli: z.number().int().min(1).max(1_000_000_000),
+  /** Price displayed at the till. If supplied, an online sale refuses a changed price. */
+  expectedPriceCents: z.number().int().min(0).max(100_000_000).optional(),
   discountCents: z.number().int().min(0).max(100_000_000).default(0),
   /** 0.19.1: extras chosen for this line (ids from the product's `addons`). Each adds its price. */
   addonIds: z.array(z.string().uuid()).max(20).default([]),
@@ -2965,6 +2967,7 @@ export const orderCreateSchema = z.object({
       z.object({
         productId: z.string().uuid(),
         quantity: z.number().int().min(1).max(ORDER_MAX_QUANTITY),
+        expectedPriceCents: z.number().int().min(0).max(100_000_000).optional(),
       }),
     )
     .min(1)
@@ -3021,6 +3024,7 @@ export const orderStaffAddSchema = z.object({
       z.object({
         productId: z.string().uuid(),
         quantity: z.number().int().min(1).max(ORDER_MAX_QUANTITY),
+        expectedPriceCents: z.number().int().min(0).max(100_000_000).optional(),
       }),
     )
     .min(1)

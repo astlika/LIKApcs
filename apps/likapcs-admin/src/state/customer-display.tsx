@@ -185,15 +185,42 @@ export function CustomerDisplayProvider({ children }: { children: ReactNode }) {
     refetchInterval: 60_000,
   });
 
-  // Push on every change; answer a display's hello with the full picture.
-  const latest = useRef({ state, brand, feed: feed.data ?? null });
-  latest.current = { state, brand, feed: feed.data ?? null };
+  // Never keep an uncertain price on the customer screen after a schedule edge or a long
+  // disconnection. On a failed refetch the empty program remains until a fresh response arrives.
+  const safeFeed = (data: CustomerDisplayFeed | undefined, loadedAt: number) => {
+    if (!data) return null;
+    const boundary = data.feed.nextChangeAt ? Date.parse(data.feed.nextChangeAt) : Infinity;
+    if (Date.now() < Math.min(Number.isFinite(boundary) ? boundary : Infinity, loadedAt + 75_000))
+      return data;
+    return { ...data, feed: { ...data.feed, items: [], albums: [] } };
+  };
+  const latest = useRef({ state, brand, feed: safeFeed(feed.data, feed.dataUpdatedAt) });
+  latest.current = { state, brand, feed: safeFeed(feed.data, feed.dataUpdatedAt) };
   useEffect(() => {
     channel.post({ type: 'state', state, brand });
   }, [channel, state, brand]);
   useEffect(() => {
-    if (feed.data) channel.post({ type: 'feed', feed: feed.data });
-  }, [channel, feed.data]);
+    if (!feed.data || !active) return;
+    const data = feed.data;
+    const boundary = data.feed.nextChangeAt ? Date.parse(data.feed.nextChangeAt) : Infinity;
+    const expires = Math.min(
+      Number.isFinite(boundary) ? boundary : Infinity,
+      feed.dataUpdatedAt + 75_000,
+    );
+    const safe = safeFeed(data, feed.dataUpdatedAt);
+    if (safe) channel.post({ type: 'feed', feed: safe });
+    if (expires <= Date.now()) return;
+    const timer = window.setTimeout(
+      () => {
+        const empty = { ...data, feed: { ...data.feed, items: [], albums: [] } };
+        latest.current.feed = empty;
+        channel.post({ type: 'feed', feed: empty });
+        void queryClient.invalidateQueries({ queryKey: ['display', 'feed'] });
+      },
+      Math.max(0, expires - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [channel, feed.data, feed.dataUpdatedAt, active, queryClient]);
   useEffect(() => {
     const off = channel.subscribe((message) => {
       if (message.type !== 'hello') return;

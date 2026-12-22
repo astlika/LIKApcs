@@ -217,6 +217,7 @@ export type CustomerActionError =
   | 'not_found'
   | 'orders_disabled'
   | 'out_of_stock'
+  | 'price_changed'
   | 'pause_disabled'
   | 'resume_disabled'
   | 'generic';
@@ -1408,7 +1409,7 @@ export class Agent {
     if (this.adsNextChangeTimer) clearTimeout(this.adsNextChangeTimer);
     this.adsNextChangeTimer = null;
     if (!at) return;
-    const delay = Date.parse(at) - this.clock.now() + 1500;
+    const delay = Date.parse(at) - this.clock.now();
     if (!Number.isFinite(delay) || delay > ADS_REFRESH_MS) return;
     this.adsNextChangeTimer = setTimeout(
       () => {
@@ -1417,7 +1418,7 @@ export class Agent {
         this.setAds([], []);
         this.refreshAds(true);
       },
-      Math.max(1000, delay),
+      Math.max(0, delay),
     );
   }
 
@@ -1706,6 +1707,7 @@ export class Agent {
         'not_found',
         'orders_disabled',
         'out_of_stock',
+        'price_changed',
         'pause_disabled',
         'resume_disabled',
       ];
@@ -1941,6 +1943,8 @@ export class Agent {
   private onTick(): void {
     const now = this.clock.now();
     const { state } = this.snapshot;
+    // Offline or failed refresh: stop showing old prices after the freshness window.
+    if (this.ads.length && !this.adsFresh()) this.setAds([], []);
     // 0.19.3: keep the lock-screen ads fresh (stock changes do not push to PCs).
     if (this.snapshot.phase.phase === 'online') this.refreshAds();
     let next = state;

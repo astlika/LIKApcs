@@ -47,14 +47,20 @@ import type { AdVideoStore } from './ad-videos.js';
  * is live right now — NULL otherwise. A promo never goes above the regular price even if the
  * product was repriced later.
  */
-export const ACTIVE_PROMO_SQL = (p = 'p') => `(
+export const ACTIVE_PROMO_SQL = (p = 'p') => `COALESCE((
+  SELECT d.price_cents FROM product_discounts d
+   WHERE d.product_id = ${p}.id AND d.stopped_at IS NULL
+     AND d.starts_at <= now() AND d.ends_at > now()
+     AND d.price_cents < ${p}.selling_price_cents
+   ORDER BY d.starts_at DESC, d.created_at DESC, d.id DESC LIMIT 1
+), (
   SELECT a.promo_price_cents FROM ads a
    WHERE a.kind = 'product' AND a.product_id = ${p}.id AND a.enabled
      AND a.promo_price_cents IS NOT NULL AND a.promo_price_cents < ${p}.selling_price_cents
      AND (a.starts_at IS NULL OR a.starts_at <= now())
      AND (a.ends_at IS NULL OR a.ends_at > now())
      AND ${SCHEDULE_SQL('a')}
-   LIMIT 1)`;
+   LIMIT 1))`;
 
 /**
  * Weekly schedule (0.10.0) in SQL — the same rule as `withinSchedule()` below, evaluated at the
@@ -79,6 +85,7 @@ interface AdRow {
   product_active: boolean | null;
   product_image_path: string | null;
   promo_price_cents: string | null;
+  effective_promo_cents: string | null;
   title: string | null;
   body: string | null;
   image_path: string | null;
@@ -147,7 +154,7 @@ const AD_SELECT = `
          p.selling_price_cents::text AS product_price_cents,
          CASE WHEN p.id IS NULL THEN NULL ELSE (NOT p.track_stock OR p.stock_milli > 0) END AS product_in_stock,
          p.is_active AS product_active, p.image_path AS product_image_path,
-         a.promo_price_cents::text, a.title, a.body, a.image_path, a.badge, a.theme,
+         a.promo_price_cents::text, ${ACTIVE_PROMO_SQL('p')}::text AS effective_promo_cents, a.title, a.body, a.image_path, a.badge, a.theme,
          a.duration_seconds, a.starts_at, a.ends_at, a.style, a.accent, a.cta, a.days_mask,
          to_char(a.time_from, 'HH24:MI') AS time_from, to_char(a.time_to, 'HH24:MI') AS time_to,
          a.weight, a.station_ids, a.video_path, a.album_id, al.enabled AS album_enabled,
@@ -252,6 +259,153 @@ export class AdsService {
     };
   }
 
+  /** Discount history is independent of advertising; date ranges may not overlap. */
+  async listDiscounts() {
+    const result = await this.pool
+      .query(`SELECT d.id, d.product_id AS "productId", p.name AS "productName",
+      d.price_cents::int AS "priceCents", p.selling_price_cents::int AS "regularPriceCents",
+      d.starts_at AS "startsAt", d.ends_at AS "endsAt", d.stopped_at AS "stoppedAt", d.hide_ad_after AS "hideAdAfter",
+      CASE WHEN d.stopped_at IS NOT NULL THEN 'stopped' WHEN d.ends_at <= now() THEN 'ended'
+           WHEN d.starts_at > now() THEN 'planned' ELSE 'active' END AS state
+      FROM product_discounts d JOIN products p ON p.id = d.product_id
+      ORDER BY d.created_at DESC LIMIT 500`);
+    return result.rows;
+  }
+
+  async createDiscount(
+    input: {
+      productId: string;
+      priceCents: number;
+      startsAt: string;
+      endsAt: string;
+      hideAdAfter: boolean;
+    },
+    actor: AuditActor,
+  ) {
+    const result = await withTransaction(this.pool, async (client) => {
+      // Serializes concurrent edits to this product and prevents overlapping schedules.
+      const product = await client.query<{ selling_price_cents: string; is_active: boolean }>(
+        'SELECT selling_price_cents::text, is_active FROM products WHERE id = $1 FOR UPDATE',
+        [input.productId],
+      );
+      if (!product.rows[0]) throw notFound('Product');
+      if (!product.rows[0].is_active) throw conflict('Archived products cannot be discounted');
+      if (input.priceCents >= Number(product.rows[0].selling_price_cents))
+        throw badRequest('Discount price must be below the regular price', {
+          code: 'PROMO_NOT_BELOW_PRICE',
+        });
+      const legacy = await client.query(
+        'SELECT 1 FROM ads WHERE product_id = $1 AND promo_price_cents IS NOT NULL',
+        [input.productId],
+      );
+      if (legacy.rowCount)
+        throw conflict('Remove the existing ad promotion before scheduling a product discount', {
+          code: 'LEGACY_PROMO',
+        });
+      const overlap = await client.query(
+        `SELECT 1 FROM product_discounts WHERE product_id = $1
+        AND stopped_at IS NULL AND starts_at < $3::timestamptz AND ends_at > $2::timestamptz`,
+        [input.productId, input.startsAt, input.endsAt],
+      );
+      if (overlap.rowCount)
+        throw conflict('Discount schedules cannot overlap', { code: 'DISCOUNT_OVERLAP' });
+      const saved = await client.query<{ id: string }>(
+        `INSERT INTO product_discounts
+        (product_id, price_cents, starts_at, ends_at, created_by, hide_ad_after) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+        [
+          input.productId,
+          input.priceCents,
+          input.startsAt,
+          input.endsAt,
+          actor.userId,
+          input.hideAdAfter,
+        ],
+      );
+      await recordAudit(client, actor, {
+        action: 'discount.created',
+        entityType: 'product',
+        entityId: input.productId,
+        details: { ...input, discountId: saved.rows[0]!.id },
+      });
+      return saved.rows[0]!;
+    });
+    this.changed();
+    return result;
+  }
+
+  async updateDiscount(
+    id: string,
+    input: {
+      productId: string;
+      priceCents: number;
+      startsAt: string;
+      endsAt: string;
+      hideAdAfter: boolean;
+    },
+    actor: AuditActor,
+  ) {
+    const result = await withTransaction(this.pool, async (client) => {
+      const product = await client.query<{ selling_price_cents: string; is_active: boolean }>(
+        'SELECT selling_price_cents::text, is_active FROM products WHERE id = $1 FOR UPDATE',
+        [input.productId],
+      );
+      if (!product.rows[0]) throw notFound('Product');
+      if (!product.rows[0].is_active) throw conflict('Archived products cannot be discounted');
+      if (input.priceCents >= Number(product.rows[0].selling_price_cents))
+        throw badRequest('Discount price must be below the regular price', {
+          code: 'PROMO_NOT_BELOW_PRICE',
+        });
+      const current = await client.query(
+        'SELECT 1 FROM product_discounts WHERE id = $1 AND product_id = $2 AND stopped_at IS NULL AND ends_at > now() FOR UPDATE',
+        [id, input.productId],
+      );
+      if (!current.rowCount) throw conflict('Only planned or active discounts can be edited');
+      const legacy = await client.query(
+        'SELECT 1 FROM ads WHERE product_id = $1 AND promo_price_cents IS NOT NULL',
+        [input.productId],
+      );
+      if (legacy.rowCount)
+        throw conflict('Remove the existing ad promotion first', { code: 'LEGACY_PROMO' });
+      const overlap = await client.query(
+        `SELECT 1 FROM product_discounts WHERE product_id = $1 AND id <> $4
+        AND stopped_at IS NULL AND starts_at < $3::timestamptz AND ends_at > $2::timestamptz`,
+        [input.productId, input.startsAt, input.endsAt, id],
+      );
+      if (overlap.rowCount)
+        throw conflict('Discount schedules cannot overlap', { code: 'DISCOUNT_OVERLAP' });
+      await client.query(
+        'UPDATE product_discounts SET price_cents = $2, starts_at = $3, ends_at = $4, hide_ad_after = $5 WHERE id = $1',
+        [id, input.priceCents, input.startsAt, input.endsAt, input.hideAdAfter],
+      );
+      await recordAudit(client, actor, {
+        action: 'discount.updated',
+        entityType: 'product',
+        entityId: input.productId,
+        details: { ...input, discountId: id },
+      });
+      return { id };
+    });
+    this.changed();
+    return result;
+  }
+
+  async stopDiscount(id: string, actor: AuditActor) {
+    await withTransaction(this.pool, async (client) => {
+      const row = await client.query<{ product_id: string }>(
+        `UPDATE product_discounts SET stopped_at = now() WHERE id = $1 AND stopped_at IS NULL RETURNING product_id`,
+        [id],
+      );
+      if (!row.rows[0]) throw notFound('Discount');
+      await recordAudit(client, actor, {
+        action: 'discount.stopped',
+        entityType: 'product',
+        entityId: row.rows[0].product_id,
+        details: { discountId: id },
+      });
+    });
+    this.changed();
+  }
+
   // ─── Reads ──────────────────────────────────────────────────────────────────
 
   async list(db: Queryable = this.pool): Promise<AdSummary[]> {
@@ -273,12 +427,12 @@ export class AdsService {
    * their date range *and* weekly schedule, targeted at this station or at all); a promo only
    * counts while below the price. `items` is the flat list (album by album) for pre-0.12 clients;
    * `albums` the same slides grouped — every album that has something to show, in the albums' order. `nextChangeAt` tells the PC when the
-   * weekly schedule next flips a slide on/off, so it can refetch at exactly that minute.
+   * schedule or date range next changes a slide, so it can refetch at that instant.
    */
   async clientFeed(stationId: string | null = null, limit = 150): Promise<ClientAdsFeed> {
     const now = new Date();
     const r = await this.pool.query<AdRow & { category_name: string | null }>(
-      `${AD_SELECT.replace('FROM ads a', ', c.name AS category_name FROM ads a')}
+      `${AD_SELECT.replace('\n    FROM ads a', ', c.name AS category_name\n    FROM ads a')}
        LEFT JOIN categories c ON c.id = p.category_id
        WHERE a.enabled
          AND a.album_id IS NOT NULL AND al.enabled
@@ -286,11 +440,53 @@ export class AdsService {
          AND (a.ends_at IS NULL OR a.ends_at > now())
          AND (a.kind = 'custom'
               OR (p.is_active AND (NOT p.track_stock OR p.stock_milli > 0)))
+         AND (a.kind = 'custom' OR EXISTS (
+           SELECT 1 FROM product_discounts current_discount WHERE current_discount.product_id = p.id
+             AND current_discount.stopped_at IS NULL AND current_discount.starts_at <= now() AND current_discount.ends_at > now()
+         ) OR NOT COALESCE((SELECT previous.hide_ad_after FROM product_discounts previous
+           WHERE previous.product_id = p.id AND previous.stopped_at IS NULL AND previous.ends_at <= now()
+           ORDER BY previous.ends_at DESC, previous.created_at DESC, previous.id DESC LIMIT 1), false))
          AND (a.station_ids IS NULL OR $2::uuid IS NULL OR $2::uuid = ANY(a.station_ids))
        ${AD_ORDER} LIMIT $1`,
       [limit * 3, stationId],
     );
-    const nextChangeAt = this.nextScheduleChange(r.rows, now);
+    // Include future slides in the boundary calculation without letting them consume the
+    // visible-slide limit. At a boundary clients invalidate their cached prices before refetching.
+    const dates = await this.pool.query<{ next_at: Date | null }>(
+      `SELECT MIN(edge.at) AS next_at
+       FROM ads a
+       LEFT JOIN products p ON p.id = a.product_id
+       JOIN ad_albums al ON al.id = a.album_id
+       CROSS JOIN LATERAL (VALUES (a.starts_at), (a.ends_at)) AS edge(at)
+       WHERE a.enabled AND al.enabled AND edge.at > $1
+         AND (a.kind = 'custom'
+              OR (p.is_active AND (NOT p.track_stock OR p.stock_milli > 0)))
+         AND (a.station_ids IS NULL OR $2::uuid IS NULL OR $2::uuid = ANY(a.station_ids))`,
+      [now, stationId],
+    );
+    const discountDates = await this.pool.query<{ next_at: Date | null }>(
+      `SELECT MIN(edge.at) AS next_at FROM product_discounts d
+       JOIN ads a ON a.product_id = d.product_id AND a.kind = 'product' AND a.enabled
+       JOIN ad_albums al ON al.id = a.album_id AND al.enabled
+       JOIN products p ON p.id = d.product_id
+       CROSS JOIN LATERAL (VALUES (d.starts_at), (d.ends_at)) AS edge(at)
+       WHERE d.stopped_at IS NULL AND edge.at > $1 AND p.is_active
+         AND (NOT p.track_stock OR p.stock_milli > 0)
+         AND (a.station_ids IS NULL OR $2::uuid IS NULL OR $2::uuid = ANY(a.station_ids))`,
+      [now, stationId],
+    );
+    const weeklyChange = this.nextScheduleChange(r.rows, now);
+    const dateEdges = [dates.rows[0]?.next_at, discountDates.rows[0]?.next_at]
+      .filter((d): d is Date => d != null)
+      .map((d) => d.toISOString())
+      .sort();
+    const dateChange = dateEdges[0] ?? null;
+    const nextChangeAt =
+      weeklyChange && dateChange
+        ? weeklyChange < dateChange
+          ? weeklyChange
+          : dateChange
+        : (weeklyChange ?? dateChange);
     const rows = r.rows.filter((row) => withinSchedule(row, now)).slice(0, limit);
     const byAlbum = new Map<string | null, ClientAdItem[]>();
     for (const row of rows) {
@@ -338,7 +534,6 @@ export class AdsService {
   /** Earliest minute at which some slide's weekly window opens or closes (null = none scheduled). */
   private nextScheduleChange(rows: AdRow[], now: Date): string | null {
     let best: number | null = null;
-    const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     for (const row of rows) {
       const edges: number[] = [];
       if (row.time_from && row.time_to)
@@ -346,7 +541,13 @@ export class AdsService {
       if (row.days_mask !== 127 || edges.length) edges.push(0); // midnight: a new weekday
       for (const minute of edges) {
         for (const dayOffset of [0, 1]) {
-          const at = dayStart + dayOffset * 86_400_000 + minute * 60_000;
+          const at = new Date(
+            now.getFullYear(),
+            now.getMonth(),
+            now.getDate() + dayOffset,
+            0,
+            minute,
+          ).getTime();
           if (at > now.getTime() && (best === null || at < best)) best = at;
         }
       }
@@ -357,7 +558,7 @@ export class AdsService {
   private toClientItem(row: AdRow & { category_name: string | null }): ClientAdItem {
     {
       const regular = row.product_price_cents === null ? null : Number(row.product_price_cents);
-      const promo = row.promo_price_cents === null ? null : Number(row.promo_price_cents);
+      const promo = row.effective_promo_cents === null ? null : Number(row.effective_promo_cents);
       const promoLive =
         row.kind === 'product' && promo !== null && regular !== null && promo < regular;
       return {
@@ -367,7 +568,8 @@ export class AdsService {
         body: row.body,
         priceCents: row.kind === 'product' ? (promoLive ? promo : regular) : null,
         oldPriceCents: promoLive ? regular : null,
-        badge: row.badge,
+        // A manually written old badge might describe a different promotion.
+        badge: row.effective_promo_cents !== row.promo_price_cents ? null : row.badge,
         imageUrl: ProductImageStore.urlFor(row.image_path ?? row.product_image_path),
         categoryName: row.kind === 'product' ? row.category_name : null,
         theme: row.theme,
@@ -410,10 +612,18 @@ export class AdsService {
   ): Promise<void> {
     if (promoPriceCents == null) return;
     const r = await db.query<{ selling_price_cents: string; name: string }>(
-      'SELECT selling_price_cents::text, name FROM products WHERE id = $1',
+      'SELECT selling_price_cents::text, name FROM products WHERE id = $1 FOR UPDATE',
       [productId],
     );
     if (!r.rows[0]) throw notFound('Product');
+    const scheduled = await db.query(
+      'SELECT 1 FROM product_discounts WHERE product_id = $1 AND stopped_at IS NULL AND ends_at > now()',
+      [productId],
+    );
+    if (scheduled.rowCount)
+      throw conflict('Remove the scheduled product discount before using an ad promotion', {
+        code: 'DISCOUNT_CONFLICT',
+      });
     if (promoPriceCents >= Number(r.rows[0].selling_price_cents)) {
       throw badRequest(`The promo price must be below the regular price of ${r.rows[0].name}`, {
         code: 'PROMO_NOT_BELOW_PRICE',
@@ -492,10 +702,13 @@ export class AdsService {
   async update(id: string, patch: AdPatch, actor: AuditActor): Promise<AdSummary> {
     let droppedVideo: string | null = null;
     return withTransaction(this.pool, async (client) => {
-      const cur = await client.query<{ kind: string; product_id: string | null }>(
-        'SELECT kind, product_id FROM ads WHERE id = $1 FOR UPDATE',
-        [id],
-      );
+      const cur = await client.query<{
+        kind: string;
+        product_id: string | null;
+        promo_price_cents: string | null;
+      }>('SELECT kind, product_id, promo_price_cents::text FROM ads WHERE id = $1 FOR UPDATE', [
+        id,
+      ]);
       if (!cur.rows[0]) throw notFound('Ad');
       const { kind, product_id } = cur.rows[0];
       if (kind === 'custom' && patch.promoPriceCents != null)
@@ -503,7 +716,15 @@ export class AdsService {
       if (kind === 'custom' && patch.title === null)
         throw badRequest('A custom slide needs a title', { field: 'title' });
       if (kind === 'product' && product_id)
-        await this.assertPromoBelowPrice(client, product_id, patch.promoPriceCents);
+        await this.assertPromoBelowPrice(
+          client,
+          product_id,
+          patch.promoPriceCents === undefined && patch.enabled === true
+            ? cur.rows[0].promo_price_cents === null
+              ? null
+              : Number(cur.rows[0].promo_price_cents)
+            : patch.promoPriceCents,
+        );
       const map: Record<string, string> = {
         title: 'title',
         body: 'body',

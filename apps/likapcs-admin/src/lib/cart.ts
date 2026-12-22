@@ -173,9 +173,19 @@ export function pcBlocker(
 }
 
 /** The lines as the PC order endpoint takes them (whole units). */
-export function pcItemsFromCart(cart: Cart): { productId: string; quantity: number }[] {
+export function pcItemsFromCart(
+  cart: Cart,
+): { productId: string; quantity: number; expectedPriceCents: number }[] {
   return cart.lines.flatMap((l) =>
-    l.kind === 'product' ? [{ productId: l.product.id, quantity: l.quantityMilli / 1000 }] : [],
+    l.kind === 'product'
+      ? [
+          {
+            productId: l.product.id,
+            quantity: l.quantityMilli / 1000,
+            expectedPriceCents: unitPriceOf(l.product),
+          },
+        ]
+      : [],
   );
 }
 

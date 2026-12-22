@@ -735,6 +735,11 @@ export function PosPage() {
     },
     onError: (err) => {
       if (stockError(err)) return;
+      if (err instanceof ApiError && err.code === 'price_changed') {
+        toast.error(t('pos.priceChanged'));
+        void queryClient.invalidateQueries({ queryKey: ['products'] });
+        return;
+      }
       toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
     },
   });
@@ -1905,7 +1910,24 @@ function PaymentDialog({
         return { sale, receipt };
       }
       // `accessCodes`: this till shows the internet codes a sale hands out (0.34.0).
-      const body = { ...cartToRequest(cart), payments: tender.payments, accessCodes: true };
+      const request = cartToRequest(cart);
+      const expected = new Map(
+        cart.lines.flatMap((line) =>
+          line.kind === 'product' && !line.memberWifi
+            ? [[line.product.id, unitPriceOf(line.product)] as const]
+            : [],
+        ),
+      );
+      const body = {
+        ...request,
+        items: request.items.map((item) =>
+          'productId' in item && !('memberWifi' in item) && expected.has(item.productId)
+            ? { ...item, expectedPriceCents: expected.get(item.productId) }
+            : item,
+        ),
+        payments: tender.payments,
+        accessCodes: true,
+      };
       if (!resumedId && getLiveStatus() !== 'connected') {
         return { offline: queueOffline(body as OfflineSaleDraft['request']) };
       }
@@ -1941,6 +1963,16 @@ function PaymentDialog({
     onError: (err) => {
       if (err instanceof OfflineRefusedError) {
         toast.error(err.message);
+        return;
+      }
+      if (
+        err instanceof ApiError &&
+        ((err.details as { code?: string } | undefined)?.code === 'PRICE_CHANGED' ||
+          err.code === 'price_changed')
+      ) {
+        toast.error(t('pos.priceChanged'));
+        void queryClient.invalidateQueries({ queryKey: ['products'] });
+        onClose();
         return;
       }
       if (shiftGuard.handle(err, () => complete.mutate())) return;

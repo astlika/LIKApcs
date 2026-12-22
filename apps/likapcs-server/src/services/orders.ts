@@ -299,6 +299,18 @@ export class OrdersService implements SessionOrdersHook {
           throw new AppError(409, 'out_of_stock', `${product.name} is out of stock`, {
             productId: item.productId,
           });
+        if (
+          item.expectedPriceCents !== undefined &&
+          item.expectedPriceCents !==
+            Number(product.promo_price_cents ?? product.selling_price_cents)
+        ) {
+          throw new AppError(
+            409,
+            'price_changed',
+            'The product price changed; review the current price before ordering',
+            { productId: product.id },
+          );
+        }
         const existing = lines.find((l) => l.product.id === product.id);
         const quantityMilli = Math.min(item.quantity, ORDER_MAX_QUANTITY) * 1000;
         if (existing) existing.quantityMilli += quantityMilli;
@@ -557,6 +569,18 @@ export class OrdersService implements SessionOrdersHook {
           throw new AppError(409, 'out_of_stock', `${product.name} is out of stock`, {
             productId: item.productId,
           });
+        if (
+          item.expectedPriceCents !== undefined &&
+          item.expectedPriceCents !==
+            Number(product.promo_price_cents ?? product.selling_price_cents)
+        ) {
+          throw new AppError(
+            409,
+            'price_changed',
+            'The product price changed; review the current price before ordering',
+            { productId: product.id },
+          );
+        }
         const existing = lines.find((l) => l.product.id === product.id);
         const quantityMilli = item.quantity * 1000;
         if (existing) existing.quantityMilli += quantityMilli;

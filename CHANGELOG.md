@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+## [0.42.11] - 2026-11-11
+
+### Added
+
+- Product discount scheduling with price or percentage, start and end, editing, stopping, below-cost warning and an option to hide the product advertisement after expiry. Migration 0070 stores discount history; backups containing it require this version or newer.
+- Catalogue, POS, PC orders and ads use the server's active product price. Online sales and updated clients reject stale displayed prices; existing PC orders and offline sales retain their agreed snapshots. Existing ad promotions must be removed before scheduling a separate product discount.
+- The customer display and updated clients hide stale advertisement feeds after a scheduling boundary or prolonged disconnection. Update the main PC first, then every client. Physical Windows, second-monitor and in-game display behavior still requires verification.
+
 ## [0.42.10] - 2026-11-11
 
 ### Added

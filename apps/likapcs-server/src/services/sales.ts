@@ -1222,6 +1222,20 @@ export class SalesService {
         };
       }
       const extrasCents = addonsCents;
+      // A till may have shown an old price when a promotion started or ended. Never silently
+      // settle a different amount; fixed-price offline sales and PC orders retain their snapshots.
+      if (
+        !fixedPrices &&
+        !i.memberWifi &&
+        i.expectedPriceCents !== undefined &&
+        i.expectedPriceCents !== Number(p.promo_price_cents ?? p.selling_price_cents)
+      ) {
+        throw conflict('Product price changed; refresh the cart before taking payment', {
+          code: 'PRICE_CHANGED',
+          productId: i.productId,
+          productName: p.name,
+        });
+      }
       if (i.memberWifi) {
         // 0.42.0: the member's free internet code of the day (checked in `fillAndComplete`).
         return {
