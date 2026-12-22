@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.42.7] - 2026-11-11
+
 ### Added
 
 - Optional staff-only debt reminders on the station board, POS and cash register. Settings control selection and order of customers, due window, overdue items, fields, motion, size and colours. The amount is the customer's total open balance and the date is the earliest open due date. Existing default debt term and individual due-date controls remain available. Reminders update by polling (up to 15 seconds while visible), not by payment acknowledgment; customer permission is required. Configuration is off by default.
@@ -8,7 +10,6 @@
 ### Fixed
 
 - Product selections on a PC bill no longer disappear when the product search changes. Active prepaid sessions now correctly add products to the bill instead of requesting immediate payment.
-
 
 ### Changed
 
