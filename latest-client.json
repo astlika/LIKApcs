@@ -1,11 +1,11 @@
 {
-  "version": "0.42.8",
-  "notes": "### Changed\n\n- Debt reminder settings now include independent cash-register visibility, overdue/today/upcoming filters, exclusions, ascending/descending sorting, minimum balance, overdue and result limits, refresh interval, direction, hover pause, optional due date/customer code/debt count, separator, text weight, strip style and custom text colour. Existing saved 0.42.7 preferences are filled with compatible defaults. Only authorised staff can read the reminders. A filtered amount is the total open balance per customer, not necessarily the amount due on the earliest date.",
-  "pub_date": "2026-12-22T11:22:59.142Z",
+  "version": "0.42.9",
+  "notes": "### Added\n\n- Four initial transparent countdown designs with seconds and labelled time payments. Product details and a complete session total are not yet included; the displayed amount is for time only. Notices, maintenance and order updates use the existing card. Physical Windows display and game testing remain outstanding.",
+  "pub_date": "2026-12-22T12:01:06.635Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSQ0E2enRzRjBhelFwNHlxWjR4ZDFOUWFzaHRncWRGcjdOa2d1SndISFliZHJEeDN5Y3hHcGZEdHl0SE9sS3AxZEpxQStsOTVhcjZXbnJKMWtxMXlkaHRsWHNPQXVLSmdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTM4Mzg0CWZpbGU6TElLQXBjcy1DbGllbnRfMC40Mi44X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjQyLjgKR1BlZFJ4NXJzSE9SRHlvRGdvdWVpQW43ZWNnbFlLQUtCa1Q0d29aTkVIYnBaeU1MK1ZIMEJIK0lmV0g0YkxJalBtNmQrVGFCWXdPeWdENnpCL1RNRFE9PQo=",
-      "url": "https://github.com/astlika/LIKApcs/releases/download/v0.42.8/LIKApcs-Client-Setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSQ0E2enRzRjBhelVXNlIyMXBnU0NlampmdVIzSTJic3A3WnRtTCtYQjZ4NXA1ZnBVZnBqcUlUdGdoWFFhd2xTaURUNXF2ZGJoYnZvREliL2JteDE1aVA1R3pETituUndFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTQwNTE1CWZpbGU6TElLQXBjcy1DbGllbnRfMC40Mi45X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjQyLjkKZ1dxcVhjS3dncHhwVzhMaU5MQ2ZRZ1c1ZGxhN2tlRU10RVQ3T214QkZVVFlyeFBHelV2Q1J2dXUzTEU0UG9BQ0ROZGV5VVJaMGgrQy9zQ3RPTkVMQUE9PQo=",
+      "url": "https://github.com/astlika/LIKApcs/releases/download/v0.42.9/LIKApcs-Client-Setup.exe"
     }
   }
 }
