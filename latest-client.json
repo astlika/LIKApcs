@@ -1,11 +1,11 @@
 {
-  "version": "0.42.11",
-  "notes": "### Added\n\n- Product discount scheduling with price or percentage, start and end, editing, stopping, below-cost warning and an option to hide the product advertisement after expiry. Migration 0070 stores discount history; backups containing it require this version or newer.\n- Catalogue, POS, PC orders and ads use the server's active product price. Online sales and updated clients reject stale displayed prices; existing PC orders and offline sales retain their agreed snapshots. Existing ad promotions must be removed before scheduling a separate product discount.\n- The customer display and updated clients hide stale advertisement feeds after a scheduling boundary or prolonged disconnection. Update the main PC first, then every client. Physical Windows, second-monitor and in-game display behavior still requires verification.",
-  "pub_date": "2026-12-22T15:33:27.536Z",
+  "version": "0.42.12",
+  "notes": "### Changed\n\n- Product rows have a visible discount control to create, edit or remove a chosen active or planned discount, including removal of an older ad-linked promotion. A discount may be scheduled with an end time or left open until manually stopped. The server enforces a single non-overlapping price period and preserves existing order and offline-sale snapshots.\n- Migration 0071 permits discounts without an end date. Backups made after this migration require this version or newer. Update the main PC before gaming clients; physical Windows and in-game testing remain outstanding.",
+  "pub_date": "2026-12-22T15:55:48.485Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSQ0E2enRzRjBhelM0R2J5c2V1OGNiSlR1OXRMbzJsZjdmMG02a0FZQ1VxSmt2ajlremE4SXdUcWNQRW9UZXFFem9vMG8ycE9KbmVCbisrT2l0Z3I2STlYQS91clBheFFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTUzMzc0CWZpbGU6TElLQXBjcy1DbGllbnRfMC40Mi4xMV94NjQtc2V0dXAuZXhlCXZlcnNpb246MC40Mi4xMQpNSUlXUWsrTGZ5b0pMamw0VWNYK3NoQTJQeVNyTEllYTNOckgrYWN4WmdyM0VhNTcrT3RqT015U2RNV3ExKytxK1k5NzV2ekxOVkU0dlZDZ3gyRGFDQT09Cg==",
-      "url": "https://github.com/astlika/LIKApcs/releases/download/v0.42.11/LIKApcs-Client-Setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSQ0E2enRzRjBhemVQQmxUWFhpbDFyUy9NSHRvMkJVaUxYSXcyRU1mTEJIN3hWaVk2M1RKTkZSUVVCVHNtSFlkVTZWNTcwTDdPVDB5TUwrVnVSQmNZWTZuK29FeWxLbWdZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTU0ODE4CWZpbGU6TElLQXBjcy1DbGllbnRfMC40Mi4xMl94NjQtc2V0dXAuZXhlCXZlcnNpb246MC40Mi4xMgpRbmozaGVVNEI2Qnh3elIzeXBYUjVtMkJzcyt4amZLNHVGRmRXN0FoMGJGQWRoSGpXY1k4ZUR3QllQUm5GSWtNaEJCSHBXT2VyR3drcklSTDg0MHVDQT09Cg==",
+      "url": "https://github.com/astlika/LIKApcs/releases/download/v0.42.12/LIKApcs-Client-Setup.exe"
     }
   }
 }
