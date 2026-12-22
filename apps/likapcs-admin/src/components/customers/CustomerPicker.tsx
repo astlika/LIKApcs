@@ -13,19 +13,22 @@
  * customer — whatever has the focus, and also when a customer is already picked (the windows of
  * the PCs; the till has its own page-wide scanner and does not need it).
  */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Search, UserRound, X } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import type { CustomerSummary, Paginated } from '@likapcs/shared';
 import { PERMISSIONS, isCustomerCardNumber } from '@likapcs/shared';
-import { api, ApiError } from '../../lib/api';
+import { api, ApiError, getServerUrl } from '../../lib/api';
 import { useBarcodeScanner } from '../../lib/scanner';
 import { useAuth } from '../../state/auth';
 import { useI18n } from '../../i18n';
 import { LevelBadge, useCardGreeting, useCardLookup } from '../memberships/Memberships';
 import { Badge } from '../ui/primitives';
 import { CustomerBalances, WalletPill } from './CustomerAccount';
+
+// Recent customer IDs stay in memory for this signed-in user and server, not in persistent storage.
+const recentByScope = new Map<string, string[]>();
 
 export interface CustomerPickerProps {
   id?: string;
@@ -65,7 +68,14 @@ export function CustomerPicker({
   className = '',
 }: CustomerPickerProps) {
   const { t } = useI18n();
-  const { can } = useAuth();
+  const { can, user } = useAuth();
+  const scope = `${getServerUrl()}|${user?.id ?? ''}`;
+  const [recentIds, setRecentIds] = useState<string[]>(() => recentByScope.get(scope) ?? []);
+  const [recentKeyed, setRecentKeyed] = useState(false);
+  useEffect(() => {
+    setRecentIds(recentByScope.get(scope) ?? []);
+    setRecentKeyed(false);
+  }, [scope]);
   const queryClient = useQueryClient();
   const canSearch = can(PERMISSIONS.CUSTOMERS_VIEW);
   const canCreate = allowCreate && can(PERMISSIONS.CUSTOMERS_MANAGE);
@@ -81,7 +91,7 @@ export function CustomerPicker({
 
   // Render outside scrollable dialogs; follow the input when a dialog or the page scrolls.
   useLayoutEffect(() => {
-    if (!open || !canSearch || !debounced || value) return;
+    if (!open || !canSearch || value) return;
     const position = () => {
       const rect = inputRef.current?.getBoundingClientRect();
       if (!rect) return;
@@ -122,7 +132,22 @@ export function CustomerPicker({
     staleTime: 10_000,
     placeholderData: (prev) => prev,
   });
-  const items = debounced.length > 0 ? (results.data?.items ?? []) : [];
+  const recents = useQueries({
+    queries: recentIds.map((id) => ({
+      queryKey: ['customers', 'recent', scope, id],
+      queryFn: () => api<CustomerSummary>(`/customers/${id}`),
+      enabled: canSearch && open && !local.trim(),
+      staleTime: 0,
+    })),
+  });
+  const browsingRecent = !local.trim();
+  const items = browsingRecent
+    ? recents.flatMap((r) =>
+        !r.isFetching && !r.isError && r.data?.status === 'active' ? [r.data] : [],
+      )
+    : local.trim() === debounced && !results.isPlaceholderData
+      ? (results.data?.items ?? [])
+      : [];
   // "Add «Arben»" is offered once the search has answered and no row is that exact name.
   const createName = local.trim().replace(/\s+/g, ' ');
   const offerCreate =
@@ -167,6 +192,10 @@ export function CustomerPicker({
   }, [open]);
 
   const pick = (c: CustomerSummary) => {
+    const next = [c.id, ...recentIds.filter((id) => id !== c.id)].slice(0, 5);
+    recentByScope.set(scope, next);
+    setRecentIds(next);
+    setRecentKeyed(false);
     onChange(c);
     setLocal('');
     onTextChange?.('');
@@ -246,23 +275,37 @@ export function CustomerPicker({
         disabled={disabled}
         autoFocus={autoFocus}
         maxLength={120}
-        onFocus={() => setOpen(true)}
+        onFocus={() => {
+          setRecentIds(recentByScope.get(scope) ?? []);
+          setRecentKeyed(false);
+          setOpen(true);
+        }}
         onChange={(e) => {
           setLocal(e.target.value);
+          setRecentKeyed(false);
           setOpen(true);
           if (allowFreeText) onTextChange?.(e.target.value);
         }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' && optionCount) {
             e.preventDefault();
+            setRecentKeyed(true);
             setOpen(true);
-            setActive((a) => Math.min(a + 1, optionCount - 1));
+            setActive((a) =>
+              browsingRecent && !recentKeyed ? 0 : Math.min(a + 1, optionCount - 1),
+            );
           } else if (e.key === 'ArrowUp' && optionCount) {
             e.preventDefault();
+            setRecentKeyed(true);
             setActive((a) => Math.max(a - 1, 0));
-          } else if (e.key === 'Enter' && open && items[active]) {
+          } else if (
+            e.key === 'Enter' &&
+            open &&
+            items[active] &&
+            (!browsingRecent || recentKeyed)
+          ) {
             e.preventDefault();
-            pick(items[active]!);
+            if (items[active]!.status === 'active') pick(items[active]!);
           } else if (e.key === 'Enter' && open && offerCreate && active === items.length) {
             e.preventDefault();
             if (!create.isPending) create.mutate(createName);
@@ -273,7 +316,7 @@ export function CustomerPicker({
         }}
       />
       {open &&
-        debounced.length > 0 &&
+        (debounced.length > 0 || (browsingRecent && items.length > 0)) &&
         canSearch &&
         createPortal(
           <ul
@@ -291,7 +334,10 @@ export function CustomerPicker({
                 className={`customer-picker__item ${i === active ? 'is-active' : ''} ${
                   c.status !== 'active' ? 'is-disabled' : ''
                 }`}
-                onMouseEnter={() => setActive(i)}
+                onMouseEnter={() => {
+                  setActive(i);
+                  setRecentKeyed(true);
+                }}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => c.status === 'active' && pick(c)}
               >

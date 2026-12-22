@@ -1,3 +1,4 @@
+import { DebtReminder } from '../components/debts/DebtReminder';
 import {
   useCallback,
   useEffect,
@@ -626,6 +627,7 @@ export function StationsPage() {
 
   return (
     <div className="map-page">
+      <DebtReminder page="stations" />
       <BoardStatsBar
         stations={list}
         dashboard={dashboard.data}

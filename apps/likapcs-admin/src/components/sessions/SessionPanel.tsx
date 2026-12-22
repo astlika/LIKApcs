@@ -1,3 +1,4 @@
+import { sessionProductsRequirePayment } from './session-cart';
 /**
  * Session controls for one station: start (prepaid with a live quote, or postpaid), pause, resume,
  * extend, end and cancel. Money is taken exactly like the POS: the shared `TenderPanel` (cash with
@@ -918,7 +919,7 @@ function ActiveSession({
       {dialog === 'addItems' && (
         <AddToSessionDialog
           sessionId={s.id}
-          billed={s.billedAt !== null}
+          billed={sessionProductsRequirePayment(s)}
           onClose={() => setDialog(null)}
           onDone={() => setDialog(null)}
         />

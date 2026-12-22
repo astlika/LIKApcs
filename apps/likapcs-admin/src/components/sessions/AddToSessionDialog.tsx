@@ -1,12 +1,18 @@
+import { changeSessionCart, type SessionCart } from './session-cart';
 /**
  * 0.27.1: the desk adds products to a PC's bill. Unbilled session (running, or ended but not yet
  * collected): the products go onto its bill and are paid with the time. Billed session (prepaid, or
  * already collected): the products are paid now, here, as a sale.
  */
 import { useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ShoppingBag } from 'lucide-react';
-import { parseMoneyInput, type ProductSummary, type StationOrder } from '@likapcs/shared';
+import {
+  parseMoneyInput,
+  type ProductSummary,
+  type SettingsMap,
+  type StationOrder,
+} from '@likapcs/shared';
 import { api, ApiError } from '../../lib/api';
 import { useFormat } from '../../lib/format';
 import { useI18n } from '../../i18n';
@@ -31,12 +37,12 @@ export function AddToSessionDialog({
   onClose: () => void;
   onDone: (order: StationOrder) => void;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const fmt = useFormat();
   const toast = useToast();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
-  const [cart, setCart] = useState<Record<string, number>>({});
+  const [cart, setCart] = useState<SessionCart>({});
   const [method, setMethod] = useState<Method>('cash');
   const [amount, setAmount] = useState('');
 
@@ -50,20 +56,38 @@ export function AddToSessionDialog({
     staleTime: 15_000,
   });
 
+  // Keep selected products independently of search results: changing search must never silently
+  // remove items from the order or understate the total.
+  const quickSettings = useQuery({
+    queryKey: ['settings', 'public'],
+    queryFn: () => api<Partial<SettingsMap>>('/settings/public', { auth: false }),
+    staleTime: 30_000,
+  });
+  const quickIds = quickSettings.data?.['pos.quick_products'] ?? [];
+  const quick = useQueries({
+    queries: quickIds.map((id) => ({
+      queryKey: ['products', 'quick', id],
+      queryFn: () => api<ProductSummary>(`/products/${id}`),
+      staleTime: 10_000,
+    })),
+  });
+
   const lines = useMemo(
     () =>
-      (products.data?.items ?? [])
-        .filter((p) => (cart[p.id] ?? 0) > 0)
-        .map((p) => ({ product: p, quantity: cart[p.id]!, total: priceOf(p) * cart[p.id]! })),
-    [products.data, cart],
+      Object.values(cart).map(({ product, quantity }) => ({
+        product,
+        quantity,
+        total: priceOf(product) * quantity,
+      })),
+    [cart],
   );
   const total = lines.reduce((acc, l) => acc + l.total, 0);
   const amountCents = amount.trim() ? parseMoneyInput(amount) : null;
   const paidNow = billed ? (amountCents ?? total) : 0;
   const valid = lines.length > 0 && (!billed || paidNow >= total);
 
-  const setQty = (id: string, qty: number) =>
-    setCart((c) => ({ ...c, [id]: Math.max(0, Math.min(20, qty)) }));
+  const changeQty = (product: ProductSummary, delta: number) =>
+    setCart((current) => changeSessionCart(current, product, delta));
 
   const save = useMutation({
     mutationFn: () =>
@@ -114,6 +138,24 @@ export function AddToSessionDialog({
         <p className="muted" style={{ margin: 0 }}>
           {billed ? t('addItems.hintBilled') : t('addItems.hintOnBill')}
         </p>
+        {quick.some((q) => q.data?.isActive) && (
+          <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+            {quick.map((q) =>
+              q.data?.isActive ? (
+                <Button
+                  key={q.data.id}
+                  size="sm"
+                  disabled={
+                    !inStock(q.data) || (cart[q.data.id]?.quantity ?? 0) >= 20 || save.isPending
+                  }
+                  onClick={() => changeQty(q.data!, 1)}
+                >
+                  {q.data.name} · {fmt.money(priceOf(q.data))} +
+                </Button>
+              ) : null,
+            )}
+          </div>
+        )}
         <Field label={t('addItems.search')}>
           {(id) => (
             <Input
@@ -127,7 +169,7 @@ export function AddToSessionDialog({
         <div style={{ maxHeight: 280, overflowY: 'auto' }} data-testid="add-items-list">
           {products.data?.items.length === 0 && <p className="muted">{t('addItems.empty')}</p>}
           {(products.data?.items ?? []).map((p) => {
-            const qty = cart[p.id] ?? 0;
+            const qty = cart[p.id]?.quantity ?? 0;
             const available = inStock(p);
             return (
               <div
@@ -141,7 +183,7 @@ export function AddToSessionDialog({
                   {!available && <span className="faint"> · {t('addItems.outOfStock')}</span>}
                 </div>
                 <div className="row" style={{ gap: 6 }}>
-                  <Button size="sm" disabled={qty === 0} onClick={() => setQty(p.id, qty - 1)}>
+                  <Button size="sm" disabled={qty === 0} onClick={() => changeQty(p, -1)}>
                     −
                   </Button>
                   <span className="num" style={{ minWidth: 24, textAlign: 'center' }}>
@@ -150,7 +192,7 @@ export function AddToSessionDialog({
                   <Button
                     size="sm"
                     disabled={!available || qty >= 20}
-                    onClick={() => setQty(p.id, qty + 1)}
+                    onClick={() => changeQty(p, 1)}
                   >
                     +
                   </Button>
@@ -159,6 +201,26 @@ export function AddToSessionDialog({
             );
           })}
         </div>
+        {lines.length > 0 && (
+          <div aria-live="polite" className="stack">
+            <strong>{language === 'sq' ? 'Të zgjedhura' : 'Selected'}</strong>
+            {lines.map((line) => (
+              <div className="row row--between" key={line.product.id}>
+                <span>
+                  {line.product.name} × {line.quantity} · {fmt.money(line.total)}
+                </span>
+                <Button
+                  size="sm"
+                  disabled={save.isPending}
+                  onClick={() => changeQty(line.product, -1)}
+                  aria-label={`${language === 'sq' ? 'Largo një' : 'Remove one'} ${line.product.name}`}
+                >
+                  −
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="row row--between">
           <span className="muted">{t('addItems.total')}</span>
           <strong className="num" data-testid="add-items-total">

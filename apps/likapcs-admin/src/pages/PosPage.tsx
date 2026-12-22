@@ -1,3 +1,4 @@
+import { DebtReminder } from '../components/debts/DebtReminder';
 /**
  * Point of sale. Keyboard-first and Enter-driven: scan or tap the products, **Enter** opens the
  * payment, **Enter** completes it (the exact amount is pre-filled, a tendered amount can be typed
@@ -769,6 +770,7 @@ export function PosPage() {
   return (
     <div className="pos">
       <section className="pos__catalog">
+        <DebtReminder page="pos" />
         <OfflineQueueBar />
         {/* 0.36.0: a PC bill that waits reaches the till here too, not only on the Stations page. */}
         <AwaitingPaymentStrip testId="pos-awaiting" compact />

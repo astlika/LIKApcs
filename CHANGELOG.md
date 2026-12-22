@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Added
+
+- Optional staff-only debt reminders on the station board, POS and cash register. Settings control selection and order of customers, due window, overdue items, fields, motion, size and colours. The amount is the customer's total open balance and the date is the earliest open due date. Existing default debt term and individual due-date controls remain available. Reminders update by polling (up to 15 seconds while visible), not by payment acknowledgment; customer permission is required. Configuration is off by default.
+- Configurable quick-product buttons and a direct station action for adding products to an active session. Recent customer choices are kept only in this app session for the same staff account and server.
+
+### Fixed
+
+- Product selections on a PC bill no longer disappear when the product search changes. Active prepaid sessions now correctly add products to the bill instead of requesting immediate payment.
+
+
 ### Changed
 
 - Keyboard editor reloads the authoritative policy before editing and offers “block all” with individually selectable exceptions. Concurrent saves are pushed in order, and a reconnect welcome cannot overwrite a newer keyboard push. The Windows keyboard hook uses its own message loop to avoid UI-thread stalls. Policies still apply only to active sessions, offline PCs receive them on reconnect, and raw-input games and Windows secure shortcuts may bypass the hook. Physical Windows/game testing is still required; a saved policy is not an acknowledgment that the PC applied it.

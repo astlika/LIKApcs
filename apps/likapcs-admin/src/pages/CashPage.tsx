@@ -1,3 +1,4 @@
+import { DebtReminder } from '../components/debts/DebtReminder';
 /**
  * Cash register ("Arka"): the open shift with its live drawer total, pay-in / pay-out,
  * closing with a counted amount (difference shown before confirming), the movement ledger and
@@ -114,6 +115,7 @@ export function CashPage() {
 
   return (
     <>
+      <DebtReminder page="pos" />
       <PageHeader
         title={t('cash.title')}
         subtitle={

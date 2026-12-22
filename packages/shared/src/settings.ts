@@ -112,7 +112,46 @@ export function adsGridSize(grid: ClientAdsGrid): { cols: number; rows: number }
 export const LANGUAGES = ['en', 'sq'] as const;
 export type Language = (typeof LANGUAGES)[number];
 
+/** Staff-only debt reminder presentation. Customer IDs never appear in public settings. */
+export const debtReminderSchema = z.object({
+  stations: z.boolean(),
+  pos: z.boolean(),
+  scope: z.enum(['all', 'selected']),
+  customerIds: z
+    .array(z.string().uuid())
+    .max(500)
+    .refine((ids) => new Set(ids).size === ids.length, 'Duplicate customer'),
+  order: z.enum(['due', 'amount', 'name', 'manual']),
+  daysBefore: z.number().int().min(0).max(365),
+  showOverdue: z.boolean(),
+  showName: z.boolean(),
+  showAmount: z.boolean(),
+  showDue: z.boolean(),
+  motion: z.boolean(),
+  speed: z.number().int().min(10).max(180),
+  fontSize: z.number().int().min(12).max(24),
+  color: z.enum(['auto', 'blue', 'neutral']),
+});
+export type DebtReminderSettings = z.infer<typeof debtReminderSchema>;
+export const DEFAULT_DEBT_REMINDER: DebtReminderSettings = {
+  stations: false,
+  pos: false,
+  scope: 'all',
+  customerIds: [],
+  order: 'due',
+  daysBefore: 30,
+  showOverdue: true,
+  showName: true,
+  showAmount: true,
+  showDue: true,
+  motion: true,
+  speed: 45,
+  fontSize: 14,
+  color: 'auto',
+};
+
 export const SETTING_SCHEMAS = {
+  'debt.reminder': debtReminderSchema,
   'business.name': z.string().min(1).max(120),
   'membership.card_physical_design': memberCardDesignSchema,
   'membership.card_phone_design': memberCardDesignSchema,
@@ -286,6 +325,10 @@ export const SETTING_SCHEMAS = {
   'pos.auto_finish_seconds': z.number().int().min(0).max(60),
   /** Offer card as a payment method. Off: every payment choice in the app is cash only. */
   'pos.card_payments': z.boolean(),
+  'pos.quick_products': z
+    .array(z.string().uuid())
+    .max(12)
+    .refine((ids) => new Set(ids).size === ids.length, 'Duplicate product'),
   /** Offer "pay later" (customer debt with a due date) in POS and session bills. */
   /** Pre-filled due date for a new debt: today + this many days. */
   'pos.credit_default_days': z.number().int().min(0).max(365),
@@ -427,7 +470,9 @@ export const SETTING_DEFAULTS: SettingsMap = {
   'pos.auto_print_receipt': false,
   'pos.auto_finish_seconds': 5,
   'pos.card_payments': false,
+  'pos.quick_products': [],
   'pos.credit_default_days': 7,
+  'debt.reminder': DEFAULT_DEBT_REMINDER,
   'pos.hide_out_of_stock': true,
   'pos.off_inventory_items': true,
   'pos.time_items': false,
@@ -466,6 +511,7 @@ export const PUBLIC_SETTING_KEYS: readonly SettingKey[] = [
   'stations.client_welcome_message',
   // Which payment methods the app offers; every cashier needs it before any sale exists.
   'pos.card_payments',
+  'pos.quick_products',
   'pos.credit_default_days',
   // Orders from the PCs: the bell pre-selects the settlement; every station operator needs it.
   'orders.enabled',

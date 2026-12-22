@@ -1,0 +1,59 @@
+.debt-reminder {
+  overflow: hidden;
+  background: var(--surface, #f5f7fb);
+  border: 1px solid #94a3b8;
+  border-radius: 8px;
+  margin: 4px 0 10px;
+}
+.debt-reminder__track {
+  display: flex;
+  gap: 24px;
+  width: max-content;
+  padding: 7px 12px;
+}
+.debt-reminder__track--moving {
+  flex-direction: row-reverse;
+  animation: debt-reminder-scroll linear infinite;
+}
+.debt-reminder:hover .debt-reminder__track,
+.debt-reminder:focus-within .debt-reminder__track {
+  animation-play-state: paused;
+}
+.debt-reminder__item {
+  color: #16794b;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.debt-reminder__item[data-tone='late'] {
+  color: #dc2626;
+}
+.debt-reminder__item[data-tone='soon'] {
+  color: #b45309;
+}
+.debt-reminder__item[data-tone='blue'] {
+  color: #2563eb;
+}
+.debt-reminder__item[data-tone='neutral'] {
+  color: inherit;
+}
+@keyframes debt-reminder-scroll {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100vw);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .debt-reminder__track--moving {
+    animation: none;
+  }
+  .debt-reminder {
+    overflow-x: auto;
+  }
+}
+
+.debt-reminder:has(.debt-reminder__track:not(.debt-reminder__track--moving)) {
+  overflow-x: auto;
+}

@@ -1,3 +1,5 @@
+import { QuickProductsSettings } from '../components/sessions/QuickProductsSettings';
+import { DebtReminderSettingsCard } from '../components/debts/DebtReminderSettings';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -339,6 +341,7 @@ export function SettingsPage() {
     onSuccess: (data) => {
       queryClient.setQueryData(['settings', 'all'], data);
       void queryClient.invalidateQueries({ queryKey: ['settings'] });
+      void queryClient.invalidateQueries({ queryKey: ['debt-reminder-settings'] });
       setDraft({});
       toast.success(t('settings.saved'));
     },
@@ -1258,6 +1261,16 @@ export function SettingsPage() {
               </div>
             </div>
           </Card>
+          <QuickProductsSettings
+            ids={current['pos.quick_products']}
+            disabled={ro}
+            onChange={(ids) => set('pos.quick_products', ids)}
+          />
+          <DebtReminderSettingsCard
+            value={current['debt.reminder']}
+            disabled={ro}
+            onChange={(value) => set('debt.reminder', value)}
+          />
           <CustomerDisplayCard />
           <Card title={t('settings.printing.invoices')}>
             <Alert tone="info">{t('settings.printing.invoicesNote')}</Alert>

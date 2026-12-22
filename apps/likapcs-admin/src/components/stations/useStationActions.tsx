@@ -1,3 +1,4 @@
+import { sessionProductsRequirePayment } from '../sessions/session-cart';
 /**
  * Everything a cashier can do to the selected PC(s), as one list of actions that drives the big
  * action bar, the right-click menu and keyboard shortcuts. Each action is a server call; the PC
@@ -26,6 +27,7 @@ import {
   Pause,
   Play,
   Banknote,
+  ShoppingBag,
   Minus,
   Plus,
   Power,
@@ -77,6 +79,7 @@ import { takeScannedCustomer } from '../../lib/membership';
 import { TenderPanel, useTender } from '../payments/TenderPanel';
 import { allocatePayments } from '../../lib/allocate-payments';
 import { BulkMinutesDialog } from '../sessions/BulkMinutesDialog';
+import { AddToSessionDialog } from '../sessions/AddToSessionDialog';
 import { useAwaitingPayment } from '../sessions/AwaitingPayment';
 import { PaySessionsDialog } from '../sessions/PaySessionsDialog';
 import { SessionCustomerDialog } from '../sessions/SessionCustomer';
@@ -111,6 +114,7 @@ export type StationActionId =
   | 'settle'
   | 'pay'
   | 'customer'
+  | 'add-items'
   | 'wallpaper'
   | 'volume'
   | 'keyboard'
@@ -173,6 +177,7 @@ type Flow =
   | { kind: 'pay'; sessionIds: string[] }
   /** 0.36.0: the registered customer of the running session(s). */
   | { kind: 'customer' }
+  | { kind: 'add-items'; sessionId: string }
   /** 0.36.0: an offer (products + minutes at one price) sold for this PC. */
   | { kind: 'offer' }
   | { kind: 'power'; command: 'power.restart' | 'power.shutdown' }
@@ -733,6 +738,13 @@ export function useStationActions(
         tone: 'warning',
       },
       {
+        id: 'add-items',
+        label: t('addItems.button'),
+        icon: ShoppingBag,
+        bar: !!live,
+        enabled: canSell && !!live,
+      },
+      {
         // 0.36.0: the registered customer of the running session (a debt needs a name).
         id: 'customer',
         label: t('map.customer'),
@@ -981,6 +993,9 @@ export function useStationActions(
         case 'pay':
           if (payIds.length > 0) setFlow({ kind: 'pay', sessionIds: payIds });
           break;
+        case 'add-items':
+          if (live) setFlow({ kind: 'add-items', sessionId: live.id });
+          break;
         case 'customer':
           setFlow({ kind: 'customer' });
           break;
@@ -1051,6 +1066,21 @@ export function useStationActions(
             refresh();
           }}
         />
+      )}
+      {flow.kind === 'add-items' && (
+        <SessionFlow sessionId={flow.sessionId} onClose={close} fresh>
+          {(session) => (
+            <AddToSessionDialog
+              sessionId={session.id}
+              billed={sessionProductsRequirePayment(session)}
+              onClose={close}
+              onDone={() => {
+                close();
+                refresh();
+              }}
+            />
+          )}
+        </SessionFlow>
       )}
       {flow.kind === 'paid' && <SessionPaidDialog paid={flow.paid} onFinish={close} />}
       {flow.kind === 'pay' && (
@@ -1322,9 +1352,11 @@ function SessionFlow({
   sessionId,
   onClose,
   children,
+  fresh = false,
 }: {
   sessionId: string;
   onClose: () => void;
+  fresh?: boolean;
   children: (session: SessionSummary, elapsedSeconds: number, livePrice: number) => ReactNode;
 }) {
   const { t } = useI18n();
@@ -1332,8 +1364,11 @@ function SessionFlow({
   const session = useQuery({
     queryKey: ['sessions', sessionId],
     queryFn: () => api<SessionSummary>(`/sessions/${sessionId}`),
+    refetchOnMount: fresh ? 'always' : true,
+    refetchOnWindowFocus: fresh ? false : true,
+    refetchOnReconnect: fresh ? false : true,
   });
-  if (!session.data) {
+  if ((fresh && session.isFetching) || !session.data || (fresh && session.isError)) {
     return (
       <Dialog open onClose={onClose} title={t('sessions.title')} size="sm">
         {session.isError ? <p className="text-danger">{t('common.errorGeneric')}</p> : <Loading />}

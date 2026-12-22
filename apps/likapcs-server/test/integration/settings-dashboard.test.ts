@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { DashboardSummary, LoginResponse, SettingsMap } from '@likapcs/shared';
-import { authHeader, createTestContext, runSetup, type TestContext } from '../helpers.js';
+import {
+  DEFAULT_DEBT_REMINDER,
+  type DashboardSummary,
+  type LoginResponse,
+  type SettingsMap,
+} from '@likapcs/shared';
+import { authHeader, createTestContext, login, runSetup, type TestContext } from '../helpers.js';
 
 describe('settings and dashboard', () => {
   let ctx: TestContext;
@@ -21,6 +26,61 @@ describe('settings and dashboard', () => {
     expect(body['business.name']).toBe('Neon Arena');
     expect(body['locale.currency']).toBe('EUR');
     expect(body).not.toHaveProperty('security.session_hours');
+  });
+
+  it('keeps debt reminders private, validates and saves staff preferences', async () => {
+    const config = { ...DEFAULT_DEBT_REMINDER, stations: true, daysBefore: 5 };
+    const publicSettings = await ctx.app.inject({ method: 'GET', url: '/api/v1/settings/public' });
+    expect(publicSettings.json()).not.toHaveProperty('debt.reminder');
+    const anonymous = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/v1/debts/reminder-settings',
+    });
+    expect(anonymous.statusCode).toBe(401);
+    for (const role of ['cashier', 'inventory']) {
+      const created = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/v1/users',
+        headers: authHeader(owner.token),
+        payload: {
+          username: `reminder_${role}`,
+          password: 'Reminder123!',
+          fullName: `Reminder ${role}`,
+          roles: [role],
+          mustChangePassword: false,
+        },
+      });
+      expect(created.statusCode).toBe(201);
+      const user = await login(ctx.app, `reminder_${role}`, 'Reminder123!');
+      const result = await ctx.app.inject({
+        method: 'GET',
+        url: '/api/v1/debts/reminder-settings',
+        headers: authHeader(user.token),
+      });
+      expect(result.statusCode).toBe(role === 'cashier' ? 200 : 403);
+    }
+
+    const saved = await ctx.app.inject({
+      method: 'PATCH',
+      url: '/api/v1/settings',
+      headers: authHeader(owner.token),
+      payload: { 'debt.reminder': config },
+    });
+    expect(saved.statusCode).toBe(200);
+    const read = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/v1/debts/reminder-settings',
+      headers: authHeader(owner.token),
+    });
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).toEqual(config);
+    const invalid = await ctx.app.inject({
+      method: 'PATCH',
+      url: '/api/v1/settings',
+      headers: authHeader(owner.token),
+      payload: { 'debt.reminder': { ...config, daysBefore: -1 } },
+    });
+    expect(invalid.statusCode).toBe(400);
   });
 
   it('persists separate validated card designs and exposes them to the phone', async () => {
