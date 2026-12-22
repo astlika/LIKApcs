@@ -1,11 +1,11 @@
 {
-  "version": "0.42.13",
-  "notes": "### Changed\n\n- Session product advertisements have a live designer for position, image dimensions and fit, colours, alignment, text sizes, old price and discount visibility. The preview and client use the same card; legacy settings keep their previous size. Existing products and their active discounts can be previewed.\n- Ads remain a click-through overlay; exclusive fullscreen games may cover them. Physical Windows and in-game testing remain outstanding. Update the main PC, then gaming clients.",
-  "pub_date": "2026-12-22T18:00:21.809Z",
+  "version": "0.42.14",
+  "notes": "### Changed\n\n- Session ad controls are organized into collapsible sections, with an optional one-click square, uncropped image preset. Discount percentage visibility, size and color can be adjusted separately; the displayed percentage is calculated from the actual prices. Preview remains live.\n- Physical Windows and in-game behavior remain unverified; exclusive fullscreen games may cover the overlay.",
+  "pub_date": "2026-12-22T20:15:52.588Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSQ0E2enRzRjBhemRYbk1Jb2lndExZWEt0V1hRbUZkdnRsT3d3cE9Wc3JoSnR1WUtXOGFOV2xsWEFWeHBvZGFLYU14V3dvUllORTNGaVVJNXFKcXZEbXMyTjVRRU02Y0FnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTYyMzU5CWZpbGU6TElLQXBjc18wLjQyLjEzX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjQyLjEzClJKdVQ2emExYTYzdlJ3MjdiamFsN3BSUExSdWZGL3lJS3hPNjVlZnRBdHBpVUFFV0VTRG5FVkhqSEpEUGNvVUVtNVFYOXBGS085eFRRdDRLeTBOc0J3PT0K",
-      "url": "https://github.com/astlika/LIKApcs/releases/download/v0.42.13/LIKApcs-Setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSQ0E2enRzRjBhelhhU2tOZ2xlMFAvK2JuZzYzaFk5Y2RzVi9aUW9kVktXclZZbktzdmV3WjZISzMyVFNhREc5ZE9VNTAyM0FmMEI0VkJQWXRad3RnVlY0UjJXL0Y0cHd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTcwNDg2CWZpbGU6TElLQXBjc18wLjQyLjE0X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjQyLjE0CmxEd01PaysvQ1VFdlo5RkR5MDR2ZTY0dXp4aGVOM2JkUE8vVmptNzFoWU83TkpWVWJWV2V3b3d3ZE1MRVNBNnBPNkxrTUZSY0ZkK3JZTVJwbUpESURnPT0K",
+      "url": "https://github.com/astlika/LIKApcs/releases/download/v0.42.14/LIKApcs-Setup.exe"
     }
   }
 }
