@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.42.10] - 2026-11-11
+
 ### Added
 
 - An opt-in experimental right-side session promotion using active, in-stock product ads from existing ad albums. Shows product image, name and current/old prices with size, rotation, background and label options; hides on disconnection or stale feed. It is a separate click-through window, not a guarantee over exclusive fullscreen games. Requires physical Windows/CS2 verification. Product selection and schedules use the existing Ads page. Placement, per-station configuration, custom duration per ad, animation and extra image controls are not yet implemented.
