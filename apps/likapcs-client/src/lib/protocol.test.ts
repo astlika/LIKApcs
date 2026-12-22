@@ -862,7 +862,7 @@ describe('money on the PC when a bill is partly open (0.36.0)', () => {
     };
     const open = at({ billingMode: 'postpaid', paidCents: 60, terms }, null);
     // One hour is 1.20 €, 0.60 € of it was paid while playing.
-    expect(sessionView(open, T0 + 3_600_000).owedCents).toBe(60);
+    expect(sessionView(open, T0 + 3_600_000)).toMatchObject({ paidCents: 60, owedCents: 60 });
     // Never below zero right after the payment.
     expect(sessionView(open, T0 + 600_000).owedCents).toBe(0);
   });

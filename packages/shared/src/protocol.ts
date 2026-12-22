@@ -358,6 +358,8 @@ export interface ClientSessionBilling {
 export interface ClientDisplayConfig {
   widgetSize: ClientWidgetSize;
   widgetPosition: ClientWidgetPosition;
+  /** Position as fractions of the available space; absent/null uses the corner. */
+  widgetCustomPosition?: { x: number; y: number } | null;
   widgetStyle: ClientWidgetStyle;
   /** 0.20.0: the widget's colour theme (a per-PC override applies). */
   widgetTheme: ClientWidgetTheme;

@@ -1894,6 +1894,7 @@ export const en = {
         'MP3, WAV, OGG or M4A, up to 2 MB and 20 seconds. "Try" plays on this computer, with the language and volume shown here. Language, volume and the switches are saved with "Save"; an uploaded audio is saved at once.',
     },
     client: {
+      dragWidget: 'Drag the widget on the screen or use the arrow keys, then press Save.',
       widgetTitle: 'Countdown widget',
       widgetHint: 'The small always-on-top window the customer sees during a session.',
       widgetStyle: 'Design',

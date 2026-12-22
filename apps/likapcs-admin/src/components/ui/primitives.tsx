@@ -172,7 +172,7 @@ export function Segmented<T extends string>({
   ariaLabel,
   testId,
 }: {
-  value: T;
+  value: T | null;
   options: { value: T; label: string }[];
   onChange: (v: T) => void;
   ariaLabel?: string;

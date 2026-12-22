@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Changed
+
+- The session preview can drag the widget to a normalized position within the screen work area; station-specific corner overrides remain in effect. Selecting a corner resets the custom position. Updated clients are required; physical Windows and fullscreen-game positioning still needs verification.
+- Hide zero-valued widget payments and expose positive advances for open sessions. Quiet designs show positive paid and due time separately; compact legacy designs may show the due amount instead of the paid amount when both exist. Time credits with no recorded price cannot be assigned an invented payment amount. Product details and a complete session total are still not included in the quiet designs.
+
 ## [0.42.9] - 2026-11-11
 
 ### Added

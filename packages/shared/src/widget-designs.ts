@@ -49,10 +49,10 @@ const fp = (
 export const WIDGET_DESIGNS: readonly WidgetDesignSpec[] = [
   ...(
     [
-      ['quiet-detail', [240, 75], [290, 90], [360, 110]],
-      ['quiet-line', [240, 38], [290, 44], [360, 54]],
-      ['quiet-clock', [200, 65], [240, 78], [300, 100]],
-      ['quiet-strip', [280, 38], [340, 44], [420, 54]],
+      ['quiet-detail', [240, 90], [290, 100], [360, 125]],
+      ['quiet-line', [240, 70], [290, 80], [360, 95]],
+      ['quiet-clock', [200, 90], [240, 105], [300, 125]],
+      ['quiet-strip', [280, 70], [340, 80], [420, 95]],
     ] as const
   ).map(([id, small, normal, large]): WidgetDesignSpec => ({
     id,

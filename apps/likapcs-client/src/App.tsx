@@ -230,14 +230,16 @@ export function App() {
   // maintenance or an order flash must be shown (0.13.0).
   const widgetSize = snap.state.display?.widgetSize ?? 'normal';
   const widgetPosition = snap.state.display?.widgetPosition ?? 'top-right';
+  const widgetX = snap.state.display?.widgetCustomPosition?.x;
+  const widgetY = snap.state.display?.widgetCustomPosition?.y;
   const widgetStyle = effectiveWidgetStyle(snap.state.display?.widgetStyle, {
     notice: Boolean(snap.state.notice),
     maintenance: snap.state.mode === 'free' && Boolean(snap.state.maintenance),
     flash: Boolean(snap.orderFlash),
   });
   useEffect(() => {
-    void setWidgetLayout(widgetSize, widgetPosition, widgetStyle);
-  }, [widgetSize, widgetPosition, widgetStyle]);
+    void setWidgetLayout(widgetSize, widgetPosition, widgetStyle, widgetX, widgetY);
+  }, [widgetSize, widgetPosition, widgetStyle, widgetX, widgetY]);
   // 0.19.7: hide the widget while a fullscreen game runs. On until the server says otherwise
   // (0.35.3, as up to 0.34.0): with the widget left on the screen, games in exclusive fullscreen
   // lost the screen and minimized.
@@ -269,7 +271,7 @@ export function App() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [snap.windowMode, widgetSize, widgetPosition, widgetStyle]);
+  }, [snap.windowMode, widgetSize, widgetPosition, widgetStyle, widgetX, widgetY]);
 
   // Back to the lock screen (e.g. maintenance expired) while the panel was open: keep it open
   // there, the window is fullscreen again anyway.

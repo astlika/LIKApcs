@@ -1903,6 +1903,8 @@ export const sq: Dictionary = {
         'MP3, WAV, OGG ose M4A, deri në 2 MB dhe 20 sekonda. «Provo» luan në këtë kompjuter, me gjuhën dhe volumin që shihni këtu. Gjuha, volumi dhe çelësat ruhen me «Ruaj»; audio e ngarkuar ruhet menjëherë.',
     },
     client: {
+      dragWidget:
+        'Tërhiqeni widget-in në ekran me maus ose përdorni shigjetat, pastaj shtypni Ruaj.',
       widgetTitle: 'Widget-i i numërimit',
       widgetHint: 'Dritarja e vogël gjithmonë sipër që klienti e sheh gjatë seancës.',
       widgetStyle: 'Dizajni',

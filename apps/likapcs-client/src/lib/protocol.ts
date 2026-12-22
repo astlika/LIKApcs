@@ -548,14 +548,17 @@ function sessionMoney(
     return { paidCents: b.paidCents, owedCents: (b.dueCents ?? 0) > 0 ? (b.dueCents ?? 0) : null };
   // End pay: a fixed amount, collected at the desk when the time ends (shown as "to pay").
   if (b.billingMode === 'endpay') return { paidCents: null, owedCents: b.dueCents ?? 0 };
-  if (!b.terms) return { paidCents: null, owedCents: null };
+  if (!b.terms) return { paidCents: b.paidCents > 0 ? b.paidCents : null, owedCents: null };
   const reference =
     session.status === 'paused' && session.pausedAt ? Date.parse(session.pausedAt) : serverNowMs;
   const since = Math.max(0, Math.round((reference - Date.parse(b.asOf)) / 1000));
   try {
     // 0.36.0: open time that was partly paid while it runs owes the rest (`paidCents`).
     const running = priceForSeconds(b.billableSeconds + since, b.terms);
-    return { paidCents: null, owedCents: Math.max(0, running - (b.paidCents ?? 0)) };
+    return {
+      paidCents: b.paidCents > 0 ? b.paidCents : null,
+      owedCents: Math.max(0, running - (b.paidCents ?? 0)),
+    };
   } catch {
     return { paidCents: null, owedCents: null };
   }

@@ -171,22 +171,36 @@ export async function setWidgetLayout(
   size: string,
   position: string,
   style: string,
+  customX?: number,
+  customY?: number,
 ): Promise<void> {
   const design = widgetDesign(style);
   const { width, height } = widgetFootprint(design.id, size);
   expectedWidth = width;
   expectedHeight = height;
-  replayWindow = () => setWidgetLayout(size, position, style);
+  replayWindow = () => setWidgetLayout(size, position, style, customX, customY);
   const root = document.documentElement;
   root.dataset.widgetSize = size;
-  root.dataset.widgetPos = position;
+  const custom = Number.isFinite(customX) && Number.isFinite(customY);
+  root.dataset.widgetPos = custom ? 'custom' : position;
+  const x = Math.max(0, Math.min(1, customX ?? 0));
+  const y = Math.max(0, Math.min(1, customY ?? 0));
+  root.style.setProperty('--ov-left', `calc(${x * 100}vw - ${x * width}px)`);
+  root.style.setProperty('--ov-top', `calc(${y * 100}vh - ${y * height}px)`);
   root.dataset.widgetDesign = design.id;
   root.dataset.widgetTransparent = design.transparent ? '1' : '0';
   root.style.setProperty('--ov-w', `${width}px`);
   root.style.setProperty('--ov-h', `${height}px`);
   if (!isDesktopApp()) return;
   try {
-    await invoke<void>('set_widget_layout', { size, position, width, height });
+    await invoke<void>('set_widget_layout', {
+      size,
+      position,
+      width,
+      height,
+      customX: custom ? customX : null,
+      customY: custom ? customY : null,
+    });
   } catch {
     /* an older native shell without the command keeps the default corner */
   }

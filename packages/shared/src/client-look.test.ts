@@ -35,6 +35,28 @@ describe('per-PC look (0.20.0)', () => {
     expect(out.wallpaperUrl).toBe('/api/v1/files/wallpapers/x.png');
   });
 
+  it('keeps global custom position except for a station-specific corner', () => {
+    const display = { ...house(), widgetCustomPosition: { x: 0.25, y: 0.8 } };
+    expect(applyStationLook(display, {}, null).widgetCustomPosition).toEqual({ x: 0.25, y: 0.8 });
+    expect(
+      applyStationLook(display, { widgetPosition: 'bottom-left' }, null).widgetCustomPosition,
+    ).toBeNull();
+    expect(applyStationLook(display, { widgetPosition: null }, null).widgetCustomPosition).toEqual({
+      x: 0.25,
+      y: 0.8,
+    });
+  });
+
+  it('validates and distributes the normalized position', () => {
+    const key = 'client.widget_custom_position';
+    expect(checkLayoutSettings({ [key]: { x: 0, y: 1 } }).ok).toBe(true);
+    expect(checkLayoutSettings({ [key]: { x: 1.01, y: 0 } }).ok).toBe(false);
+    expect(
+      clientDisplayFromSettings({ ...SETTING_DEFAULTS, [key]: { x: 0.2, y: 0.7 } })
+        .widgetCustomPosition,
+    ).toEqual({ x: 0.2, y: 0.7 });
+  });
+
   it('null overrides mean "use the house value"', () => {
     const display = house();
     const out = applyStationLook(display, { widgetSize: null, adsEnabled: null }, null);

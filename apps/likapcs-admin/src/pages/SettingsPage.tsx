@@ -784,12 +784,21 @@ export function SettingsPage() {
                 <Field label={t('settings.client.widgetPosition')} className="span-2">
                   {() => (
                     <Segmented
-                      value={current['client.widget_position']}
+                      value={
+                        current['client.widget_custom_position']
+                          ? null
+                          : current['client.widget_position']
+                      }
                       options={CLIENT_WIDGET_POSITIONS.map((v) => ({
                         value: v,
                         label: t(`settings.client.position.${v}`),
                       }))}
-                      onChange={(v) => !ro && set('client.widget_position', v)}
+                      onChange={(v) => {
+                        if (!ro) {
+                          set('client.widget_position', v);
+                          set('client.widget_custom_position', null);
+                        }
+                      }}
                     />
                   )}
                 </Field>
@@ -885,7 +894,15 @@ export function SettingsPage() {
               display={clientDisplayFromSettings(current)}
               businessName={current['business.name']}
               mode="session"
+              onPositionChange={
+                ro ? undefined : (position) => set('client.widget_custom_position', position)
+              }
             />
+            {!ro && (
+              <div className="faint" style={{ fontSize: 12 }}>
+                {t('settings.client.dragWidget')}
+              </div>
+            )}
             <div className="muted" style={{ fontSize: 12.5 }}>
               {t('settings.client.previewLockTitle')}
             </div>
@@ -1156,7 +1173,15 @@ export function SettingsPage() {
               display={clientDisplayFromSettings(current)}
               businessName={current['business.name']}
               mode="session"
+              onPositionChange={
+                ro ? undefined : (position) => set('client.widget_custom_position', position)
+              }
             />
+            {!ro && (
+              <div className="faint" style={{ fontSize: 12 }}>
+                {t('settings.client.dragWidget')}
+              </div>
+            )}
             <div className="muted" style={{ fontSize: 12.5 }}>
               {t('settings.client.previewLockTitle')}
             </div>

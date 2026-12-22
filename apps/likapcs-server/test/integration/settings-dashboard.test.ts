@@ -28,6 +28,25 @@ describe('settings and dashboard', () => {
     expect(body).not.toHaveProperty('security.session_hours');
   });
 
+  it('persists and validates a free widget position, including resetting to a corner', async () => {
+    const patch = (value: unknown) =>
+      ctx.app.inject({
+        method: 'PATCH',
+        url: '/api/v1/settings',
+        headers: authHeader(owner.token),
+        payload: { 'client.widget_custom_position': value },
+      });
+    expect((await patch({ x: 0.25, y: 0.75 })).statusCode).toBe(200);
+    const read = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/v1/settings',
+      headers: authHeader(owner.token),
+    });
+    expect(read.json()['client.widget_custom_position']).toEqual({ x: 0.25, y: 0.75 });
+    expect((await patch({ x: 1.5, y: 0 })).statusCode).toBe(400);
+    expect((await patch(null)).statusCode).toBe(200);
+  });
+
   it('keeps debt reminders private, validates and saves staff preferences', async () => {
     const config = { ...DEFAULT_DEBT_REMINDER, stations: true, daysBefore: 5 };
     const publicSettings = await ctx.app.inject({ method: 'GET', url: '/api/v1/settings/public' });

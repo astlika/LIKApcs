@@ -326,6 +326,12 @@ html:not([data-desktop='1'])[data-widget-pos='middle-right'] .overlay {
   transform: translateY(-50%);
 }
 
+html:not([data-desktop='1'])[data-widget-pos='custom'] .overlay {
+  inset: var(--ov-top, 0px) auto auto var(--ov-left, 0px);
+  margin: 0;
+  transform: none;
+}
+
 /* ── shared pieces ── */
 .overlay__top {
   display: flex;

@@ -75,6 +75,7 @@ enum WidgetPosition {
 struct WidgetLayout {
     size: WidgetSize,
     position: WidgetPosition,
+    custom_position: Option<(f64, f64)>,
     /// Exact footprint (logical px) of the chosen design, computed by the frontend from the shared
     /// design table (0.13.0). `None` = the classic card sizes below.
     footprint: Option<(f64, f64)>,
@@ -420,7 +421,7 @@ fn apply_overlay(window: &WebviewWindow, layout: WidgetLayout, already_widget: b
     }
     let _ = window.set_always_on_top(true);
     let _ = window.set_size(LogicalSize::new(width, height));
-    position_overlay(window, layout.position, width, height);
+    position_overlay(window, layout, width, height);
     show_widget(window);
     let _ = window.unminimize();
     if !already_widget {
@@ -431,7 +432,7 @@ fn apply_overlay(window: &WebviewWindow, layout: WidgetLayout, already_widget: b
     // settles, or the countdown widget ends up off-screen / behind the shell — invisible.
     reassert(window, move |w| {
         let _ = w.set_size(LogicalSize::new(width, height));
-        position_overlay(w, layout.position, width, height);
+        position_overlay(w, layout, width, height);
         let _ = w.set_always_on_top(true);
         show_widget(w);
         if !already_widget {
@@ -661,8 +662,8 @@ fn widget_to_corner(window: &WebviewWindow, state: &WidgetState) -> Corner {
     let work = monitor.work_area();
     let area = work.size.to_logical::<f64>(scale);
     let origin = work.position.to_logical::<f64>(scale);
-    let (x, y) = corner_of(
-        layout.position,
+    let (x, y) = layout_position(
+        layout,
         (origin.x, origin.y),
         (area.width, area.height),
         width,
@@ -768,15 +769,22 @@ fn corner_of(
 
 /// Keeps the widget in the chosen corner of the work area (taskbar excluded) of the monitor the
 /// window is on — after every resize, or a grown card would drift away from its corner.
-fn position_overlay(window: &WebviewWindow, position: WidgetPosition, width: f64, height: f64) {
+fn layout_position(layout: WidgetLayout, origin: (f64, f64), area: (f64, f64), width: f64, height: f64) -> (f64, f64) {
+    if let Some((x, y)) = layout.custom_position {
+        return (origin.0 + (area.0 - width).max(0.0) * x, origin.1 + (area.1 - height).max(0.0) * y);
+    }
+    corner_of(layout.position, origin, area, width, height)
+}
+
+fn position_overlay(window: &WebviewWindow, layout: WidgetLayout, width: f64, height: f64) {
     let (mut x, mut y) = (OVERLAY_MARGIN, OVERLAY_MARGIN);
     if let Ok(Some(monitor)) = window.current_monitor() {
         let scale = monitor.scale_factor();
         let work = monitor.work_area();
         let size = work.size.to_logical::<f64>(scale);
         let pos = work.position.to_logical::<f64>(scale);
-        (x, y) = corner_of(
-            position,
+        (x, y) = layout_position(
+            layout,
             (pos.x, pos.y),
             (size.width, size.height),
             width,
@@ -1240,7 +1248,7 @@ async fn widget_fit(
     let (w, h) = (width.clamp(264.0, 900.0), height.clamp(60.0, 700.0));
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_size(LogicalSize::new(w, h));
-        position_overlay(&window, layout.position, w, h);
+        position_overlay(&window, layout, w, h);
     }
     Ok(())
 }
@@ -1256,6 +1264,8 @@ async fn set_widget_layout(
     position: String,
     width: Option<f64>,
     height: Option<f64>,
+    custom_x: Option<f64>,
+    custom_y: Option<f64>,
 ) -> Result<(), String> {
     let size = match size.as_str() {
         "small" => WidgetSize::Small,
@@ -1278,9 +1288,14 @@ async fn set_widget_layout(
         (Some(w), Some(h)) => Some((w, h)),
         _ => None,
     };
+    let custom_position = match (custom_x, custom_y) {
+        (Some(x), Some(y)) if x.is_finite() && y.is_finite() => Some((x.clamp(0.0, 1.0), y.clamp(0.0, 1.0))),
+        _ => None,
+    };
     let layout = WidgetLayout {
         size,
         position,
+        custom_position,
         footprint,
     };
     *state.layout.lock().map_err(|_| "widget state poisoned")? = layout;
@@ -1716,6 +1731,7 @@ pub fn run() {
             layout: Mutex::new(WidgetLayout {
                 size: WidgetSize::Normal,
                 position: WidgetPosition::TopRight,
+                custom_position: None,
                 footprint: None,
             }),
             overlay: AtomicBool::new(false),
@@ -1891,4 +1907,21 @@ pub fn run() {
                 kiosk::restore();
             }
         });
+}
+
+#[cfg(test)]
+mod widget_position_tests {
+    use super::*;
+
+    #[test]
+    fn custom_position_uses_available_space_and_monitor_origin() {
+        let layout = WidgetLayout {
+            size: WidgetSize::Normal,
+            position: WidgetPosition::TopRight,
+            custom_position: Some((0.5, 1.0)),
+            footprint: None,
+        };
+        assert_eq!(layout_position(layout, (-200.0, 50.0), (1000.0, 700.0), 200.0, 100.0), (200.0, 650.0));
+        assert_eq!(layout_position(layout, (0.0, 0.0), (100.0, 50.0), 200.0, 100.0), (0.0, 0.0));
+    }
 }

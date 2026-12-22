@@ -290,6 +290,11 @@ export const SETTING_SCHEMAS = {
   'client.widget_size': z.enum(CLIENT_WIDGET_SIZES),
   /** Countdown widget: which corner of the screen. */
   'client.widget_position': z.enum(CLIENT_WIDGET_POSITIONS),
+  /** Normalized location within the available work area, or null to use a preset corner. */
+  'client.widget_custom_position': z
+    .object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) })
+    .strict()
+    .nullable(),
   /** `minimal` = one line like "PC1 · 23 min"; `detailed` = timer, ends-at, paid / owed. */
   'client.widget_style': z.enum(CLIENT_WIDGET_STYLES),
   'client.widget_theme': z.enum(CLIENT_WIDGET_THEMES),
@@ -468,6 +473,7 @@ export const SETTING_DEFAULTS: SettingsMap = {
 
   'client.widget_size': 'normal',
   'client.widget_position': 'top-right',
+  'client.widget_custom_position': null,
   'client.widget_style': 'detailed',
   'client.widget_theme': 'indigo',
   'client.widget_show_payment': true,
@@ -561,6 +567,7 @@ export const PUBLIC_SETTING_KEYS: readonly SettingKey[] = [
   // Client screen: the Admin previews them; the client receives them through its own channel.
   'client.widget_size',
   'client.widget_position',
+  'client.widget_custom_position',
   'client.widget_style',
   'client.widget_theme',
   'client.widget_show_payment',
@@ -632,6 +639,7 @@ export const CLIENT_DISPLAY_SETTING_KEYS: readonly SettingKey[] = [
   'client.ads_promo_countdown',
   'client.widget_size',
   'client.widget_position',
+  'client.widget_custom_position',
   'client.widget_style',
   'client.widget_theme',
   'client.widget_show_payment',
@@ -673,6 +681,7 @@ export function clientDisplayFromSettings(settings: SettingsMap): ClientDisplayC
   return {
     widgetSize: settings['client.widget_size'],
     widgetPosition: settings['client.widget_position'],
+    widgetCustomPosition: settings['client.widget_custom_position'] ?? null,
     widgetStyle: settings['client.widget_style'],
     widgetTheme: settings['client.widget_theme'],
     wallpaperUrl: null,

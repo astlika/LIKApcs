@@ -59,6 +59,16 @@ describe('widget money line with orders on the bill (0.16.0)', () => {
     expect(line?.amount).toMatch(/5\.50/);
   });
 
+  it('never displays zero paid or due, but preserves a positive paid advance', () => {
+    expect(moneyLine(view({ paidCents: 0, billingMode: 'prepaid' }), display, 'en', tr)).toBeNull();
+    expect(
+      moneyLine(view({ owedCents: 0, billingMode: 'postpaid' }), display, 'en', tr),
+    ).toBeNull();
+    expect(
+      moneyLine(view({ paidCents: 200, owedCents: 0, billingMode: 'postpaid' }), display, 'en', tr),
+    ).toMatchObject({ kind: 'paid' });
+  });
+
   it('hides the line when the owner switched payment info off', () => {
     expect(
       moneyLine(view({ owedCents: 300 }), { ...display, widgetShowPayment: false }, 'en', tr, [

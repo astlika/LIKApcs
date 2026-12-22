@@ -7,7 +7,7 @@
  */
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { ClientDisplayConfig } from '@likapcs/shared';
-import { adsGridSize, formatMoney } from '@likapcs/shared';
+import { adsGridSize, formatMoney, widgetFootprint } from '@likapcs/shared';
 import { useI18n } from '../../i18n';
 import { WidgetMock } from './WidgetMock';
 import { THEME_COLORS, THEME_GLOWS } from '../../lib/ad-themes';
@@ -47,12 +47,14 @@ export function ClientScreenPreview({
   businessName,
   stationCode = 'PC 01',
   mode,
+  onPositionChange,
 }: {
   display: ClientDisplayConfig;
   businessName: string;
   stationCode?: string;
   /** `locked` previews the lock screen (title + slideshow); `session` the countdown widget. */
   mode: 'locked' | 'session';
+  onPositionChange?: (position: { x: number; y: number }) => void;
 }) {
   const { t, language } = useI18n();
   const money = (cents: number) =>
@@ -61,6 +63,7 @@ export function ClientScreenPreview({
   const first = SAMPLE[0]!;
   // Width of the preview desktop (responsive) → scale of the widget mock in session mode.
   const desktopRef = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ dx: number; dy: number } | null>(null);
   const [previewWidth, setPreviewWidth] = useState(420);
   useLayoutEffect(() => {
     const el = desktopRef.current;
@@ -196,20 +199,29 @@ export function ClientScreenPreview({
   // — large enough to read, true to the proportions.
   const corner = display.widgetPosition;
   const align = corner.endsWith('center') ? 'center' : corner.endsWith('left') ? 'left' : 'right';
-  const cornerStyle: CSSProperties = {
-    position: 'absolute',
-    // 0.19.7: the middle positions sit on the vertical centre of the left / right edge.
-    ...(corner.startsWith('middle')
-      ? { top: '50%', transform: 'translateY(-50%)' }
-      : corner.startsWith('top')
-        ? { top: '4%' }
-        : { bottom: '6%' }),
-    ...(align === 'center'
-      ? { left: '50%', transform: 'translateX(-50%)' }
-      : align === 'left'
-        ? { left: '3%' }
-        : { right: '3%' }),
-  };
+  const footprint = widgetFootprint(display.widgetStyle, display.widgetSize);
+  const scale = previewWidth / 800;
+  const custom = display.widgetCustomPosition;
+  const cornerStyle: CSSProperties = custom
+    ? {
+        position: 'absolute',
+        left: `calc(${custom.x * 100}% - ${custom.x * footprint.width * scale}px)`,
+        top: `calc(${custom.y * 100}% - ${custom.y * footprint.height * scale}px)`,
+      }
+    : {
+        position: 'absolute',
+        // 0.19.7: the middle positions sit on the vertical centre of the left / right edge.
+        ...(corner.startsWith('middle')
+          ? { top: '50%', transform: 'translateY(-50%)' }
+          : corner.startsWith('top')
+            ? { top: '4%' }
+            : { bottom: '6%' }),
+        ...(align === 'center'
+          ? { left: '50%', transform: 'translateX(-50%)' }
+          : align === 'left'
+            ? { left: '3%' }
+            : { right: '3%' }),
+      };
   return (
     <div
       className="csp csp--desktop"
@@ -219,14 +231,76 @@ export function ClientScreenPreview({
       ref={desktopRef}
     >
       <div className="csp__wallpaper" />
-      <div style={cornerStyle}>
+      <div
+        style={{
+          ...cornerStyle,
+          cursor: onPositionChange ? 'grab' : undefined,
+          touchAction: onPositionChange ? 'none' : undefined,
+        }}
+        data-testid="csp-widget-position"
+        role={onPositionChange ? 'button' : undefined}
+        tabIndex={onPositionChange ? 0 : undefined}
+        aria-label={onPositionChange ? t('settings.client.dragWidget') : undefined}
+        onKeyDown={(event) => {
+          if (!onPositionChange || !desktopRef.current || !event.key.startsWith('Arrow')) return;
+          const desktop = desktopRef.current.getBoundingClientRect();
+          const widget = event.currentTarget.getBoundingClientRect();
+          const x =
+            custom?.x ?? (widget.left - desktop.left) / Math.max(1, desktop.width - widget.width);
+          const y =
+            custom?.y ?? (widget.top - desktop.top) / Math.max(1, desktop.height - widget.height);
+          const step = event.shiftKey ? 0.1 : 0.01;
+          onPositionChange({
+            x: Math.max(
+              0,
+              Math.min(
+                1,
+                x + (event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0),
+              ),
+            ),
+            y: Math.max(
+              0,
+              Math.min(
+                1,
+                y + (event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0),
+              ),
+            ),
+          });
+          event.preventDefault();
+        }}
+        onPointerDown={(event) => {
+          if (!onPositionChange || event.button !== 0) return;
+          const rect = event.currentTarget.getBoundingClientRect();
+          drag.current = { dx: event.clientX - rect.left, dy: event.clientY - rect.top };
+          event.currentTarget.setPointerCapture(event.pointerId);
+          event.preventDefault();
+        }}
+        onPointerMove={(event) => {
+          if (!onPositionChange || !drag.current || !desktopRef.current) return;
+          const desktop = desktopRef.current.getBoundingClientRect();
+          const widget = event.currentTarget.getBoundingClientRect();
+          const x =
+            (event.clientX - desktop.left - drag.current.dx) /
+            Math.max(1, desktop.width - widget.width);
+          const y =
+            (event.clientY - desktop.top - drag.current.dy) /
+            Math.max(1, desktop.height - widget.height);
+          onPositionChange({ x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)) });
+        }}
+        onPointerUp={() => {
+          drag.current = null;
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+        }}
+      >
         <WidgetMock
           design={display.widgetStyle}
           size={display.widgetSize}
           showPayment={display.widgetShowPayment}
           code={stationCode}
           money={money(150)}
-          scale={previewWidth / 800}
+          scale={scale}
           align={align === 'left' ? 'left' : 'right'}
         />
       </div>
