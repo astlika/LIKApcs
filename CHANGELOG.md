@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+## [0.42.9] - 2026-11-11
+
+### Added
+
+- Four initial transparent countdown designs with seconds and labelled time payments. Product details and a complete session total are not yet included; the displayed amount is for time only. Notices, maintenance and order updates use the existing card. Physical Windows display and game testing remain outstanding.
+
 ## [0.42.8] - 2026-11-11
 
 ### Changed
