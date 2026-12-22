@@ -1,11 +1,11 @@
 {
-  "version": "0.42.12",
-  "notes": "### Changed\n\n- Product rows have a visible discount control to create, edit or remove a chosen active or planned discount, including removal of an older ad-linked promotion. A discount may be scheduled with an end time or left open until manually stopped. The server enforces a single non-overlapping price period and preserves existing order and offline-sale snapshots.\n- Migration 0071 permits discounts without an end date. Backups made after this migration require this version or newer. Update the main PC before gaming clients; physical Windows and in-game testing remain outstanding.",
-  "pub_date": "2026-12-22T15:55:48.445Z",
+  "version": "0.42.13",
+  "notes": "### Changed\n\n- Session product advertisements have a live designer for position, image dimensions and fit, colours, alignment, text sizes, old price and discount visibility. The preview and client use the same card; legacy settings keep their previous size. Existing products and their active discounts can be previewed.\n- Ads remain a click-through overlay; exclusive fullscreen games may cover them. Physical Windows and in-game testing remain outstanding. Update the main PC, then gaming clients.",
+  "pub_date": "2026-12-22T18:00:21.809Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSQ0E2enRzRjBhemZOL2VhNUVxTExieGZmb2tVV0syS2VtNGkzZUcybTVqdTBma1NrSklObGx6WmM4YTQzSHBTc3NaajVBODgwSHFJdWl1Vmc4WSt2WWlRcDd4R1R3MGdVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTU0ODkyCWZpbGU6TElLQXBjc18wLjQyLjEyX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjQyLjEyCkZSRVJsaGQxcllMck9pT3ZkbUQydnZHaGJkK1k3c0JneVVhdU9MQXVSNDdxRy9ibkFSZWZDU3JUVEZadEZwaUxYWWY3RTZGdXQwS1R0Z0ZlMmY2QUNBPT0K",
-      "url": "https://github.com/astlika/LIKApcs/releases/download/v0.42.12/LIKApcs-Setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSQ0E2enRzRjBhemRYbk1Jb2lndExZWEt0V1hRbUZkdnRsT3d3cE9Wc3JoSnR1WUtXOGFOV2xsWEFWeHBvZGFLYU14V3dvUllORTNGaVVJNXFKcXZEbXMyTjVRRU02Y0FnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTYyMzU5CWZpbGU6TElLQXBjc18wLjQyLjEzX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjQyLjEzClJKdVQ2emExYTYzdlJ3MjdiamFsN3BSUExSdWZGL3lJS3hPNjVlZnRBdHBpVUFFV0VTRG5FVkhqSEpEUGNvVUVtNVFYOXBGS085eFRRdDRLeTBOc0J3PT0K",
+      "url": "https://github.com/astlika/LIKApcs/releases/download/v0.42.13/LIKApcs-Setup.exe"
     }
   }
 }
