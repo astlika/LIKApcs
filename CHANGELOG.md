@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+## [0.42.15] - 2026-11-11
+
+### Changed
+
+- Puts the frequent PC actions first, adds an Enter shortcut for a single matching product and a link to configure quick PC products. Low-stock products have a direct alert and filter; discounts remain manageable from each product.
+- Grouped customer debts now correctly filter overdue and due-today invoices and preserve the selected filter when opening a customer. Wake commands for selected or all PCs ask for confirmation; group CS2 is available in the actions menu. Wake signals do not guarantee a PC started.
+- The cash page links current outstanding customer debts and ended PC bills beside the existing shift cash and sales-by-source breakdown. These are current balances, not necessarily debts incurred in the shift. More than 50 PC bills are not summed.
+- Existing shift totals distinguish retail, gaming and mixed sales, but do not allocate mixed sales into separate product and time amounts. Update the main PC before clients. Physical Windows, payments and in-game behavior remain unverified.
+
 ## [0.42.14] - 2026-11-11
 
 ### Changed

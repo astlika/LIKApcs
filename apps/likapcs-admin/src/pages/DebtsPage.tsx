@@ -89,10 +89,13 @@ export function DebtsPage() {
     enabled: Boolean(customerId),
   });
   // 0.18.0: the main view is one row per customer; clicking a name opens that customer's invoices.
+  const groupFilter = filter === 'overdue' || filter === 'due_today' ? filter : 'open';
   const groups = useQuery({
-    queryKey: ['debts', 'by-customer', q.trim()],
+    queryKey: ['debts', 'by-customer', q.trim(), groupFilter],
     queryFn: () =>
-      api<DebtCustomerGroup[]>('/debts/by-customer', { query: { q: q.trim() || undefined } }),
+      api<DebtCustomerGroup[]>('/debts/by-customer', {
+        query: { q: q.trim() || undefined, filter: groupFilter },
+      }),
     enabled: !customerId,
   });
   const overview = useQuery({
@@ -169,22 +172,22 @@ export function DebtsPage() {
           aria-label={t('debts.search')}
           autoFocus
         />
-        {customerId && (
-          <Select
-            value={filter}
-            onChange={(e) => {
-              setFilter(e.target.value as Filter);
-              setPage(1);
-            }}
-            aria-label={t('common.status')}
-          >
-            {DEBT_LIST_FILTERS.map((f) => (
+        <Select
+          value={customerId ? filter : groupFilter}
+          onChange={(e) => {
+            setFilter(e.target.value as Filter);
+            setPage(1);
+          }}
+          aria-label={t('common.status')}
+        >
+          {(customerId ? DEBT_LIST_FILTERS : (['open', 'overdue', 'due_today'] as const)).map(
+            (f) => (
               <option key={f} value={f}>
                 {t(`debts.filter.${f}` as 'debts.filter.open')}
               </option>
-            ))}
-          </Select>
-        )}
+            ),
+          )}
+        </Select>
         {customerId && (
           <Badge tone="accent">
             {customerName ?? t('debts.oneCustomer')}
@@ -226,7 +229,7 @@ export function DebtsPage() {
                   onClick={() => {
                     params.set('customer', g.customerId);
                     setParams(params, { replace: true });
-                    setFilter('all');
+                    setFilter(groupFilter);
                     setPage(1);
                   }}
                   tabIndex={0}
@@ -234,7 +237,7 @@ export function DebtsPage() {
                     if (e.key === 'Enter') {
                       params.set('customer', g.customerId);
                       setParams(params, { replace: true });
-                      setFilter('all');
+                      setFilter(groupFilter);
                       setPage(1);
                     }
                   }}

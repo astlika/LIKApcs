@@ -11,6 +11,7 @@ import { ArrowDownToLine, ArrowUpFromLine, Lock, LockOpen, Printer, Wallet } fro
 import {
   PERMISSIONS,
   parseMoneyInput,
+  type DebtsOverview,
   type CashMovementSummary,
   type CashMovementType,
   type CashShiftDetail,
@@ -69,12 +70,13 @@ const MOVEMENT_TONE: Record<
 };
 
 export function CashPage() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const fmt = useFormat();
   const { can } = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
   const shiftGuard = useShiftGuard();
+  const navigate = useNavigate();
   const [movementDialog, setMovementDialog] = useState<'deposit' | 'withdrawal' | null>(null);
   const [closing, setClosing] = useState(false);
   const [historyStatus, setHistoryStatus] = useState<'' | 'open' | 'closed'>('');
@@ -108,6 +110,14 @@ export function CashPage() {
     void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
   };
 
+  // These are current outstanding balances, not amounts earned or created in this shift.
+  const waiting = useAwaitingPayment(can(PERMISSIONS.STATIONS_VIEW));
+  const debtOverview = useQuery({
+    queryKey: ['debts', 'overview'],
+    queryFn: () => api<DebtsOverview>('/debts/overview'),
+    enabled: can(PERMISSIONS.CUSTOMERS_VIEW),
+    refetchInterval: 30_000,
+  });
   const current = status.data?.current ?? null;
   const warnCents = status.data?.differenceWarningCents ?? 500;
   const canOpenClose = can(PERMISSIONS.CASH_OPEN_CLOSE);
@@ -188,7 +198,57 @@ export function CashPage() {
               value={`+${fmt.money(current.totals.depositsCents)} / −${fmt.money(current.totals.withdrawalsCents)}`}
             />
           </div>
-          <div className="grid grid--2" style={{ alignItems: 'start' }}>
+          <Card
+            title={language === 'sq' ? 'Përmbledhje për arkëtarin' : 'Cashier overview'}
+            subtitle={
+              language === 'sq'
+                ? 'Shumat e papaguara janë gjendja aktuale, jo domosdoshmërisht të krijuara në këtë ndërrim.'
+                : 'Outstanding amounts are current balances, not necessarily created during this shift.'
+            }
+          >
+            <div className="grid grid--stats">
+              {can(PERMISSIONS.STATIONS_VIEW) && waiting.isSuccess && (
+                <StatTile
+                  label={
+                    language === 'sq' ? 'Fatura PC që presin pagesë' : 'PC bills awaiting payment'
+                  }
+                  value={
+                    waiting.data.total > waiting.data.items.length
+                      ? `${waiting.data.total}`
+                      : fmt.money(
+                          waiting.data.items.reduce(
+                            (sum, session) => sum + awaitingAmountCents(session),
+                            0,
+                          ),
+                        )
+                  }
+                  sub={
+                    waiting.data.total > waiting.data.items.length
+                      ? language === 'sq'
+                        ? 'Më shumë se 50 fatura; hap PC-të për listën.'
+                        : 'More than 50 bills; open stations for the list.'
+                      : language === 'sq'
+                        ? `${waiting.data.total} fatura të përfunduara`
+                        : `${waiting.data.total} ended bills`
+                  }
+                  onClick={() => navigate('/stations')}
+                />
+              )}
+              {can(PERMISSIONS.CUSTOMERS_VIEW) && debtOverview.isSuccess && (
+                <StatTile
+                  label={language === 'sq' ? 'Borxhet e hapura' : 'Open customer debts'}
+                  value={fmt.money(debtOverview.data.openCents)}
+                  sub={
+                    language === 'sq'
+                      ? `${debtOverview.data.overdueCount} me afat të kaluar`
+                      : `${debtOverview.data.overdueCount} overdue`
+                  }
+                  onClick={() => navigate('/debts')}
+                />
+              )}
+            </div>
+          </Card>
+          <div className="grid grid--2" style={{ alignItems: 'start', marginTop: 16 }}>
             <ShiftLedger shift={current} />
             <ShiftBreakdown shift={current} />
           </div>

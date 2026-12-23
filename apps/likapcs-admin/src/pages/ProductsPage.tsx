@@ -4,6 +4,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import {
   Archive,
   Barcode,
@@ -175,6 +176,11 @@ export function ProductsPage() {
         })}
         actions={
           <>
+            {can(PERMISSIONS.SETTINGS_VIEW) && (
+              <Link className="btn" to="/settings?tab=printing">
+                {language === 'sq' ? 'Produktet e shpejta për PC' : 'Quick products for PCs'}
+              </Link>
+            )}
             {canManage && (
               <Button onClick={() => setCategoriesOpen(true)}>
                 <Tag size={14} /> {t('products.manageCategories')}
@@ -199,6 +205,24 @@ export function ProductsPage() {
           </>
         }
       />
+      {(lowCount.data?.total ?? 0) > 0 && !lowStock && (
+        <div style={{ marginBottom: 12 }}>
+          <Alert tone="warning">
+            {language === 'sq'
+              ? `${lowCount.data!.total} produkte kanë stok të ulët.`
+              : `${lowCount.data!.total} products are low on stock.`}{' '}
+            <Button
+              size="sm"
+              onClick={() => {
+                setLowStock(true);
+                setPage(1);
+              }}
+            >
+              {t('products.lowStockOnly')}
+            </Button>
+          </Alert>
+        </div>
+      )}
       <OffersCard canManage={canManage} onEdit={setOfferDraft} />
       <DiscountsCard canManage={canManage} />
       <div className="toolbar">

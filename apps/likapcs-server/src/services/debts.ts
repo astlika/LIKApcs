@@ -312,9 +312,14 @@ export class DebtsService {
    * of open invoices and the oldest due date. Clicking a name opens that customer's invoices
    * (the existing `list` with `customerId`, which also shows settled ones).
    */
-  async byCustomer(q?: string): Promise<DebtCustomerGroup[]> {
+  async byCustomer(
+    q?: string,
+    filter: 'open' | 'overdue' | 'due_today' = 'open',
+  ): Promise<DebtCustomerGroup[]> {
     const params: unknown[] = [];
     let where = `WHERE d.status IN ('open', 'partial')`;
+    if (filter === 'overdue') where += ' AND d.due_date < CURRENT_DATE';
+    if (filter === 'due_today') where += ' AND d.due_date = CURRENT_DATE';
     if (q && q.trim()) {
       params.push(`%${q.trim()}%`);
       where += ` AND (c.name ILIKE $1 OR c.code ILIKE $1 OR c.phone ILIKE $1)`;

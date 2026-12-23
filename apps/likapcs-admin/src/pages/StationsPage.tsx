@@ -149,7 +149,7 @@ const emptyForm = (nextNumber: number): StationForm => ({
 });
 
 export function StationsPage() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { can } = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -244,6 +244,7 @@ export function StationsPage() {
     onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
   });
 
+  const [confirmWakeAll, setConfirmWakeAll] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   // Deep link "Approve" from the requests bell: the detail opens with the request pre-filled.
@@ -693,7 +694,7 @@ export function StationsPage() {
         )}
         {canPower && wakeableCount > 0 && (
           <Button
-            onClick={() => wakeAll.mutate()}
+            onClick={() => setConfirmWakeAll(true)}
             loading={wakeAll.isPending}
             data-testid="wake-all"
           >
@@ -960,6 +961,22 @@ export function StationsPage() {
       )}
 
       {dialogs}
+      {confirmWakeAll && (
+        <ConfirmDialog
+          open
+          onClose={() => setConfirmWakeAll(false)}
+          title={t('stations.wake.actionAll', { n: wakeableCount })}
+          body={
+            language === 'sq'
+              ? `Dërgo sinjalin te ${wakeableCount} PC të fikura? Sinjali nuk garanton ndezjen.`
+              : `Send the wake signal to ${wakeableCount} offline PCs? A signal does not guarantee a successful wake.`
+          }
+          onConfirm={() => {
+            setConfirmWakeAll(false);
+            wakeAll.mutate();
+          }}
+        />
+      )}
       {reservationsOpen && (
         <ReservationsDialog
           open

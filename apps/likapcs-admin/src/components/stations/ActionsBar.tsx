@@ -10,6 +10,7 @@ import { MoreHorizontal } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { Kbd } from '../ui/primitives';
 import type { StationAction, StationActionId } from './useStationActions';
+import { orderQuickActions } from './action-order';
 
 const INLINE = 6;
 
@@ -28,8 +29,9 @@ export function ActionsBar({
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
-  const inline = actions.slice(0, INLINE);
-  const rest = actions.slice(INLINE);
+  const ordered = orderQuickActions(actions);
+  const inline = ordered.slice(0, INLINE);
+  const rest = ordered.slice(INLINE);
 
   useEffect(() => {
     if (!open) return;

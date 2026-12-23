@@ -429,6 +429,29 @@ describe('customer debts (pay later)', () => {
     expect(overdue.body.items[0]).toMatchObject({ id: blertaDebt.id, overdueDays: 3 });
     const overview = await call<DebtsOverview>(owner.token, 'GET', '/debts/overview');
     expect(overview.body).toMatchObject({ openCents: 300, overdueCents: 300, overdueCount: 1 });
+    const groupedOverdue = await call<Array<{ customerId: string; totalCents: number }>>(
+      owner.token,
+      'GET',
+      '/debts/by-customer?filter=overdue',
+    );
+    expect(groupedOverdue.status).toBe(200);
+    expect(groupedOverdue.body).toMatchObject([{ customerId: blerta.id, totalCents: 300 }]);
+    expect(
+      (await call<unknown[]>(owner.token, 'GET', '/debts/by-customer?filter=due_today')).body,
+    ).toEqual([]);
+    expect((await call(owner.token, 'GET', '/debts/by-customer?filter=invalid')).status).toBe(400);
+    await ctx.pool.query(`UPDATE customer_debts SET due_date = CURRENT_DATE WHERE id = $1`, [
+      blertaDebt.id,
+    ]);
+    const dueToday = await call<Array<{ customerId: string; totalCents: number }>>(
+      owner.token,
+      'GET',
+      '/debts/by-customer?filter=due_today',
+    );
+    expect(dueToday.body).toMatchObject([{ customerId: blerta.id, totalCents: 300 }]);
+    expect(
+      (await call<unknown[]>(owner.token, 'GET', '/debts/by-customer?filter=overdue')).body,
+    ).toEqual([]);
     // Cashier may view and collect; a payment with no permission at all is refused.
     const anon = await ctx.app.inject({ method: 'GET', url: '/api/v1/debts' });
     expect(anon.statusCode).toBe(401);

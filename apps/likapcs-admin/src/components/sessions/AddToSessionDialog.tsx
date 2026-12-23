@@ -161,11 +161,34 @@ export function AddToSessionDialog({
             <Input
               id={id}
               value={search}
+              autoFocus
               onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter') return;
+                event.preventDefault();
+                const matches = products.data?.items ?? [];
+                const product = matches[0];
+                if (
+                  !search.trim() ||
+                  products.isFetching ||
+                  matches.length !== 1 ||
+                  !product?.isActive ||
+                  !inStock(product) ||
+                  (cart[product.id]?.quantity ?? 0) >= 20 ||
+                  save.isPending
+                )
+                  return;
+                changeQty(product, 1);
+              }}
               data-testid="add-items-search"
             />
           )}
         </Field>
+        <small className="faint">
+          {language === 'sq'
+            ? 'Enter shton produktin kur kërkimi gjen vetëm një rezultat.'
+            : 'Enter adds the product when exactly one result matches.'}
+        </small>
         <div style={{ maxHeight: 280, overflowY: 'auto' }} data-testid="add-items-list">
           {products.data?.items.length === 0 && <p className="muted">{t('addItems.empty')}</p>}
           {(products.data?.items ?? []).map((p) => {

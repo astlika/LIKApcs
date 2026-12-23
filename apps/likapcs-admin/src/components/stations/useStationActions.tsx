@@ -164,6 +164,7 @@ type Flow =
   | { kind: 'remove-time'; sessionId: string }
   | { kind: 'cancel'; sessionId: string }
   | { kind: 'message' }
+  | { kind: 'wake-confirm' }
   | { kind: 'pc-name'; sessionId: string }
   | { kind: 'bulk-minutes' }
   | { kind: 'bulk-end' }
@@ -206,7 +207,7 @@ export function useStationActions(
   /** True when actions apply to several PCs. */
   multi: boolean;
 } {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { can } = useAuth();
   const fmt = useFormat();
   const toast = useToast();
@@ -607,7 +608,7 @@ export function useStationActions(
           id: 'cs2',
           label: t('stations.cs2.title'),
           icon: Gamepad2,
-          bar: false,
+          bar: true,
           enabled: canControl && groupOnline > 0,
         },
         {
@@ -1015,7 +1016,7 @@ export function useStationActions(
           setFlow({ kind: 'power', command: 'power.shutdown' });
           break;
         case 'wake':
-          if (multi) wakeMany.mutate();
+          if (multi) setFlow({ kind: 'wake-confirm' });
           else wake.mutate(station.id);
           break;
         case 'details':
@@ -1035,7 +1036,6 @@ export function useStationActions(
       command,
       commandMany,
       wake,
-      wakeMany,
       multi,
       onDetails,
       navigate,
@@ -1296,6 +1296,25 @@ export function useStationActions(
         />
       )}
       {flow.kind === 'offer' && <OfferSellDialog station={station} onClose={close} />}
+      {flow.kind === 'wake-confirm' && (
+        <ConfirmDialog
+          open
+          onClose={close}
+          title={t('map.wake')}
+          body={`${language === 'sq' ? 'Dërgo sinjalin e ndezjes te PC-të e zgjedhura' : 'Send wake signal to the selected PCs'}: ${group
+            .filter(isWakeable)
+            .map((s) => s.code)
+            .join(
+              ', ',
+            )}. ${language === 'sq' ? 'Sinjali nuk garanton ndezjen.' : 'A signal does not guarantee a successful wake.'}`}
+          confirmLabel={t('map.wake')}
+          loading={wakeMany.isPending}
+          onConfirm={() => {
+            setFlow(null);
+            wakeMany.mutate();
+          }}
+        />
+      )}
       {flow.kind === 'message' && (
         <MessageDialog
           busy={command.isPending || commandMany.isPending}
