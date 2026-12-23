@@ -37,7 +37,7 @@ import { withTransaction } from '../db/pool.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../errors.js';
 import type { RealtimeHub } from '../realtime/hub.js';
 import { recordAudit, type AuditActor } from './audit.js';
-import { ACTIVE_PROMO_SQL } from './ads.js';
+import { ACTIVE_PROMO_CREDIT_SQL, ACTIVE_PROMO_SQL } from './ads.js';
 import { internetAccessTillOnly } from './catalog.js';
 import type { AuthenticatedDevice } from './devices.js';
 import { ProductImageStore } from './product-images.js';
@@ -74,6 +74,8 @@ interface OrderRow {
     name: string;
     quantity_milli: string | number;
     unit_price_cents: string | number;
+    regular_unit_price_cents: string | number;
+    promo_allow_on_credit: boolean;
     line_total_cents: string | number;
     image_path: string | null;
     verified_milli: string | number;
@@ -88,6 +90,7 @@ const ORDER_SELECT = `
          o.prepared_at, (o.device_id IS NOT NULL) AS from_device,
          COALESCE((SELECT json_agg(json_build_object('id', i.id, 'product_id', i.product_id, 'name', i.name,
                             'quantity_milli', i.quantity_milli, 'unit_price_cents', i.unit_price_cents,
+                            'regular_unit_price_cents', i.regular_unit_price_cents, 'promo_allow_on_credit', i.promo_allow_on_credit,
                             'line_total_cents', i.line_total_cents, 'image_path', p.image_path,
                             'verified_milli', i.verified_milli, 'verification', i.verification) ORDER BY i.id)
                      FROM station_order_items i LEFT JOIN products p ON p.id = i.product_id
@@ -164,6 +167,7 @@ interface MenuProductRow {
   category_color: string | null;
   selling_price_cents: string | number;
   promo_price_cents: string | number | null;
+  promo_allow_on_credit: boolean;
   image_path: string | null;
   stock_milli: string | number;
   track_stock: boolean;
@@ -179,7 +183,7 @@ interface MenuProductRow {
 
 const MENU_SELECT = `
   SELECT p.id, p.name, p.category_id, c.name AS category_name, c.color AS category_color, p.selling_price_cents,
-         ${ACTIVE_PROMO_SQL('p')} AS promo_price_cents, p.image_path, p.stock_milli, p.track_stock,
+         ${ACTIVE_PROMO_SQL('p')} AS promo_price_cents, ${ACTIVE_PROMO_CREDIT_SQL('p')} AS promo_allow_on_credit, p.image_path, p.stock_milli, p.track_stock,
          p.allow_negative_stock, p.average_cost_cents, p.purchase_cost_cents, p.average_cost_mills, p.purchase_cost_mills,
                 p.is_active, p.client_menu, p.kind
     FROM products p LEFT JOIN categories c ON c.id = p.category_id`;
@@ -333,9 +337,19 @@ export class OrdersService implements SessionOrdersHook {
       const orderId = inserted.rows[0]!.id;
       for (const l of priced) {
         await client.query(
-          `INSERT INTO station_order_items (order_id, product_id, name, quantity_milli, unit_price_cents, line_total_cents)
-           VALUES ($1, $2, $3, $4, $5, $6)`,
-          [orderId, l.product.id, l.product.name, l.quantityMilli, l.unit, l.total],
+          `INSERT INTO station_order_items (order_id, product_id, name, quantity_milli, unit_price_cents, line_total_cents,
+             regular_unit_price_cents, promo_allow_on_credit)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [
+            orderId,
+            l.product.id,
+            l.product.name,
+            l.quantityMilli,
+            l.unit,
+            l.total,
+            Number(l.product.selling_price_cents),
+            l.product.promo_allow_on_credit,
+          ],
         );
       }
       await recordAudit(
@@ -617,9 +631,19 @@ export class OrdersService implements SessionOrdersHook {
       const orderId = inserted.rows[0]!.id;
       for (const l of priced) {
         await client.query(
-          `INSERT INTO station_order_items (order_id, product_id, name, quantity_milli, unit_price_cents, line_total_cents)
-           VALUES ($1, $2, $3, $4, $5, $6)`,
-          [orderId, l.product.id, l.product.name, l.quantityMilli, l.unit, l.total],
+          `INSERT INTO station_order_items (order_id, product_id, name, quantity_milli, unit_price_cents, line_total_cents,
+             regular_unit_price_cents, promo_allow_on_credit)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [
+            orderId,
+            l.product.id,
+            l.product.name,
+            l.quantityMilli,
+            l.unit,
+            l.total,
+            Number(l.product.selling_price_cents),
+            l.product.promo_allow_on_credit,
+          ],
         );
       }
       if (payNow) {

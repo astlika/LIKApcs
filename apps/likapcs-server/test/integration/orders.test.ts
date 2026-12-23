@@ -323,11 +323,21 @@ describe('orders from the PC + customer pause / resume', () => {
       items: [{ productId: chips.id, quantity: 1, expectedPriceCents: 100 }],
     });
     expect(staleDesk.status).toBe(409);
+    // Seed the not-yet-enabled credit policy to verify it is frozen with the order.
+    await ctx.pool.query('UPDATE product_discounts SET allow_on_credit = false WHERE id = $1', [
+      created.body.id,
+    ]);
     const sent = await order({
       items: [{ productId: chips.id, quantity: 1, expectedPriceCents: 75 }],
     });
     expect(sent.status).toBe(201);
     expect(sent.body.totalCents).toBe(75);
+    const snapshot = await ctx.pool.query<{ regular: string; promo: string; allowed: boolean }>(
+      `SELECT regular_unit_price_cents::text AS regular, unit_price_cents::text AS promo,
+              promo_allow_on_credit AS allowed FROM station_order_items WHERE order_id = $1`,
+      [sent.body.id],
+    );
+    expect(snapshot.rows).toEqual([{ regular: '100', promo: '75', allowed: false }]);
     expect((await call(owner.token, 'POST', `/discounts/${created.body.id}/stop`)).status).toBe(
       204,
     );
