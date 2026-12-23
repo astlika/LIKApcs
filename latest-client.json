@@ -1,11 +1,11 @@
 {
-  "version": "0.42.14",
-  "notes": "### Changed\n\n- Session ad controls are organized into collapsible sections, with an optional one-click square, uncropped image preset. Discount percentage visibility, size and color can be adjusted separately; the displayed percentage is calculated from the actual prices. Preview remains live.\n- Physical Windows and in-game behavior remain unverified; exclusive fullscreen games may cover the overlay.",
-  "pub_date": "2026-12-22T20:15:52.773Z",
+  "version": "0.42.15",
+  "notes": "### Changed\n\n- Puts the frequent PC actions first, adds an Enter shortcut for a single matching product and a link to configure quick PC products. Low-stock products have a direct alert and filter; discounts remain manageable from each product.\n- Grouped customer debts now correctly filter overdue and due-today invoices and preserve the selected filter when opening a customer. Wake commands for selected or all PCs ask for confirmation; group CS2 is available in the actions menu. Wake signals do not guarantee a PC started.\n- The cash page links current outstanding customer debts and ended PC bills beside the existing shift cash and sales-by-source breakdown. These are current balances, not necessarily debts incurred in the shift. More than 50 PC bills are not summed.\n- Existing shift totals distinguish retail, gaming and mixed sales, but do not allocate mixed sales into separate product and time amounts. Update the main PC before clients. Physical Windows, payments and in-game behavior remain unverified.",
+  "pub_date": "2026-12-23T02:31:01.432Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSQ0E2enRzRjBhemF4UmRlQ2NtZXIrYTFHOExVN1NSaHBaQVdXYXlzZm1OOEk3ZzdQY202Y1ExRUwrMnVEekFsTWJUeldNQm1XZ3R6L2NqdUpFNHIzMWdQK2taSTFWMlFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTcwMzcyCWZpbGU6TElLQXBjcy1DbGllbnRfMC40Mi4xNF94NjQtc2V0dXAuZXhlCXZlcnNpb246MC40Mi4xNApKenlFYU1neDVuV0JtOG1ncWFiTHBmdUFOMnI4KzBxblNkNjJSeUh2NStYYmFFZU1Hb29ZMkRoUnhJeFZvTGtzSGhFdXF5dHV5V21ZM3ZiS1YwRVRBUT09Cg==",
-      "url": "https://github.com/astlika/LIKApcs/releases/download/v0.42.14/LIKApcs-Client-Setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSQ0E2enRzRjBhelpwY2dqa2lKWVloM0JRaG5kaG9BSWFKZmcwcjJZMTc3ZzN6VDZPSmE0SHBCNmh5Q2xKcjlTbjJvV2NaK09RUlY5UmZKU0R0YUNYeEp4OG1DNFpURFFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTkyODcxCWZpbGU6TElLQXBjcy1DbGllbnRfMC40Mi4xNV94NjQtc2V0dXAuZXhlCXZlcnNpb246MC40Mi4xNQoxNFNKMWltd1VoTFFMMUZrQ1k0cHhLMUlDaDFtclZ0MEtPUWZ1NEpEa0FnaWlGK3lJZUxWOUpIYXdOYVNpYWVQZW9SdXkzejdxb09TOUhLSFo4QkdEQT09Cg==",
+      "url": "https://github.com/astlika/LIKApcs/releases/download/v0.42.15/LIKApcs-Client-Setup.exe"
     }
   }
 }
