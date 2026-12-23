@@ -221,7 +221,10 @@ export function App() {
         canPos={canPos}
         canDebts={canDebts}
         canCash={canCash}
+        canExpenses={canExpenses}
+        canStock={canStock}
         onGo={go}
+        onGoPage={(next) => setPage(next)}
       />
     );
   else if (active === 'pcs')

@@ -27,27 +27,41 @@ export function Home({
   canPos,
   canDebts,
   canCash = false,
+  canExpenses = false,
+  canStock = false,
   onGo,
+  onGoPage,
 }: {
   name: string;
   canPcs: boolean;
   canPos: boolean;
   canDebts: boolean;
   canCash?: boolean;
+  canExpenses?: boolean;
+  canStock?: boolean;
   onGo: (tab: Tab) => void;
+  onGoPage: (page: 'cash' | 'expenses' | 'stock') => void;
 }) {
   const t = useT();
   const lang = useLang();
-  const stations = useLive(['stations'], () => api<StationSummary[]>('/stations'));
-  const overview = useLive(['debts', 'overview'], () => api<DebtsOverview>('/debts/overview'));
-  const isoToday = todayIso();
-  const salesToday = useLive(['reports', 'sales-today', isoToday], () =>
-    api<SalesReport>(`/reports/sales?from=${isoToday}&to=${isoToday}`),
+  const stations = useLive(['stations'], () => api<StationSummary[]>('/stations'), canPcs);
+  const overview = useLive(
+    ['debts', 'overview'],
+    () => api<DebtsOverview>('/debts/overview'),
+    canDebts,
   );
-  const cash = useLive(['cash'], () => api<CashStatusResponse>('/cash/status'));
+  const isoToday = todayIso();
+  const salesToday = useLive(
+    ['reports', 'sales-today', isoToday],
+    () => api<SalesReport>(`/reports/sales?from=${isoToday}&to=${isoToday}`),
+    canPos,
+  );
+  const cash = useLive(['cash'], () => api<CashStatusResponse>('/cash/status'), canCash);
   const drawer = canCash ? cash.data?.current : null;
-  const overdue = useLive(['debts', 'overdue-top'], () =>
-    api<Paginated<DebtSummary>>('/debts?filter=overdue&pageSize=5'),
+  const overdue = useLive(
+    ['debts', 'overdue-top'],
+    () => api<Paginated<DebtSummary>>('/debts?filter=overdue&pageSize=5'),
+    canDebts,
   );
 
   const shown = (stations.data ?? []).filter((s) => s.isEnabled);
@@ -196,6 +210,27 @@ export function Home({
               label={t('Nis / ndal PC')}
               hint={t('Kontrollo kohën')}
               onClick={() => onGo('pcs')}
+            />
+          )}
+          {canCash && (
+            <Shortcut
+              label={t('Arka')}
+              hint={t('Hapja, mbyllja, depozita')}
+              onClick={() => onGoPage('cash')}
+            />
+          )}
+          {canExpenses && (
+            <Shortcut
+              label={t('Shpenzimet')}
+              hint={t('Regjistro dhe anulo')}
+              onClick={() => onGoPage('expenses')}
+            />
+          )}
+          {canStock && (
+            <Shortcut
+              label={t('Stoku')}
+              hint={t('Stoku i ulët, kontroll barkodi')}
+              onClick={() => onGoPage('stock')}
             />
           )}
           {canDebts && (

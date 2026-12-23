@@ -3449,6 +3449,7 @@ export const en = {
     filter: {
       open: 'Open',
       overdue: 'Overdue',
+      rescheduled: 'Due date extended',
       due_today: 'Due today',
       paid: 'Paid',
       written_off: 'Written off',

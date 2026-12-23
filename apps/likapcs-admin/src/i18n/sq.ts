@@ -3463,6 +3463,7 @@ export const sq: Dictionary = {
     filter: {
       open: 'Të hapura',
       overdue: 'Të vonuara',
+      rescheduled: 'Afati i shtyrë',
       due_today: 'Afati sot',
       paid: 'Të paguara',
       written_off: 'Të falura',

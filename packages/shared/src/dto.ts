@@ -4237,6 +4237,7 @@ export const DEBT_LIST_FILTERS = [
   'open',
   'overdue',
   'due_today',
+  'rescheduled',
   'paid',
   'written_off',
   'all',

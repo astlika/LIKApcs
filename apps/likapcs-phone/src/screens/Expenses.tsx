@@ -179,6 +179,16 @@ function AddExpense({ onClose }: { onClose: () => void }) {
         </>
       }
     >
+      <Field label={t('Përshkrimi')}>
+        <input
+          autoFocus
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          maxLength={300}
+          placeholder={t('p.sh. faturë e energjisë')}
+        />
+      </Field>
+      <EuroInput label={t('Shuma')} value={amount} onChange={setAmount} />
       <Field label={t('Kategoria')}>
         <div className="chips" role="group" aria-label={t('Kategoria')}>
           {cats.map((c) => (
@@ -194,7 +204,6 @@ function AddExpense({ onClose }: { onClose: () => void }) {
           ))}
         </div>
       </Field>
-      <EuroInput label={t('Shuma')} value={amount} onChange={setAmount} />
       <Choices
         label={t('Mënyra e pagesës')}
         value={method}
@@ -206,14 +215,6 @@ function AddExpense({ onClose }: { onClose: () => void }) {
         ]}
       />
       {method === 'cash' && <Notice tone="info">{t('Shuma merret nga arka e hapur.')}</Notice>}
-      <Field label={t('Përshkrimi')}>
-        <input
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          maxLength={300}
-          placeholder={t('p.sh. faturë e energjisë')}
-        />
-      </Field>
     </Sheet>
   );
 }

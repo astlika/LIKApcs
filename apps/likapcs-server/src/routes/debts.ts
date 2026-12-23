@@ -59,7 +59,7 @@ export const debtRoutes: FastifyPluginAsync = async (app) => {
     const { q, filter } = z
       .object({
         q: z.string().trim().max(120).optional(),
-        filter: z.enum(['open', 'overdue', 'due_today']).default('open'),
+        filter: z.enum(['open', 'overdue', 'due_today', 'rescheduled']).default('open'),
       })
       .parse(request.query);
     return services.debts.byCustomer(q, filter);

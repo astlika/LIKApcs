@@ -333,6 +333,17 @@ describe('customer debts (pay later)', () => {
       reason: 'Nope',
     });
     expect(cashierWriteOff.status).toBe(403);
+    // Moving an existing due date earlier is not an extension.
+    const earlier = await call(cashier.token, 'POST', `/debts/${remaining.id}/reschedule`, {
+      dueDate: '2000-01-01',
+    });
+    expect(earlier.status).toBe(200);
+    const notExtended = await call<Paginated<DebtSummary>>(
+      cashier.token,
+      'GET',
+      '/debts?filter=rescheduled',
+    );
+    expect(notExtended.body.items.map((d) => d.id)).not.toContain(remaining.id);
     const rescheduled = await call<DebtDetail>(
       cashier.token,
       'POST',
@@ -342,6 +353,19 @@ describe('customer debts (pay later)', () => {
     expect(rescheduled.status).toBe(200);
     expect(rescheduled.body.dueDate).toBe('2030-01-15');
     expect(rescheduled.body.notes).toBe('Promised after payday');
+    const extended = await call<Paginated<DebtSummary>>(
+      cashier.token,
+      'GET',
+      '/debts?filter=rescheduled',
+    );
+    expect(extended.status).toBe(200);
+    expect(extended.body.items.map((d) => d.id)).toContain(remaining.id);
+    const extendedGroups = await call<Array<{ customerId: string; totalCents: number }>>(
+      cashier.token,
+      'GET',
+      '/debts/by-customer?filter=rescheduled',
+    );
+    expect(extendedGroups.body).toMatchObject([{ customerId: arben.id, totalCents: 100 }]);
 
     // Customers › "extend all": one date for every open debt of the customer (0.16.0).
     const third = await call<SaleDetail>(cashier.token, 'POST', '/sales', {
@@ -362,6 +386,14 @@ describe('customer debts (pay later)', () => {
       ['open', '2030-02-01'],
       ['partial', '2030-02-01'],
     ]);
+    const afterBulk = await call<Paginated<DebtSummary>>(
+      cashier.token,
+      'GET',
+      '/debts?filter=rescheduled',
+    );
+    expect(afterBulk.body.items.map((d) => d.id)).toEqual(
+      expect.arrayContaining(allMoved.body.debts.map((d) => d.id)),
+    );
     // The settled debt keeps its date.
     const paidOne = await call<DebtDetail>(
       cashier.token,
@@ -377,6 +409,12 @@ describe('customer debts (pay later)', () => {
     });
     expect(payThird.status).toBe(200);
     expect(await balanceOf(arben.id)).toBe(100);
+    const afterPayment = await call<Paginated<DebtSummary>>(
+      cashier.token,
+      'GET',
+      '/debts?filter=rescheduled',
+    );
+    expect(afterPayment.body.items.map((d) => d.id)).not.toContain(thirdDebt.id);
 
     const cashBefore = await expectedCash();
     const written = await call<DebtDetail>(
@@ -408,11 +446,11 @@ describe('customer debts (pay later)', () => {
     const audit = await ctx.pool.query<{ action: string; n: string }>(
       `SELECT action, count(*)::text AS n FROM audit_logs WHERE action LIKE 'debt.%' GROUP BY action ORDER BY action`,
     );
-    // 5 opened (incl. the third debt above), 5 paid, 1 + 2 rescheduled (single + "extend all").
+    // 5 opened (incl. the third debt above), 5 paid, 2 + 2 rescheduled (single + "extend all").
     expect(Object.fromEntries(audit.rows.map((r) => [r.action, Number(r.n)]))).toEqual({
       'debt.opened': 5,
       'debt.paid': 5,
-      'debt.rescheduled': 3,
+      'debt.rescheduled': 4,
       'debt.written_off': 1,
     });
   });
