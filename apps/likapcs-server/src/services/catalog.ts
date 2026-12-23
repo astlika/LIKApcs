@@ -31,7 +31,7 @@ import { foldText, sqlFold } from '../db/fold.js';
 import type { DbClient, DbPool, Queryable } from '../db/pool.js';
 import { withTransaction } from '../db/pool.js';
 import { type AppError, badRequest, conflict, notFound } from '../errors.js';
-import { ACTIVE_PROMO_SQL } from './ads.js';
+import { ACTIVE_PROMO_CREDIT_SQL, ACTIVE_PROMO_SQL } from './ads.js';
 import { recordAudit, type AuditActor } from './audit.js';
 import { ProductImageStore } from './product-images.js';
 import type { SettingsService } from './settings.js';
@@ -77,6 +77,7 @@ interface ProductRow {
   created_at: Date;
   updated_at: Date;
   promo_price_cents: string | null;
+  promo_allow_on_credit: boolean;
   barcodes:
     { id: string; barcode: string; is_primary: boolean; quantity_milli: string | number }[] | null;
 }
@@ -94,6 +95,7 @@ const PRODUCT_SELECT = `
          p.parent_id, pp.name AS parent_name, p.variant_label,
          (SELECT count(*) FROM products v WHERE v.parent_id = p.id)::text AS variant_count,
          ${ACTIVE_PROMO_SQL('p')} AS promo_price_cents,
+         ${ACTIVE_PROMO_CREDIT_SQL('p')} AS promo_allow_on_credit,
          (SELECT json_agg(json_build_object('id', b.id, 'barcode', b.barcode, 'is_primary', b.is_primary,
                                             'quantity_milli', b.quantity_milli) ORDER BY b.is_primary DESC, b.barcode)
             FROM product_barcodes b WHERE b.product_id = p.id) AS barcodes,
@@ -288,6 +290,7 @@ export class CatalogService {
       averageCostMills: Number(row.average_cost_mills),
       sellingPriceMills: Number(row.selling_price_mills),
       promoPriceCents: row.promo_price_cents === null ? null : Number(row.promo_price_cents),
+      promoAllowOnCredit: row.promo_allow_on_credit,
       priceIncludesTax: row.price_includes_tax,
       stockMilli: stock,
       minStockMilli: min,

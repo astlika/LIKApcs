@@ -1830,11 +1830,12 @@ function PaymentDialog({
   /** 0.20.8: the first mode of the dialog ("Add to debt" opens on pay later). */
   startMode?: TenderMode;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const toast = useToast();
   const queryClient = useQueryClient();
   const shiftGuard = useShiftGuard();
-  const tender = useTender({ totalCents, customer, initialMode: startMode });
+  const creditTotalCents = cartTotals(cart, ...customerDiscounts(customer), true).totalCents;
+  const tender = useTender({ totalCents, creditTotalCents, customer, initialMode: startMode });
   const display = useCustomerDisplay();
   // `setTender` is stable; the `display` object is not (it changes whenever the tender does), so the
   // effects below depend on the setter only — depending on `display` looped on every render.
@@ -1849,7 +1850,7 @@ function PaymentDialog({
       cashCents: cashCents ?? 0,
       walletCents: walletCents ?? 0,
       creditCents,
-      changeCents: covered ? changeCents : paidCents - totalCents,
+      changeCents: covered ? changeCents : paidCents - tender.totalCents,
       covered,
     });
   }, [
@@ -1861,7 +1862,7 @@ function PaymentDialog({
     creditCents,
     changeCents,
     covered,
-    totalCents,
+    tender.totalCents,
   ]);
   useEffect(() => () => reportTender(null), [reportTender]);
 
@@ -1914,7 +1915,14 @@ function PaymentDialog({
       const expected = new Map(
         cart.lines.flatMap((line) =>
           line.kind === 'product' && !line.memberWifi
-            ? [[line.product.id, unitPriceOf(line.product)] as const]
+            ? [
+                [
+                  line.product.id,
+                  tender.creditCents > 0 && line.product.promoAllowOnCredit === false
+                    ? line.product.sellingPriceCents
+                    : unitPriceOf(line.product),
+                ] as const,
+              ]
             : [],
         ),
       );
@@ -2085,6 +2093,13 @@ function PaymentDialog({
       }
     >
       <p className="faint pos-pay-keys">{t('pos.paymentKeys')}</p>
+      {tender.totalCents !== totalCents && (
+        <p className="text-warning">
+          {t('pos.payLater')}: {tender.totalCents > totalCents ? '+' : ''}
+          {((tender.totalCents - totalCents) / 100).toFixed(2)} —{' '}
+          {language === 'sq' ? 'zbritja nuk lejohet me borxh' : 'discount not available on credit'}
+        </p>
+      )}
       <TenderPanel tender={tender} onSubmit={submit} onCustomerChange={onCustomerChange} />
     </Dialog>
   );

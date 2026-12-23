@@ -62,6 +62,15 @@ export const ACTIVE_PROMO_SQL = (p = 'p') => `COALESCE((
      AND ${SCHEDULE_SQL('a')}
    LIMIT 1))`;
 
+/** The active independent promotion's policy, matching ACTIVE_PROMO_SQL's precedence. */
+export const ACTIVE_PROMO_CREDIT_SQL = (p = 'p') => `COALESCE((
+  SELECT d.allow_on_credit FROM product_discounts d
+   WHERE d.product_id = ${p}.id AND d.stopped_at IS NULL
+     AND d.starts_at <= now() AND (d.ends_at IS NULL OR d.ends_at > now())
+     AND d.price_cents < ${p}.selling_price_cents
+   ORDER BY d.starts_at DESC, d.created_at DESC, d.id DESC LIMIT 1
+), true)`;
+
 /**
  * Weekly schedule (0.10.0) in SQL — the same rule as `withinSchedule()` below, evaluated at the
  * database session's local time, which `createPool` pins to the server process's time zone so
@@ -264,7 +273,7 @@ export class AdsService {
     const result = await this.pool.query(
       `SELECT d.id, d.product_id AS "productId", p.name AS "productName",
       d.price_cents::int AS "priceCents", p.selling_price_cents::int AS "regularPriceCents",
-      d.starts_at AS "startsAt", d.ends_at AS "endsAt", d.stopped_at AS "stoppedAt", d.hide_ad_after AS "hideAdAfter",
+      d.starts_at AS "startsAt", d.ends_at AS "endsAt", d.stopped_at AS "stoppedAt", d.hide_ad_after AS "hideAdAfter", d.allow_on_credit AS "allowOnCredit",
       CASE WHEN d.stopped_at IS NOT NULL THEN 'stopped' WHEN d.ends_at <= now() THEN 'ended'
            WHEN d.starts_at > now() THEN 'planned' ELSE 'active' END AS state
       FROM product_discounts d JOIN products p ON p.id = d.product_id
@@ -282,6 +291,7 @@ export class AdsService {
       startsAt: string;
       endsAt: string | null;
       hideAdAfter: boolean;
+      allowOnCredit: boolean;
     },
     actor: AuditActor,
   ) {
@@ -314,7 +324,7 @@ export class AdsService {
         throw conflict('Discount schedules cannot overlap', { code: 'DISCOUNT_OVERLAP' });
       const saved = await client.query<{ id: string }>(
         `INSERT INTO product_discounts
-        (product_id, price_cents, starts_at, ends_at, created_by, hide_ad_after) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+        (product_id, price_cents, starts_at, ends_at, created_by, hide_ad_after, allow_on_credit) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
         [
           input.productId,
           input.priceCents,
@@ -322,6 +332,7 @@ export class AdsService {
           input.endsAt,
           actor.userId,
           input.hideAdAfter,
+          input.allowOnCredit,
         ],
       );
       await recordAudit(client, actor, {
@@ -344,6 +355,7 @@ export class AdsService {
       startsAt: string;
       endsAt: string | null;
       hideAdAfter: boolean;
+      allowOnCredit?: boolean;
     },
     actor: AuditActor,
   ) {
@@ -377,8 +389,15 @@ export class AdsService {
       if (overlap.rowCount)
         throw conflict('Discount schedules cannot overlap', { code: 'DISCOUNT_OVERLAP' });
       await client.query(
-        'UPDATE product_discounts SET price_cents = $2, starts_at = $3, ends_at = $4, hide_ad_after = $5 WHERE id = $1',
-        [id, input.priceCents, input.startsAt, input.endsAt, input.hideAdAfter],
+        'UPDATE product_discounts SET price_cents = $2, starts_at = $3, ends_at = $4, hide_ad_after = $5, allow_on_credit = COALESCE($6, allow_on_credit) WHERE id = $1',
+        [
+          id,
+          input.priceCents,
+          input.startsAt,
+          input.endsAt,
+          input.hideAdAfter,
+          input.allowOnCredit ?? null,
+        ],
       );
       await recordAudit(client, actor, {
         action: 'discount.updated',

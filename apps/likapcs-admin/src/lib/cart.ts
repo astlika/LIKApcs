@@ -665,6 +665,7 @@ export function cartTotals(
   cart: Cart,
   memberDiscountBp = 0,
   levelDiscountBp = 0,
+  includesCredit = false,
 ): SaleTotals & {
   memberDiscount: boolean;
   /** What the level took off the product lines in all (0 when it gives nothing here). */
@@ -714,7 +715,10 @@ export function cartTotals(
         priceIncludesTax: l.product.priceIncludesTax,
       };
     }
-    const unit = unitPriceOf(l.product) + addonsCents(l.product, l.addonIds);
+    const unit =
+      (includesCredit && l.product.promoAllowOnCredit === false && !l.memberWifi
+        ? l.product.sellingPriceCents
+        : unitPriceOf(l.product)) + addonsCents(l.product, l.addonIds);
     const gross = Math.round((unit * l.quantityMilli) / 1000);
     return {
       unitPriceCents: unit,

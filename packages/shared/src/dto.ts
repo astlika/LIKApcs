@@ -1537,6 +1537,8 @@ export interface ProductSummary {
    * `sellingPriceCents`), otherwise null. Derived by the server — never sent by the POS.
    */
   promoPriceCents: number | null;
+  /** Whether the active product promotion may be used when the sale includes debt. */
+  promoAllowOnCredit?: boolean;
   priceIncludesTax: boolean;
   stockMilli: number;
   minStockMilli: number;

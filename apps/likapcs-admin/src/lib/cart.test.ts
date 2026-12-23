@@ -885,3 +885,23 @@ describe('memberships at the till (0.42.0)', () => {
     }
   });
 });
+
+describe('credit-restricted product promotions', () => {
+  it('previews normal price for restricted items and keeps allowed promotions', () => {
+    const restricted = product({
+      id: 'restricted',
+      sellingPriceCents: 200,
+      promoPriceCents: 125,
+      promoAllowOnCredit: false,
+    });
+    const allowed = product({
+      id: 'allowed',
+      sellingPriceCents: 300,
+      promoPriceCents: 150,
+      promoAllowOnCredit: true,
+    });
+    const cart = addToCart(addToCart(emptyCart(), restricted), allowed);
+    expect(cartTotals(cart).totalCents).toBe(275);
+    expect(cartTotals(cart, 0, 0, true).totalCents).toBe(350);
+  });
+});

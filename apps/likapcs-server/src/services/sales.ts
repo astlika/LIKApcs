@@ -45,7 +45,7 @@ import type { DbClient, DbPool, Queryable } from '../db/pool.js';
 import { withTransaction } from '../db/pool.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../errors.js';
 import { recordAudit, type AuditActor } from './audit.js';
-import { ACTIVE_PROMO_SQL } from './ads.js';
+import { ACTIVE_PROMO_CREDIT_SQL, ACTIVE_PROMO_SQL } from './ads.js';
 import { takeAccessCodes } from './internet-access.js';
 import { applyMovement } from './catalog.js';
 import { nextDocumentNumber } from './documents.js';
@@ -198,6 +198,7 @@ interface ProductForSale {
   selling_price_cents: string | number;
   /** Live promo price (Admin › Ads) or null — see ACTIVE_PROMO_SQL. */
   promo_price_cents: string | number | null;
+  promo_allow_on_credit: boolean;
   price_includes_tax: boolean;
   average_cost_cents: string | number;
   purchase_cost_cents: string | number;
@@ -1119,7 +1120,8 @@ export class SalesService {
       `SELECT p.id, p.name, p.kind, p.sku, p.selling_price_cents, p.price_includes_tax, p.average_cost_cents, p.purchase_cost_cents,
              p.average_cost_mills, p.purchase_cost_mills,
               p.track_stock, p.allow_negative_stock, p.is_active, tc.rate_bp AS tax_rate_bp,
-              ${ACTIVE_PROMO_SQL('p')} AS promo_price_cents
+              ${ACTIVE_PROMO_SQL('p')} AS promo_price_cents,
+              ${ACTIVE_PROMO_CREDIT_SQL('p')} AS promo_allow_on_credit
          FROM products p LEFT JOIN tax_categories tc ON tc.id = p.tax_category_id
         WHERE p.id = ANY($1::uuid[]) ORDER BY p.id ${lock ? 'FOR UPDATE OF p' : ''}`,
       [unique],
@@ -1163,6 +1165,7 @@ export class SalesService {
     staff = false,
     offerLines: OfferLines = new Map(),
     membershipLines: MembershipLines = new Map(),
+    creditSale = false,
   ) {
     const hasDiscount = input.discountCents > 0 || input.items.some((i) => i.discountCents > 0);
     if (staff && hasDiscount) {
@@ -1228,7 +1231,12 @@ export class SalesService {
         !fixedPrices &&
         !i.memberWifi &&
         i.expectedPriceCents !== undefined &&
-        i.expectedPriceCents !== Number(p.promo_price_cents ?? p.selling_price_cents)
+        i.expectedPriceCents !==
+          Number(
+            creditSale && !p.promo_allow_on_credit
+              ? p.selling_price_cents
+              : (p.promo_price_cents ?? p.selling_price_cents),
+          )
       ) {
         throw conflict('Product price changed; refresh the cart before taking payment', {
           code: 'PRICE_CHANGED',
@@ -1248,8 +1256,12 @@ export class SalesService {
       }
       return {
         unitPriceCents:
-          (fixedPrices?.get(i.productId) ?? Number(p.promo_price_cents ?? p.selling_price_cents)) +
-          extrasCents,
+          (fixedPrices?.get(i.productId) ??
+            Number(
+              creditSale && !p.promo_allow_on_credit
+                ? p.selling_price_cents
+                : (p.promo_price_cents ?? p.selling_price_cents),
+            )) + extrasCents,
         quantityMilli: i.quantityMilli,
         discountCents: i.discountCents,
         taxRateBp: p.tax_rate_bp ?? defaultRate,
@@ -1601,6 +1613,7 @@ export class SalesService {
       staff,
       offerLines,
       membershipLines,
+      givenPayments.some((payment) => payment.method === 'credit' && payment.amountCents > 0),
     );
     // A staff purchase is settled by the server: the whole total on the `staff` tender (nothing
     // when it is free), so the drawer and the customer's tab are never touched.

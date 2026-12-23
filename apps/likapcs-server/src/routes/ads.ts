@@ -47,6 +47,7 @@ export const adsRoutes: FastifyPluginAsync = async (app) => {
       productId: uuidSchema,
       priceCents: z.number().int().min(0).max(100_000_000),
       hideAdAfter: z.boolean().default(false),
+      allowOnCredit: z.boolean().optional(),
       startsAt: z.string().datetime({ offset: true }),
       endsAt: z.string().datetime({ offset: true }).nullable().default(null),
     })
@@ -64,8 +65,9 @@ export const adsRoutes: FastifyPluginAsync = async (app) => {
     return { items: await services.ads.listDiscounts(query.productId) };
   });
   app.post('/discounts', manage, async (request, reply) => {
+    const input = discountInput.parse(request.body);
     const result = await services.ads.createDiscount(
-      discountInput.parse(request.body),
+      { ...input, allowOnCredit: input.allowOnCredit ?? true },
       actorOf(request),
     );
     return reply.code(201).send(result);

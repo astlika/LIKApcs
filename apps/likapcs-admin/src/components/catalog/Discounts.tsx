@@ -5,7 +5,7 @@ import { api, ApiError } from '../../lib/api';
 import { useFormat } from '../../lib/format';
 import { useI18n } from '../../i18n';
 import { useToast } from '../../state/toast';
-import { Alert, Button, Card, Dialog, Field, Input } from '../ui/primitives';
+import { Alert, Button, Card, Dialog, Field, Input, Switch } from '../ui/primitives';
 
 type Discount = {
   id: string;
@@ -15,12 +15,16 @@ type Discount = {
   regularPriceCents: number;
   startsAt: string;
   endsAt: string | null;
+  allowOnCredit: boolean;
   hideAdAfter: boolean;
   state: 'active' | 'planned' | 'ended' | 'stopped';
 };
 
 const words = {
   sq: {
+    allowCredit: 'Lejo këtë zbritje edhe me borxh',
+    creditHint:
+      'Nëse një pjesë paguhet me borxh, produktet me këtë opsion të fikur llogariten me çmimin normal.',
     title: 'Zbritjet e produkteve',
     hint: 'Çmimi zbatohet në katalog, arkë, porosi dhe reklama.',
     empty: 'Nuk ka zbritje.',
@@ -53,6 +57,8 @@ const words = {
     legacy: 'Zbritje e vendosur te reklama',
   },
   en: {
+    allowCredit: 'Allow this discount when buying on credit',
+    creditHint: 'If any part is paid later, products with this option off use their regular price.',
     title: 'Product discounts',
     hint: 'The price applies to catalogue, POS, orders and advertisements.',
     empty: 'No discounts.',
@@ -209,6 +215,7 @@ export function DiscountDialog({
   const [end, setEnd] = useState(discount?.endsAt ? localDate(discount.endsAt) : '');
   const [error, setError] = useState<string | null>(null);
   const [hideAdAfter, setHideAdAfter] = useState(discount?.hideAdAfter ?? false);
+  const [allowOnCredit, setAllowOnCredit] = useState(discount?.allowOnCredit ?? true);
   const regular = product.sellingPriceCents;
   const number = (value: string) => Number(value.replace(',', '.'));
   const cents = price.trim() ? Math.round(number(price) * 100) : NaN;
@@ -227,6 +234,7 @@ export function DiscountDialog({
         body: {
           productId: product.id,
           hideAdAfter: Boolean(end) && hideAdAfter,
+          allowOnCredit,
           priceCents: cents,
           startsAt: new Date(startMs).toISOString(),
           endsAt: end ? new Date(endMs).toISOString() : null,
@@ -316,6 +324,18 @@ export function DiscountDialog({
             )}
           </Field>
         )}
+        <Switch
+          checked={allowOnCredit}
+          onChange={setAllowOnCredit}
+          label={w.allowCredit}
+          disabled
+        />
+        <p className="faint">
+          {language === 'sq'
+            ? 'Ky opsion është në zhvillim dhe nuk është ende i disponueshëm.'
+            : 'This option is under development and is not yet available.'}
+        </p>
+        <p className="faint">{w.creditHint}</p>
         <Field label={w.endOptional}>
           {(id) => (
             <Input
