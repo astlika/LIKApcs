@@ -254,7 +254,10 @@ export function App() {
             canPos={canPos}
             canDebts={canDebts}
             canCash={canCash}
+            canExpenses={canExpenses}
+            canStock={canStock}
             onGo={(next) => setPage(next)}
+            onGoPage={(next) => setPage(next)}
           />
         )}
         {current === 'pcs' && (

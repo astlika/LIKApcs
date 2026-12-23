@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+## [0.42.17] - 2026-11-11
+
+### Changed
+
+- Phone and tablet: expense description precedes amount; quick links to cash, expenses and stock respect view permissions. Home data is fetched only for permitted sections.
+- Admin debt filters include historical due-date extensions and settled or written-off debts; grouped results retain the selected filter. An extension filter reflects recorded audit history, not necessarily the current direction of the last change.
+- Migration 0073 preserves regular price and credit-discount policy snapshots on newly created PC orders; existing orders retain their agreed price. The discount restriction on credit is still **disabled**: it does not yet cover all PC checkout paths and must not be relied on. Backups after migration require this version or newer.
+- Update the main PC first, then clients. Physical Windows, Android devices, payments and gaming have not been verified in person.
+
 ## [0.42.16] - 2026-11-11
 
 ### Changed
