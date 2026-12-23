@@ -89,9 +89,9 @@ const ORDER_SELECT = `
          o.sale_id, sa.receipt_no, o.requested_at, o.decided_at, u.full_name AS decided_by_name, o.settled_at,
          o.prepared_at, (o.device_id IS NOT NULL) AS from_device,
          COALESCE((SELECT json_agg(json_build_object('id', i.id, 'product_id', i.product_id, 'name', i.name,
-                            'quantity_milli', i.quantity_milli, 'unit_price_cents', i.unit_price_cents,
+                            'quantity_milli', i.quantity_milli, 'unit_price_cents', COALESCE(i.paid_unit_price_cents, i.unit_price_cents),
                             'regular_unit_price_cents', i.regular_unit_price_cents, 'promo_allow_on_credit', i.promo_allow_on_credit,
-                            'line_total_cents', i.line_total_cents, 'image_path', p.image_path,
+                            'line_total_cents', COALESCE(i.paid_line_total_cents, i.line_total_cents), 'image_path', p.image_path,
                             'verified_milli', i.verified_milli, 'verification', i.verification) ORDER BY i.id)
                      FROM station_order_items i LEFT JOIN products p ON p.id = i.product_id
                     WHERE i.order_id = o.id), '[]'::json) AS items
@@ -109,6 +109,8 @@ function mapRow(row: OrderRow): StationOrder {
     quantityMilli: Number(i.quantity_milli),
     unitPriceCents: Number(i.unit_price_cents),
     lineTotalCents: Number(i.line_total_cents),
+    regularUnitPriceCents: Number(i.regular_unit_price_cents),
+    promoAllowOnCredit: i.promo_allow_on_credit,
     imageUrl: ProductImageStore.urlFor(i.image_path),
     verifiedMilli: Number(i.verified_milli ?? 0),
     verification: i.verification ?? null,
@@ -786,11 +788,14 @@ export class OrdersService implements SessionOrdersHook {
 
   async openLinesForSession(client: DbClient, sessionId: string): Promise<OrderLineForSale[]> {
     const r = await client.query<{
+      item_id: string | number;
       order_id: string;
       product_id: string;
       name: string;
       quantity_milli: string | number;
       unit_price_cents: string | number;
+      regular_unit_price_cents: string | number;
+      promo_allow_on_credit: boolean;
       line_total_cents: string | number;
       track_stock: boolean;
       allow_negative_stock: boolean;
@@ -800,7 +805,8 @@ export class OrdersService implements SessionOrdersHook {
       purchase_cost_mills: string | number;
       added_at: Date;
     }>(
-      `SELECT i.order_id, i.product_id, i.name, i.quantity_milli, i.unit_price_cents, i.line_total_cents,
+      `SELECT i.id AS item_id, i.order_id, i.product_id, i.name, i.quantity_milli, i.unit_price_cents, i.line_total_cents,
+              i.regular_unit_price_cents, i.promo_allow_on_credit,
               p.track_stock, p.allow_negative_stock, p.average_cost_cents, p.purchase_cost_cents,
               p.average_cost_mills, p.purchase_cost_mills,
               COALESCE(o.decided_at, o.requested_at) AS added_at
@@ -816,12 +822,15 @@ export class OrdersService implements SessionOrdersHook {
       [sessionId],
     );
     return r.rows.map((l) => ({
+      itemId: Number(l.item_id),
       orderId: l.order_id,
       productId: l.product_id,
       name: l.name,
       quantityMilli: Number(l.quantity_milli),
       unitPriceCents: Number(l.unit_price_cents),
       lineTotalCents: Number(l.line_total_cents),
+      regularUnitPriceCents: Number(l.regular_unit_price_cents),
+      promoAllowOnCredit: l.promo_allow_on_credit,
       trackStock: l.track_stock,
       allowNegative: l.allow_negative_stock,
       unitCostCents: millsToCents(Number(l.average_cost_mills) || Number(l.purchase_cost_mills)),
@@ -921,7 +930,22 @@ export class OrdersService implements SessionOrdersHook {
     action: 'accept' | 'pay',
   ): Promise<void> {
     if (!actor.permissions.has('pos.sell')) throw forbidden('Missing permission: pos.sell');
-    const total = Number(row.total_cents);
+    const creditSale = payments.some(
+      (payment) => payment.method === 'credit' && payment.amountCents > 0,
+    );
+    const fixedPrices = new Map(
+      row.items.map((item) => [
+        item.product_id,
+        creditSale && !item.promo_allow_on_credit
+          ? Number(item.regular_unit_price_cents)
+          : Number(item.unit_price_cents),
+      ]),
+    );
+    const total = row.items.reduce(
+      (sum, item) =>
+        sum + Math.round((fixedPrices.get(item.product_id)! * Number(item.quantity_milli)) / 1000),
+      0,
+    );
     if (total > 0 && !payments.length)
       throw badRequest('A payment is required to record the sale', { code: 'PAYMENT' });
     const sale = await this.sales.createInTransaction(
@@ -943,8 +967,15 @@ export class OrdersService implements SessionOrdersHook {
         accessCodes: false,
       },
       actor,
-      { fixedPrices: new Map(row.items.map((i) => [i.product_id, Number(i.unit_price_cents)])) },
+      { fixedPrices },
     );
+    for (const item of row.items) {
+      const price = fixedPrices.get(item.product_id)!;
+      await client.query(
+        `UPDATE station_order_items SET paid_unit_price_cents = $2, paid_line_total_cents = $3 WHERE id = $1`,
+        [item.id, price, Math.round((price * Number(item.quantity_milli)) / 1000)],
+      );
+    }
     // 0.40.0: an order that stood on the PC's bill and is paid at the desk now — its products
     // were taken when the desk put them on the bill, not at this payment, and the lines of this
     // sale keep that moment. An order paid in the very step it was added or accepted has none:
@@ -957,10 +988,10 @@ export class OrdersService implements SessionOrdersHook {
       [row.id, sale.id],
     );
     await client.query(
-      `UPDATE station_orders SET status = 'paid', settlement = COALESCE(settlement, 'pay_now'), sale_id = $2, customer_id = $3,
+      `UPDATE station_orders SET status = 'paid', settlement = COALESCE(settlement, 'pay_now'), sale_id = $2, customer_id = $3, total_cents = $5,
               decided_at = COALESCE(decided_at, now()), decided_by = COALESCE(decided_by, $4), settled_at = now()
         WHERE id = $1`,
-      [row.id, sale.id, customerId, actor.userId],
+      [row.id, sale.id, customerId, actor.userId, total],
     );
     await recordAudit(client, actor, {
       action: action === 'accept' ? 'order.accept' : 'order.pay',

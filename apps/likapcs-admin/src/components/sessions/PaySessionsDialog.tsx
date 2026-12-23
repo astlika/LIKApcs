@@ -129,7 +129,14 @@ export function PaySessionsDialog({
   const discountCents = discount.trim() ? parseMoneyInput(discount) : 0;
   const discountInvalid = discountCents === null || discountCents < 0 || discountCents > timeCents;
   const total = Math.max(0, (quote.data?.totalCents ?? 0) - (discountInvalid ? 0 : discountCents));
-  const tender = useTender({ totalCents: total, customer });
+  const creditTotal =
+    total +
+    bills.reduce(
+      (sum, bill) => sum + (bill.creditOrdersCents ?? bill.ordersCents) - bill.ordersCents,
+      0,
+    );
+  const tender = useTender({ totalCents: total, creditTotalCents: creditTotal, customer });
+  const creditPricing = tender.creditCents > 0;
 
   const pay = useMutation({
     mutationFn: () =>
@@ -204,7 +211,7 @@ export function PaySessionsDialog({
             <Wallet size={14} />{' '}
             {tender.mode === 'credit' && tender.creditCents > 0
               ? t('pos.completeOnTab')
-              : t('sessions.collectAmount', { amount: fmt.money(total) })}{' '}
+              : t('sessions.collectAmount', { amount: fmt.money(tender.totalCents) })}{' '}
             <Kbd>Enter</Kbd>
           </Button>
         </>
@@ -233,7 +240,10 @@ export function PaySessionsDialog({
                       </span>
                     )}
                     <strong className="pay-bill__amount num">
-                      {fmt.money(b.timeCents + b.ordersCents)}
+                      {fmt.money(
+                        b.timeCents +
+                          (creditPricing ? (b.creditOrdersCents ?? b.ordersCents) : b.ordersCents),
+                      )}
                     </strong>
                   </div>
                   {(b.timeCents > 0 || b.stopped) && (
@@ -244,7 +254,14 @@ export function PaySessionsDialog({
                     </div>
                   )}
                   <MemberPriceNote member={b.member} />
-                  <PayBillItems items={b.items} />
+                  <PayBillItems
+                    items={b.items.map((item) => ({
+                      ...item,
+                      lineTotalCents: creditPricing
+                        ? (item.creditLineTotalCents ?? item.lineTotalCents)
+                        : item.lineTotalCents,
+                    }))}
+                  />
                 </li>
               ))}
             </ul>
@@ -287,7 +304,7 @@ export function PaySessionsDialog({
               <div className="quote__row quote__row--total">
                 <span>{t('pay.oneReceipt', { n: bills.length })}</span>
                 <strong className="num" data-testid="pay-sessions-total">
-                  {fmt.money(total)}
+                  {fmt.money(tender.totalCents)}
                 </strong>
               </div>
             </div>

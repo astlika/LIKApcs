@@ -16,6 +16,7 @@ export interface BillLine {
   name: string;
   quantityMilli: number;
   lineTotalCents: number;
+  creditLineTotalCents?: number;
   /**
    * When the product came onto the bill: the desk added it, or accepted what the customer sent
    * from the PC (that is when it is brought to the seat).
@@ -69,6 +70,10 @@ export function sessionBill(orders: readonly StationOrder[]): SessionBill {
         name: item.name,
         quantityMilli: item.quantityMilli,
         lineTotalCents: item.lineTotalCents,
+        creditLineTotalCents:
+          item.promoAllowOnCredit === false && item.regularUnitPriceCents != null
+            ? Math.round((item.regularUnitPriceCents * item.quantityMilli) / 1000)
+            : item.lineTotalCents,
         addedAt: orderAddedAt(order),
         requestedAt: order.fromDevice ? order.requestedAt : null,
         byName: order.decidedByName,

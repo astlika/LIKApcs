@@ -1046,7 +1046,12 @@ export function EndSessionDialog({
   const timeCents = metered ? Math.max(0, stopped.priceCents - (discountCents ?? 0)) : 0;
   const total = timeCents + addedCents + ordersCents;
   const { customer, pickedId, setCustomer, repricing } = useSessionCustomer(session);
-  const tender = useTender({ totalCents: total, customer });
+  const creditOrdersCents = session.openOrdersCreditCents ?? ordersCents;
+  const tender = useTender({
+    totalCents: total,
+    creditTotalCents: total - ordersCents + creditOrdersCents,
+    customer,
+  });
   const ready = !repricing && (!bills || (!discountInvalid && tender.covered));
   const stoppedSecondsAgo = () => Math.max(0, Math.floor((Date.now() - stopped.at) / 1000));
   const submit = () => {
@@ -1172,16 +1177,24 @@ export function EndSessionDialog({
           {ordersCents > 0 && (
             <div className="quote__row" data-testid="session-end-orders">
               <span className="muted">{t('sessions.openOrders')}</span>
-              <span className="num">{fmt.money(ordersCents)}</span>
+              <span className="num">
+                {fmt.money(tender.creditCents > 0 ? creditOrdersCents : ordersCents)}
+              </span>
             </div>
           )}
           {/* 0.40.0: what those products are, each with the time it was put on the bill. */}
-          {ordersCents > 0 && <SessionBillItems sessionId={session.id} variant="quote" />}
+          {ordersCents > 0 && (
+            <SessionBillItems
+              sessionId={session.id}
+              variant="quote"
+              creditPricing={tender.creditCents > 0}
+            />
+          )}
           {(ordersCents > 0 || addedCents > 0) && (
             <div className="quote__row quote__row--total">
               <span>{t('sessions.totalDue')}</span>
               <strong className="num" data-testid="session-end-total">
-                {fmt.money(total)}
+                {fmt.money(tender.totalCents)}
               </strong>
             </div>
           )}

@@ -894,7 +894,15 @@ export interface CustomerOpenBills {
      * The products on this bill, oldest first. Since 0.40.0 one row per time a product was put on
      * the bill (the same drink taken twice is two rows), each with that moment in `addedAt`.
      */
-    items: { name: string; quantityMilli: number; lineTotalCents: number; addedAt: string }[];
+    items: {
+      name: string;
+      quantityMilli: number;
+      lineTotalCents: number;
+      creditLineTotalCents?: number;
+      addedAt: string;
+    }[];
+    /** Product subtotal if the receipt creates debt. */
+    creditOrdersCents?: number;
   }[];
   /** Time and products still to pay on these PCs. */
   totalCents: number;
@@ -923,7 +931,15 @@ export interface PaySessionsQuote {
      * The products on this PC's bill, oldest first. `addedAt` (0.40.0) is the moment each one was
      * put on the bill — added by the desk, or accepted by it when the customer sent it from the PC.
      */
-    items: { name: string; quantityMilli: number; lineTotalCents: number; addedAt: string }[];
+    items: {
+      name: string;
+      quantityMilli: number;
+      lineTotalCents: number;
+      creditLineTotalCents?: number;
+      addedAt: string;
+    }[];
+    /** Product subtotal if the receipt creates debt. */
+    creditOrdersCents?: number;
     /** 0.42.0: the member price this PC's time is counted at; null / absent = the normal price. */
     member?: SessionMemberRate | null;
   })[];
@@ -1277,6 +1293,8 @@ export interface SessionSummary {
   notes: string | null;
   /** Accepted "on the bill" orders still open on this session: settled together with it (0.10.0). */
   openOrdersCents: number;
+  /** Accepted products at their credit-eligible prices. */
+  openOrdersCreditCents?: number;
   openOrdersCount: number;
   /**
    * 0.36.0: time that is still to pay on this session right now (the products on the bill come on
@@ -2894,6 +2912,8 @@ export interface OrderItemSummary {
   quantityMilli: number;
   unitPriceCents: number;
   lineTotalCents: number;
+  regularUnitPriceCents?: number;
+  promoAllowOnCredit?: boolean;
   imageUrl: string | null;
   /** Quantity verified when the order was prepared (0.13.0); 0 until then. */
   verifiedMilli: number;

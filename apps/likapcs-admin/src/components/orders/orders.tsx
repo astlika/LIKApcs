@@ -138,7 +138,15 @@ export function AcceptOrderDialog({
   const [done, setDone] = useState<StationOrder | null>(null);
   // Accepted and waiting for the preparation check (scan / confirm every line).
   const [prepare, setPrepare] = useState<StationOrder | null>(null);
-  const tender = useTender({ totalCents: order.totalCents, customer });
+  const creditTotalCents = order.items.reduce(
+    (sum, item) =>
+      sum +
+      (item.promoAllowOnCredit === false && item.regularUnitPriceCents != null
+        ? Math.round((item.regularUnitPriceCents * item.quantityMilli) / 1000)
+        : item.lineTotalCents),
+    0,
+  );
+  const tender = useTender({ totalCents: order.totalCents, creditTotalCents, customer });
   const payNow = settlement === 'pay_now';
   const ready = !payNow || tender.covered;
   // "On the bill" (0.16.0): show what the customer will pay at the desk — the PC time so far
@@ -259,7 +267,7 @@ export function AcceptOrderDialog({
       }
     >
       <div className="stack">
-        <OrderLines order={order} />
+        <OrderLines order={order} creditPricing={payNow && tender.creditCents > 0} />
         {mode === 'accept' && (
           <div className="order-settlement" role="radiogroup" data-testid="order-settlement">
             <button
@@ -550,7 +558,13 @@ export function PrepareOrderDialog({
   );
 }
 
-export function OrderLines({ order }: { order: StationOrder }) {
+export function OrderLines({
+  order,
+  creditPricing = false,
+}: {
+  order: StationOrder;
+  creditPricing?: boolean;
+}) {
   const { t } = useI18n();
   const fmt = useFormat();
   return (
@@ -559,8 +573,22 @@ export function OrderLines({ order }: { order: StationOrder }) {
         <div key={i.id} className="order-lines__row">
           <span className="num order-lines__qty">{i.quantityMilli / 1000}×</span>
           <span className="order-lines__name">{i.name}</span>
-          <span className="num muted">{fmt.money(i.unitPriceCents)}</span>
-          <span className="num order-lines__total">{fmt.money(i.lineTotalCents)}</span>
+          <span className="num muted">
+            {fmt.money(
+              creditPricing && i.promoAllowOnCredit === false
+                ? (i.regularUnitPriceCents ?? i.unitPriceCents)
+                : i.unitPriceCents,
+            )}
+          </span>
+          <span className="num order-lines__total">
+            {fmt.money(
+              creditPricing && i.promoAllowOnCredit === false
+                ? Math.round(
+                    ((i.regularUnitPriceCents ?? i.unitPriceCents) * i.quantityMilli) / 1000,
+                  )
+                : i.lineTotalCents,
+            )}
+          </span>
         </div>
       ))}
       {order.note && (

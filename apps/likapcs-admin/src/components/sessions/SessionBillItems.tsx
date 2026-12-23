@@ -132,12 +132,14 @@ function useBillRows(): (lines: readonly BillLine[]) => BillListRow[] {
 export function SessionBillItems({
   sessionId,
   showPaid = false,
+  creditPricing = false,
   variant = 'panel',
   fallback = null,
 }: {
   sessionId: string;
   /** Also what this session has paid for already (at once at the desk, or with a part of the bill). */
   showPaid?: boolean;
+  creditPricing?: boolean;
   variant?: 'panel' | 'quote';
   /** Shown until the bill is read. */
   fallback?: ReactNode;
@@ -151,7 +153,18 @@ export function SessionBillItems({
   if (bill.open.length === 0 && paid.length === 0) return null;
   return (
     <div className="bill-items" data-variant={variant} data-testid="bill-items">
-      <BillList rows={toRows(bill.open)} variant={variant} testId="bill-items-open" />
+      <BillList
+        rows={toRows(
+          bill.open.map((line) => ({
+            ...line,
+            lineTotalCents: creditPricing
+              ? (line.creditLineTotalCents ?? line.lineTotalCents)
+              : line.lineTotalCents,
+          })),
+        )}
+        variant={variant}
+        testId="bill-items-open"
+      />
       {paid.length > 0 && (
         <>
           <div className="bill-items__group" data-testid="bill-items-paid-head">

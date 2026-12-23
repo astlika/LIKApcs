@@ -20,6 +20,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   allocatePayments,
+  allocateWithCreditPrices,
   collectSessionSchema,
   billableSeconds,
   priceForSeconds,
@@ -116,6 +117,7 @@ interface SessionRow {
   ended_at: Date | null;
   end_reason: SessionSummary['endReason'];
   open_orders_cents: string | number;
+  open_orders_credit_cents: string | number;
   open_orders_count: string | number;
   billable_seconds: number | null;
   quoted_price_cents: string | number | null;
@@ -162,6 +164,10 @@ const SESSION_SELECT = `
          g.unpaid_cents, g.unpaid_seconds, g.paid_cents,
          (SELECT COALESCE(SUM(o.total_cents), 0)::bigint FROM station_orders o
            WHERE o.session_id = g.id AND o.status = 'accepted') AS open_orders_cents,
+         (SELECT COALESCE(SUM(CASE WHEN i.promo_allow_on_credit THEN i.line_total_cents
+                    ELSE ROUND(i.regular_unit_price_cents::numeric * i.quantity_milli / 1000) END), 0)::bigint
+            FROM station_orders o JOIN station_order_items i ON i.order_id = o.id
+           WHERE o.session_id = g.id AND o.status = 'accepted') AS open_orders_credit_cents,
          (SELECT COUNT(*)::int FROM station_orders o
            WHERE o.session_id = g.id AND o.status = 'accepted') AS open_orders_count
     FROM gaming_sessions g
@@ -183,12 +189,15 @@ interface CollectedBill {
 
 /** One ordered product line that joins the session's sale (snapshot prices from the order). */
 export interface OrderLineForSale {
+  itemId: number;
   orderId: string;
   productId: string;
   name: string;
   quantityMilli: number;
   unitPriceCents: number;
   lineTotalCents: number;
+  regularUnitPriceCents: number;
+  promoAllowOnCredit: boolean;
   trackStock: boolean;
   allowNegative: boolean;
   unitCostCents: number;
@@ -201,6 +210,26 @@ export interface OrderLineForSale {
    */
   addedAt: Date;
 }
+/** Reprice only from the terms frozen when each product was added to the bill. */
+function priceOrderLines(lines: OrderLineForSale[], credit: boolean): OrderLineForSale[] {
+  if (!credit) return lines;
+  return lines.map((line) => {
+    if (line.promoAllowOnCredit) return line;
+    const unitPriceCents = line.regularUnitPriceCents;
+    return {
+      ...line,
+      unitPriceCents,
+      lineTotalCents: Math.round((unitPriceCents * line.quantityMilli) / 1000),
+    };
+  });
+}
+
+function hasCredit(tenders: { paymentMethod: string; payments?: SalePaymentInput[] }): boolean {
+  return tenders.payments
+    ? tenders.payments.some((p) => p.method === 'credit' && p.amountCents > 0)
+    : tenders.paymentMethod === 'credit';
+}
+
 export interface SessionOrdersHook {
   /** Locks and returns the lines of the session's accepted "on the bill" orders. */
   openLinesForSession(client: DbClient, sessionId: string): Promise<OrderLineForSale[]>;
@@ -639,6 +668,7 @@ export class SessionsService {
       createdByName: row.created_by_name,
       notes: row.notes,
       openOrdersCents: Number(row.open_orders_cents ?? 0),
+      openOrdersCreditCents: Number(row.open_orders_credit_cents ?? 0),
       openOrdersCount: Number(row.open_orders_count ?? 0),
       dueCents,
       advanceCents: row.billing_mode === 'postpaid' ? Number(row.paid_cents ?? 0) : 0,
@@ -2537,7 +2567,7 @@ export class SessionsService {
       );
       if (waiting.rowCount === 0) throw conflict(`No bill is waiting ${scopeLabel}`);
       // The same total collect() would bill: the amount due plus the open orders on the session.
-      const bills: { sessionId: string; totalCents: number }[] = [];
+      const bills: { sessionId: string; totalCents: number; creditCents: number }[] = [];
       for (const row of waiting.rows) {
         const lines = this.orders ? await this.orders.openLinesForSession(client, row.id) : [];
         const due =
@@ -2553,21 +2583,31 @@ export class SessionsService {
                       Number(row.paid_cents ?? 0),
                   );
         const ordersCents = lines.reduce((acc, l) => acc + l.lineTotalCents, 0);
-        bills.push({ sessionId: row.id, totalCents: due + ordersCents });
+        const creditOrdersCents = priceOrderLines(lines, true).reduce(
+          (acc, l) => acc + l.lineTotalCents,
+          0,
+        );
+        bills.push({
+          sessionId: row.id,
+          totalCents: due + ordersCents,
+          creditCents: due + creditOrdersCents,
+        });
       }
-      const total = bills.reduce((acc, b) => acc + b.totalCents, 0);
+      let total = bills.reduce((acc, b) => acc + b.totalCents, 0);
       let perBill: SalePaymentInput[][];
-      if (total === 0) {
+      if (total === 0 && !hasCredit(req)) {
         perBill = bills.map(() => []);
       } else {
         const tenders: SalePaymentInput[] = req.payments ?? [
           { method: req.paymentMethod as SalePaymentInput['method'], amountCents: total },
         ];
         try {
-          perBill = allocatePayments(
+          const allocated = allocateWithCreditPrices(
             tenders,
-            bills.map((b) => b.totalCents),
+            bills.map((b) => ({ regularCents: b.totalCents, creditCents: b.creditCents })),
           );
+          perBill = allocated.allocations;
+          total = allocated.totals.reduce((sum, amount) => sum + amount, 0);
         } catch {
           throw badRequest(`The tenders do not cover the bills waiting ${scopeLabel}`);
         }
@@ -2667,6 +2707,10 @@ export class SessionsService {
         timeCents: planned.timeCents,
         discountCents: 0,
         ordersCents: planned.ordersCents,
+        creditOrdersCents: priceOrderLines(lines, true).reduce(
+          (sum, l) => sum + l.lineTotalCents,
+          0,
+        ),
         stopped: planned.stop,
         running: planned.live && !planned.stop,
         member: planned.timeCents > 0 || planned.stop ? memberRateOf(row) : null,
@@ -2674,6 +2718,7 @@ export class SessionsService {
           name: l.name,
           quantityMilli: l.quantityMilli,
           lineTotalCents: l.lineTotalCents,
+          creditLineTotalCents: priceOrderLines([l], true)[0]!.lineTotalCents,
           addedAt: l.addedAt.toISOString(),
         })),
       });
@@ -2800,7 +2845,8 @@ export class SessionsService {
       const plan: Planned[] = [];
       for (const row of rows) {
         const orderLines = this.orders ? await this.orders.openLinesForSession(client, row.id) : [];
-        const planned = this.planPayment(row, orderLines, req.stopOpen, at);
+        const pricedLines = priceOrderLines(orderLines, hasCredit(req));
+        const planned = this.planPayment(row, pricedLines, req.stopOpen, at);
         if (!planned) {
           skipped.push({
             sessionId: row.id,
@@ -2808,7 +2854,7 @@ export class SessionsService {
           });
           continue;
         }
-        plan.push({ ...planned, row, orderLines, discountCents: 0 });
+        plan.push({ ...planned, row, orderLines: pricedLines, discountCents: 0 });
       }
       if (plan.length === 0)
         throw new AppError(409, 'nothing_due', 'Nothing is owed on the selected PCs');
@@ -3685,9 +3731,12 @@ export class SessionsService {
         sessionId: input.sessionId,
         description: input.description,
         priceCents: input.priceCents,
-        orderLines: input.orderLines ?? [],
+        orderLines: priceOrderLines(input.orderLines ?? [], hasCredit(input.tenders)),
       },
-      ...(input.more ?? []).map((b) => ({ ...b, orderLines: b.orderLines ?? [] })),
+      ...(input.more ?? []).map((b) => ({
+        ...b,
+        orderLines: priceOrderLines(b.orderLines ?? [], hasCredit(input.tenders)),
+      })),
     ];
     const label = input.label ?? input.description;
     const orderLines = bills.flatMap((b) => b.orderLines);
@@ -3760,6 +3809,10 @@ export class SessionsService {
       for (const line of bill.orderLines) {
         lineNo += 1;
         await client.query(
+          `UPDATE station_order_items SET paid_unit_price_cents = $2, paid_line_total_cents = $3 WHERE id = $1`,
+          [line.itemId, line.unitPriceCents, line.lineTotalCents],
+        );
+        await client.query(
           `INSERT INTO sale_items (sale_id, line_no, product_id, gaming_session_id, description, quantity_milli, unit_price_cents,
              discount_cents, tax_rate_bp, tax_cents, line_total_cents, cost_cents, added_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, $10, $11, $12)`,
@@ -3780,6 +3833,16 @@ export class SessionsService {
           ],
         );
       }
+    }
+    const pricedOrderIds = [...new Set(orderLines.map((line) => line.orderId))];
+    if (pricedOrderIds.length) {
+      await client.query(
+        `UPDATE station_orders o SET total_cents = (
+          SELECT COALESCE(SUM(COALESCE(i.paid_line_total_cents, i.line_total_cents)), 0)
+          FROM station_order_items i WHERE i.order_id = o.id
+        ) WHERE o.id = ANY($1::uuid[])`,
+        [pricedOrderIds],
+      );
     }
     const perProduct = new Map<string, OrderLineForSale & { qty: number }>();
     for (const line of orderLines) {

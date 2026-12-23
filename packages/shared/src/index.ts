@@ -25,3 +25,4 @@ export * from './volume-control.js';
 export * from './member-card-design.js';
 
 export * from './session-ad-layout.js';
+export * from './allocate-credit-prices.js';

@@ -66,6 +66,22 @@ describe('sessionBill — the products of a PC bill with their times', () => {
     expect(new Set(bill.open.map((l) => l.key)).size).toBe(3);
   });
 
+  it('retains the credit-only price for a restricted promotion without changing the cash total', () => {
+    const restricted = {
+      ...item('Promo', 2, 125),
+      regularUnitPriceCents: 200,
+      promoAllowOnCredit: false,
+    };
+    const allowed = {
+      ...item('Allowed', 1, 100),
+      regularUnitPriceCents: 150,
+      promoAllowOnCredit: true,
+    };
+    const bill = sessionBill([order({ number: 1, items: [restricted, allowed] })]);
+    expect(bill.openCents).toBe(350);
+    expect(bill.open.map((line) => line.creditLineTotalCents)).toEqual([400, 100]);
+  });
+
   it('an order sent from the PC counts from the moment the desk accepted it', () => {
     const sent = order({
       number: 4,

@@ -29,6 +29,7 @@ import {
 import { CustomerPicker } from '../components/CustomerPicker';
 import { useDebounced } from '../useDebounced';
 import { buzz } from '../sound';
+import { phoneProductPrice } from '../credit-pricing';
 
 /** 0.34.0: the internet codes a sale handed out, per line, to show to the cashier. */
 interface SoldCodes {
@@ -657,7 +658,7 @@ function ExtrasSheet({
 
 function CartSheet({
   lines,
-  total: subtotal,
+  total: promoSubtotal,
   onQty,
   canDiscount,
   resume,
@@ -688,6 +689,16 @@ function CartSheet({
   const [discountText, setDiscountText] = useState(
     resume && resume.discountCents > 0 ? centsText(resume.discountCents) : '',
   );
+  // Recompute only when a positive debt tender actually exists, including cash + debt.
+  const hasCredit = payLines.some(
+    (line) => line.method === 'credit' && (parseEuroToCents(line.text) ?? 0) > 0,
+  );
+  const priceForPayment = (line: CartLine) =>
+    phoneProductPrice(line.product, hasCredit) +
+    line.addons.reduce((sum, addon) => sum + addon.priceCents, 0);
+  const subtotal = hasCredit
+    ? lines.reduce((sum, line) => sum + priceForPayment(line) * line.qty, 0)
+    : promoSubtotal;
   const discount = canDiscount ? (parseEuroToCents(discountText) ?? 0) : 0;
   const discountBad = discount < 0 || discount > subtotal;
   const total = Math.max(0, subtotal - discount);
@@ -710,6 +721,7 @@ function CartSheet({
       productId: l.product.id,
       quantityMilli: l.qty * 1000,
       discountCents: 0,
+      expectedPriceCents: phoneProductPrice(l.product, hasCredit),
       addonIds: l.addons.map((a) => a.id),
     })),
     discountCents: discount,
@@ -762,7 +774,9 @@ function CartSheet({
   // Saving on the discount: the difference from the list price of the promotions in the basket.
   const savings = lines.reduce((sum, l) => {
     const promo = l.product.promoPriceCents;
-    return promo != null && promo < l.product.sellingPriceCents
+    return promo != null &&
+      promo < l.product.sellingPriceCents &&
+      !(hasCredit && l.product.promoAllowOnCredit === false)
       ? sum + (l.product.sellingPriceCents - promo) * l.qty
       : sum;
   }, 0);
@@ -859,7 +873,7 @@ function CartSheet({
                 <span className="cart-line__extras">{l.addons.map((a) => a.name).join(', ')}</span>
               )}
               <span className="muted small block">
-                {money(unitPrice(l.product, l.addons))} × {l.qty}
+                {money(priceForPayment(l))} × {l.qty}
               </span>
             </span>
             <span className="qty" role="group" aria-label={`Sasia e ${l.product.name}`}>
@@ -871,9 +885,7 @@ function CartSheet({
                 +
               </button>
             </span>
-            <strong className="cart-line__total">
-              {money(unitPrice(l.product, l.addons) * l.qty)}
-            </strong>
+            <strong className="cart-line__total">{money(priceForPayment(l) * l.qty)}</strong>
           </li>
         ))}
       </ul>

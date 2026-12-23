@@ -367,7 +367,12 @@ export function CollectDialog({
   const total = timeCents + ordersCents;
   const canDiscount = can(PERMISSIONS.POS_DISCOUNT);
   const { customer, pickedId, setCustomer, repricing } = useSessionCustomer(session);
-  const tender = useTender({ totalCents: total, customer });
+  const creditOrdersCents = session.openOrdersCreditCents ?? ordersCents;
+  const tender = useTender({
+    totalCents: total,
+    creditTotalCents: total - ordersCents + creditOrdersCents,
+    customer,
+  });
   const collect = useMutation({
     mutationFn: () =>
       api<SessionMutationResponse>(`/sessions/${session.id}/collect`, {
@@ -478,15 +483,23 @@ export function CollectDialog({
             {ordersCents > 0 && (
               <div className="quote__row" data-testid="collect-orders">
                 <span className="muted">{t('sessions.openOrders')}</span>
-                <span className="num">{fmt.money(ordersCents)}</span>
+                <span className="num">
+                  {fmt.money(tender.creditCents > 0 ? creditOrdersCents : ordersCents)}
+                </span>
               </div>
             )}
             {/* 0.40.0: what those products are, each with the time it was put on the bill. */}
-            {ordersCents > 0 && <SessionBillItems sessionId={session.id} variant="quote" />}
+            {ordersCents > 0 && (
+              <SessionBillItems
+                sessionId={session.id}
+                variant="quote"
+                creditPricing={tender.creditCents > 0}
+              />
+            )}
             <div className="quote__row quote__row--total">
               <span>{t('sessions.totalDue')}</span>
               <strong className="num" data-testid="collect-total">
-                {fmt.money(total)}
+                {fmt.money(tender.totalCents)}
               </strong>
             </div>
           </div>
