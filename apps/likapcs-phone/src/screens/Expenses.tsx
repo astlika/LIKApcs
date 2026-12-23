@@ -6,7 +6,19 @@ import { useLive } from '../useLive';
 import { useNotify } from '../notify';
 import { useOnline } from '../useOnline';
 import { METHOD_LABEL } from '../labels';
-import { Btn, Choices, Empty, EuroInput, Field, Loading, Notice, QueryError, Sheet, Stat, cx } from '../components/ui';
+import {
+  Btn,
+  Choices,
+  Empty,
+  EuroInput,
+  Field,
+  Loading,
+  Notice,
+  QueryError,
+  Sheet,
+  Stat,
+  cx,
+} from '../components/ui';
 import { useLang, useT, type TFunc } from '../i18n';
 
 type Range = 'today' | 'week' | 'month';
@@ -15,7 +27,11 @@ const daysBack = (n: number) => {
   d.setDate(d.getDate() - n);
   return d.toLocaleDateString('sv-SE');
 };
-const RANGE_FROM: Record<Range, () => string> = { today: todayIso, week: () => daysBack(6), month: () => daysBack(29) };
+const RANGE_FROM: Record<Range, () => string> = {
+  today: todayIso,
+  week: () => daysBack(6),
+  month: () => daysBack(29),
+};
 const RANGE_LABEL: Record<Range, string> = { today: 'Sot', week: '7 ditë', month: '30 ditë' };
 
 /** Expenses: list, add, and void. A cash expense is taken from the open drawer automatically. */
@@ -29,7 +45,9 @@ export function Expenses({ canManage }: { canManage: boolean }) {
   const to = todayIso();
   const online = useOnline();
   const list = useLive(['expenses', range], () =>
-    api<ExpenseListResponse>(`/expenses?${new URLSearchParams({ from, to, pageSize: '100' }).toString()}`),
+    api<ExpenseListResponse>(
+      `/expenses?${new URLSearchParams({ from, to, pageSize: '100' }).toString()}`,
+    ),
   );
 
   return (
@@ -37,7 +55,12 @@ export function Expenses({ canManage }: { canManage: boolean }) {
       <div className="page-head">
         <h1>{t('Shpenzimet')}</h1>
         {canManage && (
-          <Btn variant="ghost" className="small-btn" onClick={() => setAdding(true)} disabled={!online}>
+          <Btn
+            variant="ghost"
+            className="small-btn"
+            onClick={() => setAdding(true)}
+            disabled={!online}
+          >
             {t('+ Shpenzim')}
           </Btn>
         )}
@@ -45,14 +68,22 @@ export function Expenses({ canManage }: { canManage: boolean }) {
 
       <div className="chips" role="group" aria-label={t('Periudha')}>
         {(Object.keys(RANGE_LABEL) as Range[]).map((r) => (
-          <button key={r} type="button" className={cx('chip', range === r && 'chip--on')} aria-pressed={range === r} onClick={() => setRange(r)}>
+          <button
+            key={r}
+            type="button"
+            className={cx('chip', range === r && 'chip--on')}
+            aria-pressed={range === r}
+            onClick={() => setRange(r)}
+          >
             {t(RANGE_LABEL[r])}
           </button>
         ))}
       </div>
 
       {list.isLoading && <Loading />}
-      {list.error && <QueryError message={t('Shpenzimet nuk u ngarkuan.')} onRetry={() => void list.refetch()} />}
+      {list.error && (
+        <QueryError message={t('Shpenzimet nuk u ngarkuan.')} onRetry={() => void list.refetch()} />
+      )}
       {list.data && (
         <>
           <div className="card card--flat clock-grid">
@@ -66,14 +97,21 @@ export function Expenses({ canManage }: { canManage: boolean }) {
                 <span className="pc-row__main">
                   <strong>{e.description}</strong>
                   <span className="muted small">
-                    {lang === 'en' ? e.categoryName.en : e.categoryName.sq} · {shortDate(e.expenseDate)} · {t(METHOD_LABEL[e.paymentMethod] ?? e.paymentMethod)}
+                    {lang === 'en' ? e.categoryName.en : e.categoryName.sq} ·{' '}
+                    {shortDate(e.expenseDate)} ·{' '}
+                    {t(METHOD_LABEL[e.paymentMethod] ?? e.paymentMethod)}
                     {e.voidedAt ? ` · ${t('E anuluar')}` : ''}
                   </span>
                 </span>
                 <span className="row">
                   <strong>{money(e.amountCents)}</strong>
                   {canManage && !e.voidedAt && (
-                    <button type="button" className="ghost small-btn" onClick={() => setVoiding({ id: e.id, description: e.description })} disabled={!online}>
+                    <button
+                      type="button"
+                      className="ghost small-btn"
+                      onClick={() => setVoiding({ id: e.id, description: e.description })}
+                      disabled={!online}
+                    >
                       {t('Anulo')}
                     </button>
                   )}
@@ -95,7 +133,9 @@ function AddExpense({ onClose }: { onClose: () => void }) {
   const lang = useLang();
   const notify = useNotify();
   const qc = useQueryClient();
-  const categories = useLive(['expense-categories'], () => api<ExpenseCategorySummary[]>('/expenses/categories'));
+  const categories = useLive(['expense-categories'], () =>
+    api<ExpenseCategorySummary[]>('/expenses/categories'),
+  );
   const [categoryCode, setCategoryCode] = useState('');
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('cash');
@@ -139,16 +179,31 @@ function AddExpense({ onClose }: { onClose: () => void }) {
         </>
       }
     >
+      <Field label={t('Përshkrimi')}>
+        <input
+          autoFocus
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          maxLength={300}
+          placeholder={t('p.sh. faturë e energjisë')}
+        />
+      </Field>
+      <EuroInput label={t('Shuma')} value={amount} onChange={setAmount} />
       <Field label={t('Kategoria')}>
         <div className="chips" role="group" aria-label={t('Kategoria')}>
           {cats.map((c) => (
-            <button key={c.code} type="button" className={cx('chip', categoryCode === c.code && 'chip--on')} aria-pressed={categoryCode === c.code} onClick={() => setCategoryCode(c.code)}>
+            <button
+              key={c.code}
+              type="button"
+              className={cx('chip', categoryCode === c.code && 'chip--on')}
+              aria-pressed={categoryCode === c.code}
+              onClick={() => setCategoryCode(c.code)}
+            >
               {lang === 'en' ? c.nameEn : c.nameSq}
             </button>
           ))}
         </div>
       </Field>
-      <EuroInput label={t('Shuma')} value={amount} onChange={setAmount} />
       <Choices
         label={t('Mënyra e pagesës')}
         value={method}
@@ -160,20 +215,24 @@ function AddExpense({ onClose }: { onClose: () => void }) {
         ]}
       />
       {method === 'cash' && <Notice tone="info">{t('Shuma merret nga arka e hapur.')}</Notice>}
-      <Field label={t('Përshkrimi')}>
-        <input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={300} placeholder={t('p.sh. faturë e energjisë')} />
-      </Field>
     </Sheet>
   );
 }
 
-function VoidExpense({ expense, onClose }: { expense: { id: string; description: string }; onClose: () => void }) {
+function VoidExpense({
+  expense,
+  onClose,
+}: {
+  expense: { id: string; description: string };
+  onClose: () => void;
+}) {
   const t: TFunc = useT();
   const notify = useNotify();
   const qc = useQueryClient();
   const [reason, setReason] = useState('');
   const doVoid = useMutation({
-    mutationFn: () => api(`/expenses/${expense.id}/void`, { method: 'POST', body: { reason: reason.trim() } }),
+    mutationFn: () =>
+      api(`/expenses/${expense.id}/void`, { method: 'POST', body: { reason: reason.trim() } }),
     onSuccess: () => {
       notify(t('Shpenzimi u anulua.'));
       void qc.invalidateQueries({ queryKey: ['phone', 'expenses'] });
@@ -188,7 +247,12 @@ function VoidExpense({ expense, onClose }: { expense: { id: string; description:
       footer={
         <>
           {doVoid.isError && <Notice tone="danger">{errorText(doVoid.error)}</Notice>}
-          <Btn variant="danger" block onClick={() => doVoid.mutate()} disabled={reason.trim() === '' || doVoid.isPending}>
+          <Btn
+            variant="danger"
+            block
+            onClick={() => doVoid.mutate()}
+            disabled={reason.trim() === '' || doVoid.isPending}
+          >
             {t('Po, anulo')}
           </Btn>
         </>
@@ -196,9 +260,13 @@ function VoidExpense({ expense, onClose }: { expense: { id: string; description:
     >
       <p>{expense.description}</p>
       <Field label={t('Arsyeja e anulimit')}>
-        <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} autoFocus />
+        <input
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          maxLength={300}
+          autoFocus
+        />
       </Field>
     </Sheet>
   );
 }
-

@@ -39,6 +39,14 @@ import type { SettingsService } from './settings.js';
 import type { WalletService } from './wallet.js';
 import { lockCustomers } from '../db/locks.js';
 
+/** Open debts that have had a due date extended (historical audit, including bulk changes). */
+const RESCHEDULED_DEBT_SQL = `EXISTS (
+  SELECT 1 FROM audit_logs a WHERE a.entity_type = 'customer_debt' AND a.entity_id = d.id::text
+    AND a.action = 'debt.rescheduled' AND a.details->>'from' ~ '^\\d{4}-\\d{2}-\\d{2}'
+    AND a.details->>'to' ~ '^\\d{4}-\\d{2}-\\d{2}'
+    AND left(a.details->>'to', 10) > left(a.details->>'from', 10)
+)`;
+
 interface DebtRow {
   id: string;
   customer_id: string;
@@ -268,6 +276,9 @@ export class DebtsService {
       case 'due_today':
         where.push(`d.status IN ('open', 'partial') AND d.due_date = CURRENT_DATE`);
         break;
+      case 'rescheduled':
+        where.push(`d.status IN ('open', 'partial') AND ${RESCHEDULED_DEBT_SQL}`);
+        break;
       case 'paid':
         where.push(`d.status = 'paid'`);
         break;
@@ -312,9 +323,15 @@ export class DebtsService {
    * of open invoices and the oldest due date. Clicking a name opens that customer's invoices
    * (the existing `list` with `customerId`, which also shows settled ones).
    */
-  async byCustomer(q?: string): Promise<DebtCustomerGroup[]> {
+  async byCustomer(
+    q?: string,
+    filter: 'open' | 'overdue' | 'due_today' | 'rescheduled' = 'open',
+  ): Promise<DebtCustomerGroup[]> {
     const params: unknown[] = [];
     let where = `WHERE d.status IN ('open', 'partial')`;
+    if (filter === 'overdue') where += ' AND d.due_date < CURRENT_DATE';
+    if (filter === 'due_today') where += ' AND d.due_date = CURRENT_DATE';
+    if (filter === 'rescheduled') where += ` AND ${RESCHEDULED_DEBT_SQL}`;
     if (q && q.trim()) {
       params.push(`%${q.trim()}%`);
       where += ` AND (c.name ILIKE $1 OR c.code ILIKE $1 OR c.phone ILIKE $1)`;

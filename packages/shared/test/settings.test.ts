@@ -19,6 +19,55 @@ describe('settings schema', () => {
     }
   });
 
+  it('distributes opt-in session advertising settings and rejects unsafe intervals', () => {
+    expect(SETTING_DEFAULTS['client.session_ad'].enabled).toBe(false);
+    expect(CLIENT_DISPLAY_SETTING_KEYS).toContain('client.session_ad');
+    expect(clientDisplayFromSettings(SETTING_DEFAULTS).sessionAd).toEqual(
+      SETTING_DEFAULTS['client.session_ad'],
+    );
+    expect(() =>
+      validateSettingsPatch({
+        'client.session_ad': { ...SETTING_DEFAULTS['client.session_ad'], seconds: 1 },
+      }),
+    ).toThrow();
+  });
+
+  it('keeps old session-ad settings compatible and validates the designer controls', () => {
+    const legacy = {
+      enabled: true,
+      size: 'small',
+      seconds: 12,
+      background: 'dark',
+      showName: true,
+      showPrice: true,
+    };
+    const saved = validateSettingsPatch({ 'client.session_ad': legacy });
+    expect(saved['client.session_ad']).toMatchObject({
+      ...legacy,
+      width: 200,
+      imageFit: 'contain',
+      imageShape: 'rectangle',
+      showDiscount: true,
+    });
+    expect(() =>
+      validateSettingsPatch({ 'client.session_ad': { ...legacy, width: 999 } }),
+    ).toThrow();
+    expect(() =>
+      validateSettingsPatch({ 'client.session_ad': { ...legacy, textColor: 'red' } }),
+    ).toThrow();
+    expect(
+      validateSettingsPatch({
+        'client.session_ad': {
+          ...legacy,
+          width: 320,
+          imageShape: 'square',
+          imageFit: 'cover',
+          position: 'top-left',
+        },
+      })['client.session_ad'],
+    ).toMatchObject({ width: 320, imageShape: 'square', imageFit: 'cover', position: 'top-left' });
+  });
+
   it('accepts valid patches and rejects unknown keys / invalid values', () => {
     expect(
       validateSettingsPatch({ 'business.name': 'Arena X', 'tax.default_rate_bp': 800 }),

@@ -19,7 +19,9 @@ const CACHE_KEY = 'likapcs-phone-prefs';
 export function cachedPrefs(): UserPreferences {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
-    return raw ? { ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<UserPreferences>) } : DEFAULT_PREFS;
+    return raw
+      ? { ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<UserPreferences>) }
+      : DEFAULT_PREFS;
   } catch {
     return DEFAULT_PREFS;
   }

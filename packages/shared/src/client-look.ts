@@ -49,6 +49,8 @@ export function applyStationLook(
     ...house,
     widgetSize: pick(look.widgetSize, house.widgetSize),
     widgetPosition: pick(look.widgetPosition, house.widgetPosition),
+    // A station-specific corner takes precedence over the global custom location.
+    widgetCustomPosition: look.widgetPosition != null ? null : house.widgetCustomPosition,
     widgetStyle: pick(look.widgetStyle, house.widgetStyle),
     widgetTheme: pick(look.widgetTheme, house.widgetTheme),
     ads: { ...house.ads, enabled: pick(look.adsEnabled, house.ads.enabled) },

@@ -28,7 +28,10 @@ export function CustomerPicker({
   const q = useDebounced(text.trim(), 250);
   const customers = useQuery({
     queryKey: ['phone', 'customers', q],
-    queryFn: () => api<Paginated<CustomerSummary>>(`/customers?${new URLSearchParams({ pageSize: '8', q }).toString()}`),
+    queryFn: () =>
+      api<Paginated<CustomerSummary>>(
+        `/customers?${new URLSearchParams({ pageSize: '8', q }).toString()}`,
+      ),
     enabled: q.length > 0,
   });
 
@@ -51,7 +54,9 @@ export function CustomerPicker({
 
   return (
     <div className="field">
-      <span className="field__label">{required ? t('Klienti') : (label ?? t('Klienti (opsional)'))}</span>
+      <span className="field__label">
+        {required ? t('Klienti') : (label ?? t('Klienti (opsional)'))}
+      </span>
       <input
         type="search"
         placeholder={t('Kërko klientin me emër ose telefon')}
@@ -64,7 +69,16 @@ export function CustomerPicker({
           {t('+ Klient i ri')}
         </button>
       )}
-      {adding && <NewCustomer name={text.trim()} onCancel={() => setAdding(false)} onCreated={(c) => { setAdding(false); onSelect(c); }} />}
+      {adding && (
+        <NewCustomer
+          name={text.trim()}
+          onCancel={() => setAdding(false)}
+          onCreated={(c) => {
+            setAdding(false);
+            onSelect(c);
+          }}
+        />
+      )}
       {text.trim() && customers.data && (
         <ul className="list list--tight">
           {customers.data.items.map((c) => (
@@ -75,7 +89,9 @@ export function CustomerPicker({
               </button>
             </li>
           ))}
-          {customers.data.items.length === 0 && <li className="muted small">{t('Asnjë klient.')}</li>}
+          {customers.data.items.length === 0 && (
+            <li className="muted small">{t('Asnjë klient.')}</li>
+          )}
         </ul>
       )}
     </div>
@@ -112,10 +128,20 @@ function NewCustomer({
   return (
     <div className="card card--flat stack-sm">
       <Field label={t('Emri')}>
-        <input value={fullName} onChange={(e) => setFullName(e.target.value)} maxLength={120} autoFocus />
+        <input
+          value={fullName}
+          onChange={(e) => setFullName(e.target.value)}
+          maxLength={120}
+          autoFocus
+        />
       </Field>
       <Field label={t('Telefoni (opsional)')}>
-        <input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={40} inputMode="tel" />
+        <input
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+          maxLength={40}
+          inputMode="tel"
+        />
       </Field>
       {create.isError && <Notice tone="danger">{errorText(create.error)}</Notice>}
       <div className="grid-2">

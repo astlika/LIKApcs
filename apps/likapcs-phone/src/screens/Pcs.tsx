@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ActiveSessionSummary, CustomerSummary, PaymentMethod, SessionQuoteResponse, StationSummary } from '@likapcs/shared';
+import type {
+  ActiveSessionSummary,
+  CustomerSummary,
+  PaymentMethod,
+  SessionQuoteResponse,
+  StationSummary,
+} from '@likapcs/shared';
 import { api, duration, errorText, money, newRequestId, ApiError } from '../api';
 import { BILLING_LABEL, METHOD_LABEL, STATION_LABEL, STATION_TONE } from '../labels';
 import { useLive } from '../useLive';
@@ -34,7 +40,9 @@ export interface PcPerms {
 export function Pcs(perms: PcPerms) {
   const online = useOnline();
   const qc = useQueryClient();
-  const { data, error, isLoading, refetch } = useLive(['stations'], () => api<StationSummary[]>('/stations'));
+  const { data, error, isLoading, refetch } = useLive(['stations'], () =>
+    api<StationSummary[]>('/stations'),
+  );
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -44,7 +52,8 @@ export function Pcs(perms: PcPerms) {
   const [bulkTime, setBulkTime] = useState(false);
 
   if (isLoading) return <Loading />;
-  if (error || !data) return <QueryError message="Nuk u ngarkuan PC-të." onRetry={() => void refetch()} />;
+  if (error || !data)
+    return <QueryError message="Nuk u ngarkuan PC-të." onRetry={() => void refetch()} />;
 
   const shown = data.filter((s) => s.isEnabled);
   const busy = shown.filter((s) => s.activeSession).length;
@@ -56,7 +65,8 @@ export function Pcs(perms: PcPerms) {
   const activeSel = selected.filter((s) => s.activeSession);
   const prepaidSel = selected.filter((s) => s.activeSession?.billingMode === 'prepaid');
 
-  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const toggle = (id: string) =>
+    setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const leaveSelecting = () => {
     setSelecting(false);
     setPicked([]);
@@ -92,7 +102,9 @@ export function Pcs(perms: PcPerms) {
             <button
               type="button"
               className="ghost small-btn"
-              onClick={() => setPicked(picked.length === shown.length ? [] : shown.map((s) => s.id))}
+              onClick={() =>
+                setPicked(picked.length === shown.length ? [] : shown.map((s) => s.id))
+              }
             >
               {picked.length === shown.length && shown.length > 0 ? 'Asnjë' : 'Të gjitha'}
             </button>
@@ -124,18 +136,26 @@ export function Pcs(perms: PcPerms) {
                 aria-pressed={selecting ? on : undefined}
                 aria-label={`${s.name}, ${STATION_LABEL[s.status] ?? s.status}`}
               >
-                {selecting && <span className={cx('check', on && 'check--on')} aria-hidden="true">{on ? '✓' : ''}</span>}
+                {selecting && (
+                  <span className={cx('check', on && 'check--on')} aria-hidden="true">
+                    {on ? '✓' : ''}
+                  </span>
+                )}
                 <span className="pc-row__main">
                   <strong>{s.name}</strong>
                   <span className="muted small">
                     {session
                       ? `${session.customerName ?? 'Pa emër'} · ${duration(session.elapsedSeconds)}`
-                      : s.zone ?? s.code}
+                      : (s.zone ?? s.code)}
                   </span>
                 </span>
                 <span className="pc-row__side">
-                  <span className={cx('badge', `badge--${tone}`)}>{STATION_LABEL[s.status] ?? s.status}</span>
-                  {session && <span className="pc-row__money">{money(session.currentPriceCents)}</span>}
+                  <span className={cx('badge', `badge--${tone}`)}>
+                    {STATION_LABEL[s.status] ?? s.status}
+                  </span>
+                  {session && (
+                    <span className="pc-row__money">{money(session.currentPriceCents)}</span>
+                  )}
                 </span>
               </button>
             </li>
@@ -148,7 +168,11 @@ export function Pcs(perms: PcPerms) {
           <span className="bulk-bar__count">{selected.length} të zgjedhura</span>
           <div className="bulk-bar__btns">
             {perms.canPower && wakeable.length > 0 && (
-              <Btn variant="ghost" onClick={() => void wakeMany(wakeable)} disabled={!online || wakeBusy}>
+              <Btn
+                variant="ghost"
+                onClick={() => void wakeMany(wakeable)}
+                disabled={!online || wakeBusy}
+              >
                 {wakeBusy ? 'Duke ndezur…' : `Ndiz (${wakeable.length})`}
               </Btn>
             )}
@@ -168,7 +192,10 @@ export function Pcs(perms: PcPerms) {
               </Btn>
             )}
             {perms.canControl && activeSel.length > 0 && (
-              <BulkEndButton sessionIds={activeSel.flatMap((s) => (s.activeSession ? [s.activeSession.id] : []))} disabled={!online} />
+              <BulkEndButton
+                sessionIds={activeSel.flatMap((s) => (s.activeSession ? [s.activeSession.id] : []))}
+                disabled={!online}
+              />
             )}
           </div>
           {!online && <span className="small text-danger">Pa lidhje me serverin.</span>}
@@ -192,7 +219,11 @@ export function Pcs(perms: PcPerms) {
 
       {startIds && startStations.length > 0 && (
         <Sheet
-          title={startStations.length === 1 ? `Nis ${startStations[0]?.name}` : `Nis ${startStations.length} PC`}
+          title={
+            startStations.length === 1
+              ? `Nis ${startStations[0]?.name}`
+              : `Nis ${startStations.length} PC`
+          }
           onClose={() => setStartIds(null)}
         >
           <StartPc
@@ -211,7 +242,10 @@ export function Pcs(perms: PcPerms) {
           <ul className="list">
             {wakeResults.map((r) => (
               <li key={r.name} className="result-row">
-                <span className={cx('result-dot', r.ok ? 'result-dot--ok' : 'result-dot--err')} aria-hidden="true" />
+                <span
+                  className={cx('result-dot', r.ok ? 'result-dot--ok' : 'result-dot--err')}
+                  aria-hidden="true"
+                />
                 <span>
                   <strong>{r.name}</strong>
                   <span className="muted small block">{r.message}</span>
@@ -228,24 +262,45 @@ export function Pcs(perms: PcPerms) {
   );
 }
 
-function PcSheet({ station, perms, onClose }: { station: StationSummary; perms: PcPerms; onClose: () => void }) {
+function PcSheet({
+  station,
+  perms,
+  onClose,
+}: {
+  station: StationSummary;
+  perms: PcPerms;
+  onClose: () => void;
+}) {
   const session = station.activeSession;
   return (
     <Sheet title={station.name} onClose={onClose}>
       <p className="muted">
         {station.code}
-        {station.zone ? ` · ${station.zone}` : ''} · {STATION_LABEL[station.status] ?? station.status}
+        {station.zone ? ` · ${station.zone}` : ''} ·{' '}
+        {STATION_LABEL[station.status] ?? station.status}
       </p>
-      {!perms.canControl && <Notice tone="warn">Nuk keni leje për të kontrolluar PC-të nga telefoni.</Notice>}
+      {!perms.canControl && (
+        <Notice tone="warn">Nuk keni leje për të kontrolluar PC-të nga telefoni.</Notice>
+      )}
       {perms.canControl && session && (
-        <RunningPc stationId={station.id} stationName={station.name} session={session} canCredit={perms.canCredit} onDone={onClose} />
+        <RunningPc
+          stationId={station.id}
+          stationName={station.name}
+          session={session}
+          canCredit={perms.canCredit}
+          onDone={onClose}
+        />
       )}
       {perms.canControl && !session && station.status === 'available' && (
         <StartPc stations={[station]} canCredit={perms.canCredit} onDone={onClose} />
       )}
-      {!session && station.status === 'offline' && perms.canPower && <WakeButton station={station} />}
+      {!session && station.status === 'offline' && perms.canPower && (
+        <WakeButton station={station} />
+      )}
       {!session && station.status !== 'available' && station.status !== 'offline' && (
-        <Notice tone="warn">Kjo PC nuk mund të nisët tani ({STATION_LABEL[station.status] ?? station.status}).</Notice>
+        <Notice tone="warn">
+          Kjo PC nuk mund të nisët tani ({STATION_LABEL[station.status] ?? station.status}).
+        </Notice>
       )}
       {!session && station.status === 'offline' && !perms.canPower && (
         <Notice tone="warn">PC-ja është offline. Ndezja kërkon lejen «Fuqia e PC-ve».</Notice>
@@ -284,7 +339,15 @@ function WakeButton({ station }: { station: StationSummary }) {
  * bill is settled when the PC stops. Each PC gets its own request key, so a retry never starts
  * a second session on the same PC.
  */
-function StartPc({ stations, canCredit, onDone }: { stations: StationSummary[]; canCredit: boolean; onDone: () => void }) {
+function StartPc({
+  stations,
+  canCredit,
+  onDone,
+}: {
+  stations: StationSummary[];
+  canCredit: boolean;
+  onDone: () => void;
+}) {
   const notify = useNotify();
   const online = useOnline();
   const qc = useQueryClient();
@@ -314,7 +377,8 @@ function StartPc({ stations, canCredit, onDone }: { stations: StationSummary[]; 
     })),
   });
   const priceOf = (index: number): number => quotes[index]?.data?.priceCents ?? 0;
-  const total = mode === 'prepaid' ? quotes.reduce((sum, q) => sum + (q.data?.priceCents ?? 0), 0) : 0;
+  const total =
+    mode === 'prepaid' ? quotes.reduce((sum, q) => sum + (q.data?.priceCents ?? 0), 0) : 0;
   const quotesReady = mode === 'postpaid' || quotes.every((q) => q.data !== undefined);
   const isCredit = method === 'credit';
 
@@ -342,7 +406,11 @@ function StartPc({ stations, canCredit, onDone }: { stations: StationSummary[]; 
               billingMode: mode,
               ...(mode === 'prepaid' ? { minutes } : {}),
               ...pay,
-              ...(customer ? { customerId: customer.id } : customerName.trim() ? { customerName: customerName.trim() } : {}),
+              ...(customer
+                ? { customerId: customer.id }
+                : customerName.trim()
+                  ? { customerName: customerName.trim() }
+                  : {}),
               clientRequestId: key,
             },
           });
@@ -401,13 +469,17 @@ function StartPc({ stations, canCredit, onDone }: { stations: StationSummary[]; 
             options={START_MINUTES.map((m) => ({ value: m, label: `${m} min` }))}
           />
           <div className="total-row">
-            <span>{pending.length > 1 ? `Paguhet tani (${pending.length} PC)` : 'Paguhet tani'}</span>
+            <span>
+              {pending.length > 1 ? `Paguhet tani (${pending.length} PC)` : 'Paguhet tani'}
+            </span>
             <strong>{quotes.some((q) => q.isFetching) ? '…' : money(total)}</strong>
           </div>
           <Choices label="Pagesa" value={method} onChange={setMethod} options={payOptions} />
         </>
       ) : (
-        <Notice tone="info">Koha llogaritet gjatë përdorimit. Pagesa bëhet kur të ndalet PC-ja.</Notice>
+        <Notice tone="info">
+          Koha llogaritet gjatë përdorimit. Pagesa bëhet kur të ndalet PC-ja.
+        </Notice>
       )}
 
       <CustomerPicker selected={customer} onSelect={setCustomer} label="Klienti (opsional)" />
@@ -430,7 +502,9 @@ function StartPc({ stations, canCredit, onDone }: { stations: StationSummary[]; 
         </Notice>
       )}
 
-      {!online && <Notice tone="danger">Pa lidhje me serverin. PC-ja nuk mund të nisët tani.</Notice>}
+      {!online && (
+        <Notice tone="danger">Pa lidhje me serverin. PC-ja nuk mund të nisët tani.</Notice>
+      )}
       {failed.map((f) => (
         <Notice key={f.id} tone="danger">
           {f.name}: {f.message}
@@ -472,7 +546,8 @@ function RunningPc({
   const refresh = () => void qc.invalidateQueries({ queryKey: ['phone', 'stations'] });
 
   const toggle = useMutation({
-    mutationFn: () => api(`/sessions/${session.id}/${paused ? 'resume' : 'pause'}`, { method: 'POST' }),
+    mutationFn: () =>
+      api(`/sessions/${session.id}/${paused ? 'resume' : 'pause'}`, { method: 'POST' }),
     onSuccess: () => {
       notify(paused ? `${stationName}: vazhdoi.` : `${stationName}: pauzë.`);
       refresh();
@@ -484,7 +559,9 @@ function RunningPc({
       <div className="card card--flat stack-sm">
         <div className="row row--between">
           <span className="muted">{BILLING_LABEL[session.billingMode] ?? session.billingMode}</span>
-          <span className={cx('badge', paused ? 'badge--warn' : 'badge--ok')}>{paused ? 'Në pauzë' : 'Në punë'}</span>
+          <span className={cx('badge', paused ? 'badge--warn' : 'badge--ok')}>
+            {paused ? 'Në pauzë' : 'Në punë'}
+          </span>
         </div>
         <p className="big-line">{session.customerName ?? 'Pa emër klienti'}</p>
         <div className="clock-grid">
@@ -495,7 +572,9 @@ function RunningPc({
           {prepaid ? (
             <div>
               <span className="muted small">Kohë e mbetur</span>
-              <strong>{session.remainingSeconds !== null ? duration(session.remainingSeconds) : '—'}</strong>
+              <strong>
+                {session.remainingSeconds !== null ? duration(session.remainingSeconds) : '—'}
+              </strong>
             </div>
           ) : (
             <div>
@@ -511,7 +590,11 @@ function RunningPc({
       {panel === null && (
         <div className="stack-sm">
           <div className="grid-2">
-            <Btn variant="ghost" onClick={() => toggle.mutate()} disabled={!online || toggle.isPending}>
+            <Btn
+              variant="ghost"
+              onClick={() => toggle.mutate()}
+              disabled={!online || toggle.isPending}
+            >
               {paused ? 'Vazhdo' : 'Pauzë'}
             </Btn>
             {prepaid ? (
@@ -525,7 +608,11 @@ function RunningPc({
           <Btn variant="danger" block onClick={() => setPanel('stop')} disabled={!online}>
             {prepaid ? 'Ndalo PC-në' : 'Ndalo dhe arkëto'}
           </Btn>
-          {!online && <Notice tone="danger">Pa lidhje me serverin. Veprimet me para janë të bllokuara.</Notice>}
+          {!online && (
+            <Notice tone="danger">
+              Pa lidhje me serverin. Veprimet me para janë të bllokuara.
+            </Notice>
+          )}
         </div>
       )}
 
@@ -587,7 +674,8 @@ function TimePanel({
   const [requestId, setRequestId] = useState(newRequestId);
 
   // The server keeps at least one second on the clock.
-  const maxRemove = remainingSeconds === null ? 0 : Math.max(0, Math.floor((remainingSeconds - 1) / 60));
+  const maxRemove =
+    remainingSeconds === null ? 0 : Math.max(0, Math.floor((remainingSeconds - 1) / 60));
   const removable = REMOVE_MINUTES.filter((m) => m <= maxRemove);
 
   // A new key for new settings: a key is never reused for a different request.
@@ -668,16 +756,24 @@ function TimePanel({
       ) : (
         <>
           {removable.length === 0 ? (
-            <Notice tone="warn">Koha e mbetur është shumë e shkurtër. Nuk mund të hiqet asnjë minutë.</Notice>
+            <Notice tone="warn">
+              Koha e mbetur është shumë e shkurtër. Nuk mund të hiqet asnjë minutë.
+            </Notice>
           ) : (
             <Choices
               label="Hiq"
               value={minutes}
               onChange={setMinutes}
-              options={REMOVE_MINUTES.map((m) => ({ value: m, label: `${m} min`, disabled: m > maxRemove }))}
+              options={REMOVE_MINUTES.map((m) => ({
+                value: m,
+                label: `${m} min`,
+                disabled: m > maxRemove,
+              }))}
             />
           )}
-          <p className="time-hint">Minutat e hequra nuk kthehen në para. Koha e mbetur zvogëlohet menjëherë.</p>
+          <p className="time-hint">
+            Minutat e hequra nuk kthehen në para. Koha e mbetur zvogëlohet menjëherë.
+          </p>
         </>
       )}
 
@@ -738,14 +834,21 @@ function StopPanel({
       queryFn: () => api<StationSummary[]>('/stations'),
       staleTime: 0,
     });
-    return list.find((s) => s.activeSession?.id === sessionId)?.activeSession?.currentPriceCents ?? amountCents;
+    return (
+      list.find((s) => s.activeSession?.id === sessionId)?.activeSession?.currentPriceCents ??
+      amountCents
+    );
   };
 
   const stop = useMutation({
     mutationFn: async () => {
-      if (prepaid) return api(`/sessions/${sessionId}/end`, { method: 'POST', body: { payments: [] } });
+      if (prepaid)
+        return api(`/sessions/${sessionId}/end`, { method: 'POST', body: { payments: [] } });
       if (method !== 'credit') {
-        return api(`/sessions/${sessionId}/end`, { method: 'POST', body: { paymentMethod: method } });
+        return api(`/sessions/${sessionId}/end`, {
+          method: 'POST',
+          body: { paymentMethod: method },
+        });
       }
       for (let attempt = 0; ; attempt++) {
         const amount = await freshAmount();
@@ -779,7 +882,9 @@ function StopPanel({
             <span>Shuma deri tani</span>
             <strong>{money(amountCents)}</strong>
           </div>
-          <Notice tone="info">Shuma përfundimtare llogaritet në server sipas kohës së saktë.</Notice>
+          <Notice tone="info">
+            Shuma përfundimtare llogaritet në server sipas kohës së saktë.
+          </Notice>
           <Choices
             label="Arkëtohet me"
             value={method}
@@ -789,7 +894,14 @@ function StopPanel({
               ...(canCredit ? [{ value: 'credit' as PcMethod, label: 'Me borxh' }] : []),
             ]}
           />
-          {isCredit && <CustomerPicker selected={customer} onSelect={setCustomer} label="Klienti (për borxhin)" required />}
+          {isCredit && (
+            <CustomerPicker
+              selected={customer}
+              onSelect={setCustomer}
+              label="Klienti (për borxhin)"
+              required
+            />
+          )}
           {isCredit && !customer && <Notice tone="warn">Për borxh zgjidhni klientin.</Notice>}
         </>
       )}

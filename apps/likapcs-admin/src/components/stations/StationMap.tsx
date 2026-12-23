@@ -87,7 +87,7 @@ export function StationTile({
   const hasTime = view.timerSeconds !== null;
   const timer = hasTime ? timerText(view) : null;
   const lineText = line.join(' • ');
-  const hasFoot = view.badges.length > 0 || !!station.pendingRequest || view.awaitingCount > 0;
+  const hasFoot = view.badges.length > 0 || !!station.pendingRequest || view.dueCents > 0;
 
   return (
     <div
@@ -105,13 +105,22 @@ export function StationTile({
       <div className="pcg__head">
         <div className="pcg__title">
           <span className="pcg__code">{station.code}</span>
-          {pcNameShown(station, view) && <span className="pcg__name">{pcNameShown(station, view)}</span>}
+          {pcNameShown(station, view) && (
+            <span className="pcg__name">{pcNameShown(station, view)}</span>
+          )}
         </div>
-        <PcCheck checked={selected} label={t('board.checkOne', { code: station.code })} handlers={handlers} />
+        <PcCheck
+          checked={selected}
+          label={t('board.checkOne', { code: station.code })}
+          handlers={handlers}
+        />
       </div>
       <StateTag state={view.state} />
       {timer && (
-        <div className="pcg__timer num" data-kind={view.timerSeconds !== null ? 'timer' : undefined}>
+        <div
+          className="pcg__timer num"
+          data-kind={view.timerSeconds !== null ? 'timer' : undefined}
+        >
           {timer}
         </div>
       )}
@@ -120,15 +129,26 @@ export function StationTile({
         <div className="pcg__foot">
           <BadgePills badges={view.badges} compact />
           {station.pendingRequest && (
-            <span className="pcg__flag" data-testid="tile-request" title={station.pendingRequest.customerName}>
+            <span
+              className="pcg__flag"
+              data-testid="tile-request"
+              title={station.pendingRequest.customerName}
+            >
               <Bell size={11} />
               {t('requests.tile')}
             </span>
           )}
-          {view.awaitingCount > 0 && (
-            <span className="pcg__flag" data-kind="awaiting" data-testid="tile-awaiting">
+          {/* 0.36.0: everything the PC still owes — unpaid time (also while the session runs)
+              and the products on its bill; it used to show only the time of an ended session. */}
+          {view.dueCents > 0 && (
+            <span
+              className="pcg__flag"
+              data-kind="awaiting"
+              data-testid={view.awaitingCount > 0 ? 'tile-awaiting' : 'tile-due'}
+              title={t('board.dueNow')}
+            >
               <Hourglass size={11} />
-              {fmt.money(view.awaitingCents)}
+              {fmt.money(view.dueCents)}
             </span>
           )}
         </div>

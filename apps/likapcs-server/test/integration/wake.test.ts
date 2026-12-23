@@ -169,6 +169,38 @@ describe('Wake-on-LAN', () => {
     expect(woke.body.targets).toContain('127.0.0.1');
     expect(sender.calls).toEqual([{ mac: '08:BF:B8:12:34:56', targets: woke.body.targets }]);
 
+    const restarted = await connectOnce(token, 'MACHINE-WOL-0001', {
+      gpus: [],
+      network: [{ name: 'Ethernet', mac: '08:BF:B8:12:34:56', up: true, wakeOnMagicPacket: true }],
+      fastStartup: false,
+    });
+    const command = await restarted.next();
+    expect(command).toMatchObject({
+      type: 'server.command',
+      command: 'game.cs2',
+      payload: { afterWake: true },
+    });
+    restarted.send({ type: 'client.ack', commandId: command.commandId, ok: true });
+    restarted.socket.close();
+    await sleep(100);
+    expect(
+      (
+        await ctx.pool.query(
+          'SELECT * FROM wake_cs2_queue WHERE device_id = (SELECT id FROM station_devices WHERE station_id=$1)',
+          [pc1.id],
+        )
+      ).rowCount,
+    ).toBe(0);
+    expect(
+      (
+        await ctx.pool.query(
+          "SELECT id FROM gaming_sessions WHERE station_id=$1 AND status IN ('active','paused')",
+          [pc1.id],
+        )
+      ).rowCount,
+    ).toBe(0);
+    expect(await ctx.app.services.stations.maintenanceOf(pc1.id)).toBeNull();
+
     const audit = await ctx.pool.query<{ action: string; details: { mac: string } }>(
       "SELECT action, details FROM audit_logs WHERE action = 'station.wake' ORDER BY id DESC LIMIT 1",
     );

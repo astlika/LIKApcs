@@ -31,6 +31,7 @@ import {
   compactDuration,
   effectiveWidgetStyle,
   ordersOnBillCents,
+  quietTimeAmounts,
 } from './lib/widget';
 
 type T = (k: Key, vars?: Record<string, string | number>) => string;
@@ -62,7 +63,13 @@ export function moneyLine(
   if (!view || !display?.widgetShowPayment) return null;
   const options = { currency: display.currency, locale: language };
   const onBill = ordersOnBillCents(orders);
-  if (view.paidCents !== null && onBill === 0)
+  // 0.36.0: a paid session with minutes added "to pay at the end" owes them — it reads "to pay".
+  if (
+    view.paidCents !== null &&
+    view.paidCents > 0 &&
+    onBill === 0 &&
+    !(view.owedCents && view.owedCents > 0)
+  )
     return {
       label: t('paid'),
       amount: formatMoney(view.paidCents, options),
@@ -70,7 +77,7 @@ export function moneyLine(
       highlight: false,
     };
   const total = billTotalCents(view, orders);
-  if (total === null) return null;
+  if (total === null || total <= 0) return null;
   const highlight = billFlash && onBill > 0;
   return {
     label: highlight ? t('billTotal') : t(view.billingMode === 'endpay' ? 'dueAtEnd' : 'owed'),
@@ -425,6 +432,12 @@ export function Overlay({
 
   let body: ReactNode;
   switch (spec.id) {
+    case 'quiet-detail':
+    case 'quiet-line':
+    case 'quiet-clock':
+    case 'quiet-strip':
+      body = <QuietClock ctx={ctx} showPayment={Boolean(display?.widgetShowPayment)} />;
+      break;
     case 'minimal':
       body = <MinimalLine ctx={ctx} />;
       break;
@@ -507,6 +520,30 @@ interface Ctx {
   notice: string | null;
   maintenance: { byName: string | null; untilServerMs: number } | null;
   maintenanceLeft: number | null;
+}
+
+/** Only server-provided time amounts: the recent order list is not a complete bill. */
+function QuietClock({ ctx, showPayment }: { ctx: Ctx; showPayment: boolean }) {
+  const { view, t, currency, language } = ctx;
+  const format = (cents: number) => formatMoney(cents, { currency, locale: language });
+  const amounts = quietTimeAmounts(view, showPayment);
+  return (
+    <div className="overlay__quiet">
+      <strong className="overlay__quiet-clock">{view ? formatHMS(view.seconds) : t('free')}</strong>
+      {view?.paused && <span>{t('paused')}</span>}
+      <OfflineDot ctx={ctx} />
+      {amounts.paid !== null && (
+        <span>
+          {t('quietTimePaid')}: {format(amounts.paid!)}
+        </span>
+      )}
+      {amounts.due !== null && (
+        <span>
+          {t('quietTimeDue')}: {format(amounts.due!)}
+        </span>
+      )}
+    </div>
+  );
 }
 
 /** Time text of the one-line designs: the order flash takes the slot for a few seconds. */
@@ -617,6 +654,12 @@ function ClassicCard({ ctx }: { ctx: Ctx }) {
               data-testid="overlay-money"
               data-bill={money.highlight || undefined}
             >
+              {money.kind === 'owed' && view.paidCents != null && view.paidCents > 0 && (
+                <small>
+                  {t('paid')}:{' '}
+                  {formatMoney(view.paidCents, { currency: ctx.currency, locale: ctx.language })}
+                </small>
+              )}
               <small>{money.label}</small>
               <strong>{money.amount}</strong>
             </span>

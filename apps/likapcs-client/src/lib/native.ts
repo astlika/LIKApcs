@@ -49,6 +49,32 @@ export async function deviceIdentity(): Promise<DeviceIdentity> {
   return { machineId: null, hostname: 'browser-dev', osInfo: navigator.userAgent.slice(0, 120) };
 }
 
+/** Set validated scan-code rules and enable them only for a running customer session. */
+export async function setKeyboardPolicy(rules: { scan: number; blockAt: number }[]): Promise<void> {
+  if (isDesktopApp()) await invoke<void>('set_keyboard_policy', { rules });
+}
+export async function setKeyboardActive(active: boolean): Promise<void> {
+  if (isDesktopApp()) await invoke<void>('set_keyboard_active', { active });
+}
+
+/** Ask Windows to launch the fixed CS2 Steam application. */
+export async function launchCs2(): Promise<void> {
+  if (!isDesktopApp()) throw new Error('launching CS2 requires the Windows app');
+  return invoke<void>('launch_cs2');
+}
+
+/** Process presence only: this does not verify CS2 has reached its menu. */
+export async function cs2ProcessRunning(): Promise<boolean> {
+  if (!isDesktopApp()) throw new Error('CS2 process detection requires the Windows app');
+  return invoke<boolean>('cs2_process_running');
+}
+
+/** Apply a volume request to the Windows output endpoint. Browser previews cannot do this. */
+export async function setSystemVolume(level: number): Promise<void> {
+  if (!isDesktopApp()) throw new Error('system volume is only available in the Windows app');
+  return invoke<void>('set_system_volume', { level });
+}
+
 /** Live control (phase 2): sends one input event to this PC. Desktop app only. */
 export async function sendRemoteInput(event: RemoteInputEvent): Promise<void> {
   if (!isDesktopApp()) return;
@@ -145,22 +171,36 @@ export async function setWidgetLayout(
   size: string,
   position: string,
   style: string,
+  customX?: number,
+  customY?: number,
 ): Promise<void> {
   const design = widgetDesign(style);
   const { width, height } = widgetFootprint(design.id, size);
   expectedWidth = width;
   expectedHeight = height;
-  replayWindow = () => setWidgetLayout(size, position, style);
+  replayWindow = () => setWidgetLayout(size, position, style, customX, customY);
   const root = document.documentElement;
   root.dataset.widgetSize = size;
-  root.dataset.widgetPos = position;
+  const custom = Number.isFinite(customX) && Number.isFinite(customY);
+  root.dataset.widgetPos = custom ? 'custom' : position;
+  const x = Math.max(0, Math.min(1, customX ?? 0));
+  const y = Math.max(0, Math.min(1, customY ?? 0));
+  root.style.setProperty('--ov-left', `calc(${x * 100}vw - ${x * width}px)`);
+  root.style.setProperty('--ov-top', `calc(${y * 100}vh - ${y * height}px)`);
   root.dataset.widgetDesign = design.id;
   root.dataset.widgetTransparent = design.transparent ? '1' : '0';
   root.style.setProperty('--ov-w', `${width}px`);
   root.style.setProperty('--ov-h', `${height}px`);
   if (!isDesktopApp()) return;
   try {
-    await invoke<void>('set_widget_layout', { size, position, width, height });
+    await invoke<void>('set_widget_layout', {
+      size,
+      position,
+      width,
+      height,
+      customX: custom ? customX : null,
+      customY: custom ? customY : null,
+    });
   } catch {
     /* an older native shell without the command keeps the default corner */
   }
@@ -492,4 +532,18 @@ export function randomToken(bytes = 32): string {
     .replace(/\+/g, '-')
     .replace(/\//g, '_')
     .replace(/=+$/, '');
+}
+
+/** Serialize changes so an old asynchronous show cannot arrive after a newer hide. */
+let sessionAdQueue: Promise<void> = Promise.resolve();
+export function updateSessionAd(payload: unknown | null): Promise<void> {
+  if (!isDesktopApp()) return Promise.resolve();
+  sessionAdQueue = sessionAdQueue.then(async () => {
+    try {
+      await invoke('update_session_ad', { payload });
+    } catch {
+      /* unavailable click-through */
+    }
+  });
+  return sessionAdQueue;
 }

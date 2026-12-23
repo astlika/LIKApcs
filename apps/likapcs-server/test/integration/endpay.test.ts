@@ -170,8 +170,8 @@ describe('pay-at-the-end sessions', () => {
       [station.id, s.id, device.rows[0]!.id, owner.user.id],
     );
     await ctx.pool.query(
-      `INSERT INTO station_order_items (order_id, product_id, name, quantity_milli, unit_price_cents, line_total_cents)
-       VALUES ($1, $2, 'Cola', 1000, 150, 150)`,
+      `INSERT INTO station_order_items (order_id, product_id, name, quantity_milli, unit_price_cents, line_total_cents, regular_unit_price_cents)
+       VALUES ($1, $2, 'Cola', 1000, 150, 150, 150)`,
       [order.rows[0]!.id, cola.id],
     );
 

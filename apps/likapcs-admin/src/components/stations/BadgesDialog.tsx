@@ -10,7 +10,13 @@ import { useI18n } from '../../i18n';
 import { useToast } from '../../state/toast';
 import { Button, Checkbox, Dialog } from '../ui/primitives';
 
-export function BadgesDialog({ station, onClose }: { station: StationSummary; onClose: () => void }) {
+export function BadgesDialog({
+  station,
+  onClose,
+}: {
+  station: StationSummary;
+  onClose: () => void;
+}) {
   const { t } = useI18n();
   const toast = useToast();
   const queryClient = useQueryClient();

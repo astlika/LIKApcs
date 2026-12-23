@@ -338,7 +338,10 @@ export class ReservationsService {
             .map((h) => h.station_id)
         : [];
       if (added.length > 0) await this.assertBookable(client, added);
-      if (waiting.length > 0 && (moved || added.length > 0 || patch.toleranceMinutes !== undefined)) {
+      if (
+        waiting.length > 0 &&
+        (moved || added.length > 0 || patch.toleranceMinutes !== undefined)
+      ) {
         await this.assertNoOverlap(client, waiting, startsAt, windowEnd, id);
       }
 
@@ -552,7 +555,10 @@ export class ReservationsService {
     for (const stationId of stationIds) await this.stations.broadcastStation(stationId);
   }
 
-  private async withStations(rows: ReservationRow[], db: Queryable = this.pool): Promise<ReservationSummary[]> {
+  private async withStations(
+    rows: ReservationRow[],
+    db: Queryable = this.pool,
+  ): Promise<ReservationSummary[]> {
     if (rows.length === 0) return [];
     const ids = rows.map((r) => r.id);
     const holds = await db.query<StationHoldRow>(

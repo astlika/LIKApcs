@@ -1,3 +1,5 @@
+import { QuickProductsSettings } from '../components/sessions/QuickProductsSettings';
+import { DebtReminderSettingsCard } from '../components/debts/DebtReminderSettings';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -23,6 +25,7 @@ import {
   PERMISSIONS,
   PROTOCOL_VERSION,
   SETTING_SCHEMAS,
+  debtReminderSchema,
   clientDisplayFromSettings,
   formatMoney,
   type SettingKey,
@@ -192,10 +195,12 @@ import {
 import { ClientScreenPreview } from '../components/settings/ClientScreenPreview';
 import { LayoutPresetsCard } from '../components/settings/LayoutPresetsCard';
 import { ScreenViewsCard } from '../components/settings/ScreenViewsCard';
+import { VoiceCard } from '../components/settings/VoiceCard';
 import { WidgetDesignPicker } from '../components/settings/WidgetMock';
 import { UpdatePanel } from '../components/UpdatePanel';
 import { LocalServerPanel } from '../components/LocalServerPanel';
 import { CustomerDisplayCard } from '../components/settings/CustomerDisplayCard';
+import { SessionAdDesigner } from '../components/settings/SessionAdDesigner';
 
 type TabId =
   | 'business'
@@ -253,6 +258,7 @@ export function SettingsPage() {
   const [tab, setTab] = useState<TabId>(
     initialTab && TAB_IDS.includes(initialTab) ? initialTab : 'business',
   );
+  const [widgetOpen, setWidgetOpen] = useState(false);
   const [draft, setDraft] = useState<Partial<SettingsMap>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -338,6 +344,7 @@ export function SettingsPage() {
     onSuccess: (data) => {
       queryClient.setQueryData(['settings', 'all'], data);
       void queryClient.invalidateQueries({ queryKey: ['settings'] });
+      void queryClient.invalidateQueries({ queryKey: ['debt-reminder-settings'] });
       setDraft({});
       toast.success(t('settings.saved'));
     },
@@ -431,7 +438,7 @@ export function SettingsPage() {
 
   return (
     <>
-      <div className="page-header">
+      <div className="page-header settings-header">
         <div>
           <h1>{t('settings.title')}</h1>
           <p className="page-header__sub">{t('settings.subtitle')}</p>
@@ -759,92 +766,208 @@ export function SettingsPage() {
       {tab === 'client' && (
         <div className="client-screen">
           <div className="stack">
+            <section className="card settings-widget">
+              <button
+                type="button"
+                className="settings-widget__toggle"
+                aria-expanded={widgetOpen}
+                aria-controls="settings-widget-body"
+                onClick={() => setWidgetOpen((open) => !open)}
+              >
+                <span className="card__heading">
+                  <span className="card__title">{t('settings.client.widgetTitle')}</span>
+                  <span className="card__subtitle">{t('settings.client.widgetHint')}</span>
+                </span>
+                <span aria-hidden>{widgetOpen ? '−' : '+'}</span>
+              </button>
+              {widgetOpen && (
+                <div id="settings-widget-body" className="card__body">
+                  <div className="form-grid">
+                    <Field label={t('settings.client.widgetSize')}>
+                      {() => (
+                        <Segmented
+                          value={current['client.widget_size']}
+                          options={CLIENT_WIDGET_SIZES.map((v) => ({
+                            value: v,
+                            label: t(`settings.client.size.${v}`),
+                          }))}
+                          onChange={(v) => !ro && set('client.widget_size', v)}
+                        />
+                      )}
+                    </Field>
+                    <Field label={t('settings.client.widgetPosition')} className="span-2">
+                      {() => (
+                        <Segmented
+                          value={
+                            current['client.widget_custom_position']
+                              ? null
+                              : current['client.widget_position']
+                          }
+                          options={CLIENT_WIDGET_POSITIONS.map((v) => ({
+                            value: v,
+                            label: t(`settings.client.position.${v}`),
+                          }))}
+                          onChange={(v) => {
+                            if (!ro) {
+                              set('client.widget_position', v);
+                              set('client.widget_custom_position', null);
+                            }
+                          }}
+                        />
+                      )}
+                    </Field>
+                    <div className="span-2">
+                      {bool(
+                        'client.widget_show_payment',
+                        t('settings.client.showPayment'),
+                        t('settings.client.showPaymentHint'),
+                      )}
+                    </div>
+                    <div className="span-2">
+                      {bool(
+                        'client.widget_hide_in_games',
+                        t('settings.client.hideInGames'),
+                        t('settings.client.hideInGamesHint'),
+                      )}
+                    </div>
+                    <div className="span-2">
+                      {bool(
+                        'client.block_win_in_games',
+                        t('settings.client.blockWin'),
+                        t('settings.client.blockWinHint'),
+                      )}
+                    </div>
+                    <Field
+                      label={t('settings.client.widgetTheme')}
+                      hint={t('settings.client.widgetThemeHint')}
+                      className="span-2"
+                    >
+                      {() => (
+                        <Segmented
+                          value={current['client.widget_theme']}
+                          options={CLIENT_WIDGET_THEMES.map((v) => ({
+                            value: v,
+                            label: t(`settings.client.theme.${v}`),
+                          }))}
+                          onChange={(v) => !ro && set('client.widget_theme', v)}
+                        />
+                      )}
+                    </Field>
+                    <Field
+                      label={t('settings.client.widgetStyle')}
+                      hint={t('settings.client.widgetStyleHint')}
+                      className="span-2"
+                    >
+                      {() => (
+                        <WidgetDesignPicker
+                          value={current['client.widget_style']}
+                          size={current['client.widget_size']}
+                          showPayment={current['client.widget_show_payment']}
+                          code="PC 01"
+                          money={formatMoney(150, {
+                            currency: current['locale.currency'],
+                            locale: language,
+                          })}
+                          disabled={ro}
+                          onChange={(v) => set('client.widget_style', v)}
+                        />
+                      )}
+                    </Field>
+                  </div>
+                </div>
+              )}
+            </section>
             <Card
-              title={t('settings.client.widgetTitle')}
-              subtitle={t('settings.client.widgetHint')}
+              title={t('settings.client.sessionAdTitle')}
+              subtitle={t('settings.client.sessionAdHint')}
             >
-              <div className="form-grid">
-                <Field label={t('settings.client.widgetSize')}>
-                  {() => (
-                    <Segmented
-                      value={current['client.widget_size']}
-                      options={CLIENT_WIDGET_SIZES.map((v) => ({
-                        value: v,
-                        label: t(`settings.client.size.${v}`),
-                      }))}
-                      onChange={(v) => !ro && set('client.widget_size', v)}
-                    />
-                  )}
-                </Field>
-                <Field label={t('settings.client.widgetPosition')} className="span-2">
-                  {() => (
-                    <Segmented
-                      value={current['client.widget_position']}
-                      options={CLIENT_WIDGET_POSITIONS.map((v) => ({
-                        value: v,
-                        label: t(`settings.client.position.${v}`),
-                      }))}
-                      onChange={(v) => !ro && set('client.widget_position', v)}
-                    />
-                  )}
-                </Field>
-                <div className="span-2">
-                  {bool(
-                    'client.widget_show_payment',
-                    t('settings.client.showPayment'),
-                    t('settings.client.showPaymentHint'),
-                  )}
-                </div>
-                <div className="span-2">
-                  {bool(
-                    'client.widget_hide_in_games',
-                    t('settings.client.hideInGames'),
-                    t('settings.client.hideInGamesHint'),
-                  )}
-                </div>
-                <div className="span-2">
-                  {bool(
-                    'client.block_win_in_games',
-                    t('settings.client.blockWin'),
-                    t('settings.client.blockWinHint'),
-                  )}
-                </div>
-                <Field
-                  label={t('settings.client.widgetTheme')}
-                  hint={t('settings.client.widgetThemeHint')}
-                  className="span-2"
-                >
-                  {() => (
-                    <Segmented
-                      value={current['client.widget_theme']}
-                      options={CLIENT_WIDGET_THEMES.map((v) => ({
-                        value: v,
-                        label: t(`settings.client.theme.${v}`),
-                      }))}
-                      onChange={(v) => !ro && set('client.widget_theme', v)}
-                    />
-                  )}
-                </Field>
-                <Field
-                  label={t('settings.client.widgetStyle')}
-                  hint={t('settings.client.widgetStyleHint')}
-                  className="span-2"
-                >
-                  {() => (
-                    <WidgetDesignPicker
-                      value={current['client.widget_style']}
-                      size={current['client.widget_size']}
-                      showPayment={current['client.widget_show_payment']}
-                      code="PC 01"
-                      money={formatMoney(150, {
-                        currency: current['locale.currency'],
-                        locale: language,
-                      })}
+              <div className="stack">
+                <Switch
+                  checked={current['client.session_ad'].enabled}
+                  disabled={ro}
+                  label={t('settings.client.sessionAdEnable')}
+                  onChange={(enabled) =>
+                    set('client.session_ad', { ...current['client.session_ad'], enabled })
+                  }
+                />
+                <details className="session-ad-options">
+                  <summary>{t('settings.client.sessionAdTitle')}</summary>
+                  <div className="stack session-ad-options__body">
+                    <Field label={t('settings.client.sessionAdSize')}>
+                      {() => (
+                        <Segmented
+                          value={current['client.session_ad'].size}
+                          options={(['small', 'normal', 'large'] as const).map((v) => ({
+                            value: v,
+                            label: t(`settings.client.size.${v}`),
+                          }))}
+                          onChange={(size) =>
+                            !ro &&
+                            set('client.session_ad', {
+                              ...current['client.session_ad'],
+                              size,
+                              width: size === 'small' ? 140 : size === 'large' ? 270 : 200,
+                            })
+                          }
+                        />
+                      )}
+                    </Field>
+                    <Field label={t('settings.client.sessionAdInterval')}>
+                      {(id) => (
+                        <Input
+                          id={id}
+                          type="number"
+                          min={3}
+                          max={120}
+                          value={current['client.session_ad'].seconds}
+                          disabled={ro}
+                          onChange={(e) =>
+                            set('client.session_ad', {
+                              ...current['client.session_ad'],
+                              seconds: Number(e.target.value),
+                            })
+                          }
+                        />
+                      )}
+                    </Field>
+                    <Switch
+                      checked={current['client.session_ad'].background === 'dark'}
                       disabled={ro}
-                      onChange={(v) => set('client.widget_style', v)}
+                      label={t('settings.client.sessionAdDark')}
+                      onChange={(dark) =>
+                        set('client.session_ad', {
+                          ...current['client.session_ad'],
+                          background: dark ? 'dark' : 'transparent',
+                        })
+                      }
                     />
-                  )}
-                </Field>
+                    <Switch
+                      checked={current['client.session_ad'].showName}
+                      disabled={ro}
+                      label={t('settings.client.sessionAdName')}
+                      onChange={(showName) =>
+                        set('client.session_ad', { ...current['client.session_ad'], showName })
+                      }
+                    />
+                    <Switch
+                      checked={current['client.session_ad'].showPrice}
+                      disabled={ro}
+                      label={t('settings.client.sessionAdPrice')}
+                      onChange={(showPrice) =>
+                        set('client.session_ad', { ...current['client.session_ad'], showPrice })
+                      }
+                    />
+                  </div>
+                </details>
+                <SessionAdDesigner
+                  value={current['client.session_ad']}
+                  disabled={ro}
+                  currency={current['locale.currency']}
+                  onChange={(value) => set('client.session_ad', value)}
+                />
+                <Link to="/ads" className="btn btn--sm">
+                  {t('settings.client.manageAds')}
+                </Link>
               </div>
             </Card>
             <Card
@@ -860,6 +983,7 @@ export function SettingsPage() {
                 onChange={(v) => !ro && set('client.lock_title', v)}
               />
             </Card>
+            <VoiceCard current={current} set={set} readOnly={ro} />
             <ScreenViewsCard canManage={canManage} onApply={applyLayout} />
             <LayoutPresetsCard canManage={canManage} layout={currentLayout} onApply={applyLayout} />
             <Card
@@ -879,7 +1003,15 @@ export function SettingsPage() {
               display={clientDisplayFromSettings(current)}
               businessName={current['business.name']}
               mode="session"
+              onPositionChange={
+                ro ? undefined : (position) => set('client.widget_custom_position', position)
+              }
             />
+            {!ro && (
+              <div className="faint" style={{ fontSize: 12 }}>
+                {t('settings.client.dragWidget')}
+              </div>
+            )}
             <div className="muted" style={{ fontSize: 12.5 }}>
               {t('settings.client.previewLockTitle')}
             </div>
@@ -1150,7 +1282,15 @@ export function SettingsPage() {
               display={clientDisplayFromSettings(current)}
               businessName={current['business.name']}
               mode="session"
+              onPositionChange={
+                ro ? undefined : (position) => set('client.widget_custom_position', position)
+              }
             />
+            {!ro && (
+              <div className="faint" style={{ fontSize: 12 }}>
+                {t('settings.client.dragWidget')}
+              </div>
+            )}
             <div className="muted" style={{ fontSize: 12.5 }}>
               {t('settings.client.previewLockTitle')}
             </div>
@@ -1256,6 +1396,16 @@ export function SettingsPage() {
               </div>
             </div>
           </Card>
+          <QuickProductsSettings
+            ids={current['pos.quick_products']}
+            disabled={ro}
+            onChange={(ids) => set('pos.quick_products', ids)}
+          />
+          <DebtReminderSettingsCard
+            value={debtReminderSchema.parse(current['debt.reminder'])}
+            disabled={ro}
+            onChange={(value) => set('debt.reminder', value)}
+          />
           <CustomerDisplayCard />
           <Card title={t('settings.printing.invoices')}>
             <Alert tone="info">{t('settings.printing.invoicesNote')}</Alert>

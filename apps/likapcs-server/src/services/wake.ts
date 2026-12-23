@@ -73,6 +73,8 @@ export class UdpWakeSender implements WakeSender {
           resolve();
         });
       });
+      let sent = 0;
+      const errors: string[] = [];
       for (let burst = 0; burst < BURSTS; burst += 1) {
         if (burst > 0) await new Promise((r) => setTimeout(r, BURST_GAP_MS));
         await Promise.all(
@@ -81,12 +83,18 @@ export class UdpWakeSender implements WakeSender {
               (port) =>
                 new Promise<void>((resolve) => {
                   // A refused/unroutable target must not fail the whole burst (e.g. an old last IP).
-                  socket.send(packet, port, target, () => resolve());
+                  socket.send(packet, port, target, (error) => {
+                    if (error) errors.push(`${target}:${port}: ${error.message}`);
+                    else sent += 1;
+                    resolve();
+                  });
                 }),
             ),
           ),
         );
       }
+      if (sent === 0)
+        throw new Error(`Wake-on-LAN packet could not be sent: ${errors[0] ?? 'no destinations'}`);
     } finally {
       socket.close();
     }
@@ -138,7 +146,11 @@ export class WakeService {
         skipped.push({ stationId: station.id, code: station.code, reason: blocker });
         continue;
       }
-      sent.push(await this.sendFor(station));
+      try {
+        sent.push(await this.sendFor(station));
+      } catch {
+        skipped.push({ stationId: station.id, code: station.code, reason: 'send_failed' });
+      }
     }
     await recordAudit(this.pool, actor, {
       action: 'station.wake_all',
@@ -154,7 +166,22 @@ export class WakeService {
     const readiness = wakeReadiness(device.hardware, device.lastIp);
     const mac = readiness.mac!;
     const targets = wakeTargets(device.lastIp);
-    await this.sender.send(mac, targets);
+    // Register before sending, so a fast boot cannot connect before the intent exists.
+    const queued = await this.pool.query<{ request_id: string }>(
+      `INSERT INTO wake_cs2_queue (device_id, expires_at) VALUES ($1, now() + interval '30 minutes')
+       ON CONFLICT (device_id) DO UPDATE SET request_id = gen_random_uuid(), expires_at = EXCLUDED.expires_at
+       RETURNING request_id`,
+      [device.id],
+    );
+    try {
+      await this.sender.send(mac, targets);
+    } catch (error) {
+      await this.pool.query('DELETE FROM wake_cs2_queue WHERE device_id=$1 AND request_id=$2', [
+        device.id,
+        queued.rows[0]!.request_id,
+      ]);
+      throw error;
+    }
     return { stationId: station.id, code: station.code, mac, targets, warnings: readiness.issues };
   }
 }
