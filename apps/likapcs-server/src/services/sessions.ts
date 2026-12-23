@@ -2718,7 +2718,11 @@ export class SessionsService {
           name: l.name,
           quantityMilli: l.quantityMilli,
           lineTotalCents: l.lineTotalCents,
-          creditLineTotalCents: priceOrderLines([l], true)[0]!.lineTotalCents,
+          ...(l.promoAllowOnCredit
+            ? {}
+            : {
+                creditLineTotalCents: priceOrderLines([l], true)[0]!.lineTotalCents,
+              }),
           addedAt: l.addedAt.toISOString(),
         })),
       });
