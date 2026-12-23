@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+## [0.42.16] - 2026-11-11
+
+### Changed
+
+- Adds groundwork for product promotion eligibility on credit. **The option remains disabled and the server refuses to activate it:** PC-order and session billing coverage is not complete. Existing promotions remain usable on credit as before; do not rely on this version to cancel a discount for debt.
+- Migration 0072 stores a future eligibility flag, with backwards-compatible defaults. Backups made after the migration require this version or newer. Update the main PC first. Physical Windows, payment devices and in-game behavior remain unverified.
+
 ## [0.42.15] - 2026-11-11
 
 ### Changed
