@@ -1,11 +1,11 @@
 {
-  "version": "0.42.16",
-  "notes": "### Changed\n\n- Adds groundwork for product promotion eligibility on credit. **The option remains disabled and the server refuses to activate it:** PC-order and session billing coverage is not complete. Existing promotions remain usable on credit as before; do not rely on this version to cancel a discount for debt.\n- Migration 0072 stores a future eligibility flag, with backwards-compatible defaults. Backups made after the migration require this version or newer. Update the main PC first. Physical Windows, payment devices and in-game behavior remain unverified.",
-  "pub_date": "2026-12-23T19:06:31.546Z",
+  "version": "0.42.17",
+  "notes": "### Changed\n\n- Phone and tablet: expense description precedes amount; quick links to cash, expenses and stock respect view permissions. Home data is fetched only for permitted sections.\n- Admin debt filters include historical due-date extensions and settled or written-off debts; grouped results retain the selected filter. An extension filter reflects recorded audit history, not necessarily the current direction of the last change.\n- Migration 0073 preserves regular price and credit-discount policy snapshots on newly created PC orders; existing orders retain their agreed price. The discount restriction on credit is still **disabled**: it does not yet cover all PC checkout paths and must not be relied on. Backups after migration require this version or newer.\n- Update the main PC first, then clients. Physical Windows, Android devices, payments and gaming have not been verified in person.",
+  "pub_date": "2026-12-23T20:07:50.313Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSQ0E2enRzRjBhelZaZlRlT0VXR2gzeDluc2pUYm9UNXhvd3BDQlc3cTRJc0NzNEVOUmtPVkVJUXpZSlBlTzJrU3RDK2MwTEJqVEVpUVNrK0YzRUJnTUNEMDlsT1FyOGdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDUyNTY1CWZpbGU6TElLQXBjcy1DbGllbnRfMC40Mi4xNl94NjQtc2V0dXAuZXhlCXZlcnNpb246MC40Mi4xNgpqQStqbVpWRHZOUTVId3RENERnM215dDZLWXYrdGUrV0JlODR5RzY2UHdjRGxYdnl3VnhGSldrY0VLVVpoRkdBVGg4d21TNnM3ZHJmaFZCMnd3czJCZz09Cg==",
-      "url": "https://github.com/astlika/LIKApcs/releases/download/v0.42.16/LIKApcs-Client-Setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSQ0E2enRzRjBhelZQR0lDeUxkUWlnSUVzc3cyUHNYOTZTYU1yaUczVnNEZnVFbmFkMjNxUlNNeE5nMmdIU253L3dlUzNjdVpUN0RBcElaUlV4SXF4NjZRdDAxeU9HMEFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDU2MTE3CWZpbGU6TElLQXBjcy1DbGllbnRfMC40Mi4xN194NjQtc2V0dXAuZXhlCXZlcnNpb246MC40Mi4xNwpRaHhBUGY5MDBQbkQ1KytLQ1NJdGV3SVVxWWRodkgrNVExU0k5MFZBNW9OcDAveGJOdkZLVUJPTTkyclNaZWRrOGRzZnVzanFuVXlmckNFUE02TXZBZz09Cg==",
+      "url": "https://github.com/astlika/LIKApcs/releases/download/v0.42.17/LIKApcs-Client-Setup.exe"
     }
   }
 }
