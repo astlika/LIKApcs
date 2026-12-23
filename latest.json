@@ -1,11 +1,11 @@
 {
-  "version": "0.42.15",
-  "notes": "### Changed\n\n- Puts the frequent PC actions first, adds an Enter shortcut for a single matching product and a link to configure quick PC products. Low-stock products have a direct alert and filter; discounts remain manageable from each product.\n- Grouped customer debts now correctly filter overdue and due-today invoices and preserve the selected filter when opening a customer. Wake commands for selected or all PCs ask for confirmation; group CS2 is available in the actions menu. Wake signals do not guarantee a PC started.\n- The cash page links current outstanding customer debts and ended PC bills beside the existing shift cash and sales-by-source breakdown. These are current balances, not necessarily debts incurred in the shift. More than 50 PC bills are not summed.\n- Existing shift totals distinguish retail, gaming and mixed sales, but do not allocate mixed sales into separate product and time amounts. Update the main PC before clients. Physical Windows, payments and in-game behavior remain unverified.",
-  "pub_date": "2026-12-23T02:31:01.336Z",
+  "version": "0.42.16",
+  "notes": "### Changed\n\n- Adds groundwork for product promotion eligibility on credit. **The option remains disabled and the server refuses to activate it:** PC-order and session billing coverage is not complete. Existing promotions remain usable on credit as before; do not rely on this version to cancel a discount for debt.\n- Migration 0072 stores a future eligibility flag, with backwards-compatible defaults. Backups made after the migration require this version or newer. Update the main PC first. Physical Windows, payment devices and in-game behavior remain unverified.",
+  "pub_date": "2026-12-23T19:06:31.514Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSQ0E2enRzRjBhelE5dU5kOVVsQ3FWakc3S04rV2J5ZkYwanY1Si9EenVFMTVMM1oyOERxby9jalVwVHlQOWtSbEw0bXl4KzNSWjFaN1ZhUnhKVk1BMWM3ZzlhM0pDQXdjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTkzMDA2CWZpbGU6TElLQXBjc18wLjQyLjE1X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjQyLjE1CmFGSWdieDV2L3pNMGpFSlhnNGVkQ2NaL3duS3E1SHVId1E4NWdCcnZOUEhkNVZrVHFQLzc5QnVJMzBkU1FTSWlDZWlNYWYyeWlkb1NhKzR3eTBYU0NRPT0K",
-      "url": "https://github.com/astlika/LIKApcs/releases/download/v0.42.15/LIKApcs-Setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSQ0E2enRzRjBhelFTRXorTlpCS3EweDE0STJPQ09na3VMVjlkTTk1WURJZmFwcjJqMHJ6WExIbVFPQndGaWRFM0ZiYnVSTEMwWWlkRXdvWUNNT004aWFsUUs4TVF2T1EwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDUyNzMyCWZpbGU6TElLQXBjc18wLjQyLjE2X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjQyLjE2CmpobWY4N0NBajVvR1hnRUFYak5BM2phSFNOYzY0bFBpdlFEeVFqZHJHWVRmNWh1ZzBETEcwUi9FYStYM1Z2c0lzVm5SdkQwRWhBaGNCNEgzQ3VWV0R3PT0K",
+      "url": "https://github.com/astlika/LIKApcs/releases/download/v0.42.16/LIKApcs-Setup.exe"
     }
   }
 }
