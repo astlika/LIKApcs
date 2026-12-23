@@ -305,6 +305,7 @@ describe('orders from the PC + customer pause / resume', () => {
     const created = await call<{ id: string }>(owner.token, 'POST', '/discounts', {
       productId: chips.id,
       priceCents: 75,
+      allowOnCredit: false,
       startsAt: new Date(Date.now() - 60_000).toISOString(),
       endsAt: new Date(Date.now() + 600_000).toISOString(),
     });
@@ -323,10 +324,6 @@ describe('orders from the PC + customer pause / resume', () => {
       items: [{ productId: chips.id, quantity: 1, expectedPriceCents: 100 }],
     });
     expect(staleDesk.status).toBe(409);
-    // Seed the not-yet-enabled credit policy to verify it is frozen with the order.
-    await ctx.pool.query('UPDATE product_discounts SET allow_on_credit = false WHERE id = $1', [
-      created.body.id,
-    ]);
     const sent = await order({
       items: [{ productId: chips.id, quantity: 1, expectedPriceCents: 75 }],
     });

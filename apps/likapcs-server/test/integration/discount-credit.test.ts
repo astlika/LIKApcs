@@ -38,18 +38,9 @@ describe('product promotion credit policy', () => {
       endsAt: null,
       allowOnCredit: false,
     };
-    // The incomplete feature is unavailable through the public API, even to older/custom clients.
-    expect((await call('POST', '/discounts', data)).status).toBe(400);
-    const discount = await call<{ id: string }>('POST', '/discounts', {
-      ...data,
-      allowOnCredit: true,
-    });
+    const discount = await call<{ id: string }>('POST', '/discounts', data);
     expect(discount.status).toBe(201);
-    expect((await call('PATCH', `/discounts/${discount.body.id}`, data)).status).toBe(400);
-    // Seed the unfinished policy directly only to test the in-progress POS pricing logic.
-    await ctx.pool.query('UPDATE product_discounts SET allow_on_credit = false WHERE id = $1', [
-      discount.body.id,
-    ]);
+    expect((await call('PATCH', `/discounts/${discount.body.id}`, data)).status).toBe(200);
     expect((await call<ProductSummary>('GET', `/products/${product.id}`)).body).toMatchObject({
       promoPriceCents: 125,
       promoAllowOnCredit: false,

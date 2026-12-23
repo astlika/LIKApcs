@@ -239,13 +239,10 @@ describe('the desk adds products to a PC bill', () => {
     const discount = await call<{ id: string }>('POST', '/discounts', {
       productId: product.id,
       priceCents: 125,
+      allowOnCredit: false,
       startsAt: new Date(T0.getTime() - 60_000).toISOString(),
     });
     expect(discount.status).toBe(201);
-    // Policy remains disabled at the public API until every checkout UI supports it.
-    await ctx.pool.query('UPDATE product_discounts SET allow_on_credit = false WHERE id = $1', [
-      discount.body.id,
-    ]);
     const station = await makeStation(88);
     const started = await call<SessionMutationResponse>('POST', '/sessions', {
       stationId: station.id,

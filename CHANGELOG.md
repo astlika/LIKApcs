@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+## [0.42.18] - 2026-11-11
+
+### Changed
+
+- Enables the per-product promotion option to disallow a discount on sales that create debt, including mixed cash and credit. PC orders keep their agreed regular/promotion prices and policy, and receipts record the price charged. Existing orders preserve their original pricing terms.
+- Phone POS and the main PC billing dialogs calculate the alternative credit price. Automatic integration tests cover cash, mixed credit, individual PC orders, session bills and bulk receipt allocation.
+- Known limitation: stopping a PC with credit from the phone is not yet verified for product bills and may reject the payment; use PC admin for that checkout. Test with non-production transactions first and verify receipt, debt and cash balances. Physical devices have not been tested.
+- Migration 0074 records the amount charged for an order separately from its original quote. Backups after this migration require this version or newer. Update the main PC first.
+
 ## [0.42.17] - 2026-11-11
 
 ### Changed

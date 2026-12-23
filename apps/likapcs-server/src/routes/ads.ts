@@ -51,12 +51,6 @@ export const adsRoutes: FastifyPluginAsync = async (app) => {
       startsAt: z.string().datetime({ offset: true }),
       endsAt: z.string().datetime({ offset: true }).nullable().default(null),
     })
-    // Until PC order settlement supports the same rule, reject enabling this policy through
-    // the API as well as the disabled admin control. Never silently promise partial enforcement.
-    .refine((v) => v.allowOnCredit !== false, {
-      message: 'Credit-restricted discounts are not available yet',
-      path: ['allowOnCredit'],
-    })
     .refine(
       (v) =>
         v.endsAt === null ||

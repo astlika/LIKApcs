@@ -324,17 +324,7 @@ export function DiscountDialog({
             )}
           </Field>
         )}
-        <Switch
-          checked={allowOnCredit}
-          onChange={setAllowOnCredit}
-          label={w.allowCredit}
-          disabled
-        />
-        <p className="faint">
-          {language === 'sq'
-            ? 'Ky opsion është në zhvillim dhe nuk është ende i disponueshëm.'
-            : 'This option is under development and is not yet available.'}
-        </p>
+        <Switch checked={allowOnCredit} onChange={setAllowOnCredit} label={w.allowCredit} />
         <p className="faint">{w.creditHint}</p>
         <Field label={w.endOptional}>
           {(id) => (
