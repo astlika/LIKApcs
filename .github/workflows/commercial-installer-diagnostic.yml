@@ -1,0 +1,58 @@
+name: Diagnose commercial installer launch (test VM)
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/0a78101b-likapcs']
+    paths:
+      - '.github/workflows/commercial-installer-diagnostic.yml'
+permissions:
+  actions: read
+  contents: read
+jobs:
+  launch-diagnostic:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - name: Download existing test installer artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: LIKApcs-COMMERCIAL-TEST-installers
+          run-id: 52231666023
+          github-token: ${{ github.token }}
+          path: diagnostic-installer
+      - name: Start Admin test installer without completing installation
+        shell: pwsh
+        run: |
+          $exe = Join-Path $pwd 'diagnostic-installer/LIKApcs-Commercial-TEST-Setup.exe'
+          if (-not (Test-Path $exe)) { throw 'Admin installer missing from artifact' }
+          $p = Start-Process -FilePath $exe -PassThru
+          $p.Id | Set-Content (Join-Path $env:RUNNER_TEMP 'likapcs-diagnostic-pid.txt')
+          Start-Sleep -Seconds 15
+          $p.Refresh()
+          if ($p.HasExited) { throw "Installer exited before setup window; exit code $($p.ExitCode)" }
+          Write-Host 'Installer process remains running.'
+      - name: Detect setup dialog on Windows runner desktop
+        shell: pwsh
+        run: |
+          $id = [int](Get-Content (Join-Path $env:RUNNER_TEMP 'likapcs-diagnostic-pid.txt'))
+          $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $id")
+          $ids = @($id) + @($children | ForEach-Object { [int]$_.ProcessId })
+          $found = $false
+          foreach ($childId in $ids) {
+            $p = Get-Process -Id $childId -ErrorAction SilentlyContinue
+            if ($p) {
+              Write-Host "Process $($p.ProcessName): window title '$($p.MainWindowTitle)'"
+              if ($p.MainWindowTitle -like '*LIKApcs Commercial Test*') { $found = $true }
+            }
+          }
+          if (-not $found) { throw 'Setup window was not detected on the runner desktop; hosted runner UI availability may be limited.' }
+      - name: Stop only diagnostic installer and direct children
+        if: always()
+        shell: pwsh
+        run: |
+          $file = Join-Path $env:RUNNER_TEMP 'likapcs-diagnostic-pid.txt'
+          if (Test-Path $file) {
+            $id = [int](Get-Content $file)
+            @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $id") | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+            Stop-Process -Id $id -Force -ErrorAction SilentlyContinue
+          }
