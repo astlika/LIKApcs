@@ -128,6 +128,13 @@ export function AppShell() {
     refetchInterval: 15_000,
     retry: false,
   });
+  const commercialStatus = useQuery({
+    queryKey: ['commercial-status'],
+    queryFn: () => api<{ enabled: boolean; authorized: boolean }>('/system/commercial-status'),
+    enabled: Boolean(user),
+    refetchInterval: 5_000,
+    retry: false,
+  });
   const pendingDevices = useQuery({
     queryKey: ['devices', 'pending'],
     queryFn: () => api<StationDeviceSummary[]>('/devices', { query: { status: 'pending' } }),
@@ -620,6 +627,11 @@ export function AppShell() {
           </div>
         </header>
         <main className={`content ${location.pathname === '/pos' ? 'content--flush' : ''}`}>
+          {commercialStatus.data?.enabled && !commercialStatus.data.authorized && (
+            <div role="alert" style={{ padding: '12px 16px', background: '#7f1d1d', color: '#fff', fontWeight: 700 }}>
+              Internet Connection Required
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

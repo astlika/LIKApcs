@@ -80,6 +80,9 @@ import { looksRoutes } from './routes/looks.js';
 import { voiceRoutes } from './routes/voice.js';
 import { lanUpdateRoutes } from './routes/lan-updates.js';
 import { systemRoutes } from './routes/system.js';
+import { ManagementClient, configFromEnvironment } from './commercial/management-client.js';
+import { ManagementRuntime } from './commercial/management-runtime.js';
+import { drainUsageOutbox } from './commercial/usage-outbox-worker.js';
 import { userRoutes } from './routes/users.js';
 import { AuditQueryService } from './services/audit-query.js';
 import { SearchService } from './services/search.js';
@@ -197,6 +200,13 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       : {}),
   });
 
+  // Commercial operation is explicit opt-in; construction fails if trust/config is incomplete.
+  const commercialClient = process.env.LIKAAPPS_COMMERCIAL_ENABLED === 'true'
+    ? new ManagementClient(configFromEnvironment(process.env))
+    : null;
+  const commercial = commercialClient ? new ManagementRuntime(commercialClient) : null;
+  const commercialWorkerEnabled = process.env.LIKAAPPS_WORKER_ENABLED === 'true';
+  if (commercialWorkerEnabled && !commercial) throw new Error('Commercial worker requires commercial mode');
   const hub = new RealtimeHub();
   const settings = new SettingsService(pool);
   const users = new UsersService(pool, settings, hub);
@@ -279,6 +289,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   );
   const sales = new SalesService(pool, settings, cash, debts, wallet, timeCredits, sessions);
   sales.useMemberships(memberships);
+  if (commercial) {
+    sales.useCommercialGuard(() => commercial.assertAuthorized());
+    sessions.useCommercialGuard(() => commercial.assertAuthorized());
+  }
   // Orders from the PC (0.10.0): accepted "pay now" through the sales service, "on the bill"
   // settled inside the session's end transaction.
   const orders = new OrdersService(pool, hub, settings, stations, sales);
@@ -437,6 +451,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   await app.register(
     async (api) => {
+      api.get('/system/commercial-status', { preHandler: api.requireAuth }, async () =>
+        commercial ? commercial.status() : { enabled: false, authorized: true },
+      );
       await api.register(systemRoutes);
       await api.register(authRoutes);
       await api.register(userRoutes);
@@ -515,8 +532,21 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   let dailyTimer: NodeJS.Timeout | null = null;
   let sessionTimer: NodeJS.Timeout | null = null;
   let backupTimer: NodeJS.Timeout | null = null;
+  let commercialWorkerTimer: NodeJS.Timeout | null = null;
+  let commercialWorkerBusy = false;
   let firstCleanUp: NodeJS.Timeout | null = null;
   app.addHook('onReady', async () => {
+    commercial?.start();
+    if (commercialWorkerEnabled && commercial && commercialClient) {
+      commercialWorkerTimer = setInterval(() => {
+        if (commercialWorkerBusy || !commercial.status().authorized) return;
+        commercialWorkerBusy = true;
+        void drainUsageOutbox(pool, commercialClient)
+          .catch(() => app.log.warn('Commercial outbox drain failed'))
+          .finally(() => { commercialWorkerBusy = false; });
+      }, 15_000);
+      commercialWorkerTimer.unref();
+    }
     // Version bookkeeping + optional start-up check of the release feed (never blocks start-up).
     void updates
       .recordServerStart()
@@ -564,6 +594,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     dailyTimer = setInterval(cleanUp, 6 * 3600 * 1000);
   });
   app.addHook('onClose', async () => {
+    commercial?.stop();
+    if (commercialWorkerTimer) clearInterval(commercialWorkerTimer);
     if (sweepTimer) clearInterval(sweepTimer);
     if (dailyTimer) clearInterval(dailyTimer);
     if (sessionTimer) clearInterval(sessionTimer);

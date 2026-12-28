@@ -43,6 +43,7 @@ import {
 import { millsToCents, multiplyMillsByQuantity } from '@likapcs/shared';
 import type { DbClient, DbPool, Queryable } from '../db/pool.js';
 import { withTransaction } from '../db/pool.js';
+import { captureCompletedSale, commercialCaptureEnabled } from '../commercial/capture-usage.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../errors.js';
 import { recordAudit, type AuditActor } from './audit.js';
 import { ACTIVE_PROMO_CREDIT_SQL, ACTIVE_PROMO_SQL } from './ads.js';
@@ -273,6 +274,8 @@ function assertOfflineRules(input: CreateSaleRequest): void {
 }
 
 export class SalesService {
+  private commercialGuard: (() => void) | null = null;
+  useCommercialGuard(guard: () => void): void { this.commercialGuard = guard; }
   constructor(
     private readonly pool: DbPool,
     private readonly settings: SettingsService,
@@ -1576,6 +1579,8 @@ export class SalesService {
     /** 0.34.0: the till shows the internet access codes of this sale (see `createSaleSchema`). */
     showsAccessCodes = false,
   ): Promise<void> {
+    // Commercial installations must have a verified online entitlement before finalizing.
+    this.commercialGuard?.();
     // 0.36.0: from here on an offer is its products and its PC time, like any other lines.
     const { items, offerLines } = await this.expandOffers(client, given.items, staff);
     const input: PlainSale = { ...given, items };
@@ -1837,6 +1842,8 @@ export class SalesService {
         shiftId,
       ],
     );
+    // Queue product usage in the same transaction as the finalized sale (commercial opt-in only).
+    await captureCompletedSale(client, saleId, commercialCaptureEnabled());
     await recordAudit(client, actor, {
       action: 'sale.completed',
       entityType: 'sale',

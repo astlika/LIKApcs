@@ -1,0 +1,56 @@
+name: Commercial test installers (not a release)
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/0a78101b-likapcs']
+    paths:
+      - '.github/workflows/commercial-test-build.yml'
+permissions:
+  contents: read
+jobs:
+  windows-test-installers:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            apps/likapcs-admin/src-tauri
+            apps/likapcs-client/src-tauri
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @likapcs/server typecheck
+      - run: pnpm --filter @likapcs/admin typecheck
+      - name: Stage isolated test runtime
+        shell: pwsh
+        run: ./scripts/stage-runtime.ps1
+      - name: Build Admin test installer (not Authenticode signed)
+        run: pnpm --filter @likapcs/admin tauri build --ci --config src-tauri/tauri.commercial-test.conf.json
+      - name: Build Client test installer (not Authenticode signed)
+        run: pnpm --filter @likapcs/client tauri build --ci --config src-tauri/tauri.commercial-test.conf.json
+      - name: Collect distinct test artifacts and checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force commercial-test-artifacts | Out-Null
+          $admin = @(Get-ChildItem 'apps/likapcs-admin/src-tauri/target/release/bundle/nsis/*-setup.exe')
+          $client = @(Get-ChildItem 'apps/likapcs-client/src-tauri/target/release/bundle/nsis/*-setup.exe')
+          if ($admin.Count -ne 1 -or $client.Count -ne 1) { throw 'Expected exactly one Admin and one Client installer' }
+          Copy-Item $admin[0].FullName 'commercial-test-artifacts/LIKApcs-Commercial-TEST-Setup.exe'
+          Copy-Item $client[0].FullName 'commercial-test-artifacts/LIKApcs-Client-Commercial-TEST-Setup.exe'
+          Copy-Item 'preservation/test-build/INSTALLER-TEST-README.md' 'commercial-test-artifacts/README-TEST.md'
+          Get-FileHash commercial-test-artifacts/*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content -Encoding ascii commercial-test-artifacts/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LIKApcs-COMMERCIAL-TEST-installers
+          path: commercial-test-artifacts/
+          if-no-files-found: error
+          retention-days: 14

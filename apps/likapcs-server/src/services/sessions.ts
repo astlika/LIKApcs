@@ -76,6 +76,7 @@ import {
 import { millsToCents, multiplyMillsByQuantity } from '@likapcs/shared';
 import type { DbClient, DbPool, Queryable } from '../db/pool.js';
 import { withTransaction } from '../db/pool.js';
+import { captureCompletedSale, captureNewSession, commercialCaptureEnabled } from '../commercial/capture-usage.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../errors.js';
 import type { RealtimeHub } from '../realtime/hub.js';
 import { recordAudit, type AuditActor } from './audit.js';
@@ -458,6 +459,8 @@ function describe(row: SessionRow, seconds: number): string {
 const WARNING_LATE_MINUTES = 0.5;
 
 export class SessionsService {
+  private commercialGuard: (() => void) | null = null;
+  useCommercialGuard(guard: () => void): void { this.commercialGuard = guard; }
   /** Stations whose device dropped while a session was live: stationId → disconnect time. */
   private readonly offlineSince = new Map<string, number>();
   private readonly warned = new Set<string>();
@@ -928,6 +931,8 @@ export class SessionsService {
         'UPDATE stations SET maintenance_until = NULL, maintenance_by = NULL, maintenance_by_name = NULL WHERE id = $1',
         [req.stationId],
       );
+      // Recheck inside the transaction immediately before creating a new session.
+      this.commercialGuard?.();
       const inserted = await client.query<{ id: string }>(
         `INSERT INTO gaming_sessions (station_id, device_id, customer_id, customer_name, pc_label, billing_mode, status,
            pricing_rule_id, package_id, rate_cents_per_hour, billing_terms, planned_seconds, started_at, ends_at,
@@ -964,6 +969,7 @@ export class SessionsService {
         ],
       );
       const id = inserted.rows[0]!.id;
+      await captureNewSession(client, id, commercialCaptureEnabled());
       await this.addEvent(client, id, 'created', actor, { billingMode: req.billingMode, quote });
       if (checkInReservationId) {
         await this.reservations!.checkIn(client, req.stationId, checkInReservationId, id);
@@ -3838,6 +3844,8 @@ export class SessionsService {
         );
       }
     }
+    // Gaming bill product lines also become finalized sale items in this transaction.
+    await captureCompletedSale(client, saleId, commercialCaptureEnabled());
     const pricedOrderIds = [...new Set(orderLines.map((line) => line.orderId))];
     if (pricedOrderIds.length) {
       await client.query(

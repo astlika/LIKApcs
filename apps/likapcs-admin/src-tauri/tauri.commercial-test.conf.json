@@ -1,0 +1,6 @@
+{
+  "productName": "LIKApcs Commercial Test",
+  "identifier": "com.likapcs.commercialtest.admin",
+  "bundle": { "createUpdaterArtifacts": false },
+  "plugins": { "updater": { "endpoints": [] } }
+}
