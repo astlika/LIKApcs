@@ -1,6 +1,7 @@
 /** Standalone client; not connected to business operations until the real API contract is verified. */
 import { createPublicKey, timingSafeEqual, verify } from 'node:crypto';
 import { isIP } from 'node:net';
+import os from 'node:os';
 
 export interface ManagementConfig {
   url: string;
@@ -103,7 +104,11 @@ export class ManagementClient {
         signal: AbortSignal.timeout(this.#timeout),
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
-      if (!response.ok) throw new Error('non-success response');
+      if (!response.ok) {
+        if ([400, 401, 403, 404].includes(response.status))
+          throw new Error('Management authorization rejected');
+        throw new Error('non-success response');
+      }
       const length = response.headers.get('content-length');
       if (length !== null && (!/^\d+$/.test(length) || Number(length) > 65536))
         throw new Error('response too large');
@@ -122,7 +127,9 @@ export class ManagementClient {
         chunks.push(value);
       }
       return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.message === 'Management authorization rejected')
+        throw error;
       // Do not include response bodies, request headers, credentials, or server-supplied messages.
       throw new Error('Management request failed');
     }
@@ -137,6 +144,36 @@ export class ManagementClient {
   validateLicense(): Promise<unknown> {
     // Response is untrusted until the real signed payload format and entitlement checks are known.
     return this.#request('/api/v1/licenses/validate', 'POST', { licenseKey: this.#licenseKey });
+  }
+  async heartbeat(): Promise<void> {
+    const localIps = [
+      ...new Set(
+        Object.values(os.networkInterfaces()).flatMap((entries) =>
+          (entries ?? [])
+            .filter((entry) => !entry.internal && isIP(entry.address) !== 0)
+            .map((entry) => entry.address),
+        ),
+      ),
+    ].slice(0, 32);
+    const result = await this.#request(
+      '/api/v1/installations/heartbeat',
+      'POST',
+      {
+        deviceName: os.hostname().slice(0, 128),
+        osVersion: `${os.type()} ${os.release()}`.slice(0, 128),
+        localIps,
+      },
+      true,
+    );
+    if (!result || typeof result !== 'object') throw new Error('Management authorization rejected');
+    const heartbeat = result as Record<string, unknown>;
+    // GRACE has not yet been specified as a signed entitlement. Fail closed until verified.
+    if (
+      heartbeat.authorized !== true ||
+      heartbeat.status !== 'ACTIVE' ||
+      heartbeat.inGracePeriod !== false
+    )
+      throw new Error('Management authorization rejected');
   }
   async submitEvent(event: MeterEvent): Promise<unknown> {
     if (
@@ -209,6 +246,7 @@ export class ManagementClient {
   async verifyLicense(
     nowMs: number = Date.now(),
   ): Promise<{ licenseType: string; expiresAt: string | null }> {
+    await this.heartbeat();
     const keyResponse = (await this.publicKey()) as Record<string, unknown>;
     const result = (await this.validateLicense()) as Record<string, unknown>;
     if (
@@ -238,10 +276,8 @@ export class ManagementClient {
       !nullableString(l.expires_at) ||
       !nullableString(l.current_period_start) ||
       !nullableString(l.current_period_end) ||
-      !Number.isSafeInteger(l.product_unit_rate_micro) ||
-      Number(l.product_unit_rate_micro) < 0 ||
-      !Number.isSafeInteger(l.session_rate_micro) ||
-      Number(l.session_rate_micro) < 0 ||
+      !validRate(l.product_unit_rate_micro, l.license_type) ||
+      !validRate(l.session_rate_micro, l.license_type) ||
       l.currency !== 'EUR' ||
       typeof l.signature !== 'string' ||
       !/^[A-Za-z0-9+/]{86}==$/.test(l.signature)
@@ -322,5 +358,12 @@ function isPrivateIpv4(hostname: string): boolean {
     (a === 192 && b === 168) ||
     (a === 172 && b !== undefined && b >= 16 && b <= 31) ||
     (a === 100 && b !== undefined && b >= 64 && b <= 127)
+  );
+}
+
+function validRate(value: unknown, licenseType: unknown): boolean {
+  return (
+    (value === null && licenseType !== 'METERED') ||
+    (Number.isSafeInteger(value) && Number(value) >= 0)
   );
 }

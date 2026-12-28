@@ -49,6 +49,8 @@ function signedLicense(fields = license) {
 let validation = { valid: true, license: signedLicense() };
 let servedKey = pem;
 let malformedAck = false;
+let heartbeatStatus = 200;
+let heartbeatPayload = { authorized: true, status: 'ACTIVE', inGracePeriod: false };
 const server = createServer(async (req, res) => {
   let body = '';
   for await (const chunk of req) body += chunk;
@@ -58,6 +60,11 @@ const server = createServer(async (req, res) => {
     headers: req.headers,
     body: body ? JSON.parse(body) : null,
   });
+  if (req.url === '/api/v1/installations/heartbeat') {
+    res.writeHead(heartbeatStatus, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(heartbeatPayload));
+    return;
+  }
   if (req.url === '/api/v1/metering/events') {
     const input = JSON.parse(body);
     res.writeHead(201, { 'content-type': 'application/json' });
@@ -342,4 +349,38 @@ test('plaintext HTTP private addresses require explicit test override and public
     }).trustedPublicKeyPem,
     pem,
   );
+});
+
+test('heartbeat sends installation credentials and rejects revocation immediately', async () => {
+  await client.heartbeat();
+  const request = requests.at(-1);
+  assert.equal(request.url, '/api/v1/installations/heartbeat');
+  assert.equal(request.headers['x-license-key'], 'license-test');
+  assert.equal(request.headers['x-installation-token'], 'install-test');
+  assert.ok(Array.isArray(request.body.localIps));
+  heartbeatStatus = 401;
+  await assert.rejects(client.verifyLicense(), /Management authorization rejected/);
+  heartbeatStatus = 200;
+  heartbeatPayload = { authorized: true, status: 'ACTIVE', inGracePeriod: true };
+  await assert.rejects(client.verifyLicense(), /Management authorization rejected/);
+  heartbeatPayload = { authorized: true, status: 'ACTIVE', inGracePeriod: false };
+});
+
+test('nullable rates are accepted only for non-metered signed licenses', async () => {
+  validation = {
+    valid: true,
+    license: signedLicense({ ...license, product_unit_rate_micro: null, session_rate_micro: null }),
+  };
+  assert.equal((await client.verifyLicense()).licenseType, 'LIFETIME');
+  validation = {
+    valid: true,
+    license: signedLicense({
+      ...license,
+      license_type: 'METERED',
+      product_unit_rate_micro: null,
+      session_rate_micro: null,
+    }),
+  };
+  await assert.rejects(client.verifyLicense(), /License authorization failed/);
+  validation = { valid: true, license: signedLicense() };
 });
