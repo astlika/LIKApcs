@@ -44,6 +44,13 @@ jobs:
       - name: Stage isolated test runtime
         shell: pwsh
         run: ./scripts/stage-runtime.ps1
+      - name: Prepare single-key activation helper
+        shell: pwsh
+        run: |
+          pnpm --filter @likapcs/server exec tsup src/commercial/activation-cli.ts --no-config --format cjs --platform node --target node20 --out-dir ../likapcs-admin/src-tauri/windows
+          if ($LASTEXITCODE -ne 0) { throw 'Could not bundle activation helper' }
+      - name: Test activation and bootstrap contract
+        run: pnpm --filter @likapcs/server exec node --import tsx --test test/unit/activate-installation.test.mjs test/unit/bootstrap-config.test.mjs test/unit/management-client.test.mjs test/unit/management-runtime.test.mjs
       - name: Build Admin test installer (not Authenticode signed)
         run: pnpm --filter @likapcs/admin tauri build --ci --config src-tauri/tauri.commercial-test.conf.json
       - name: Build Client test installer (not Authenticode signed)
@@ -60,6 +67,30 @@ jobs:
           Copy-Item $client[0].FullName 'commercial-test-artifacts/LIKApcs-Client-Commercial-TEST-Setup.exe'
           Copy-Item 'preservation/test-build/INSTALLER-TEST-README.md' 'commercial-test-artifacts/README-TEST.md'
           Get-FileHash commercial-test-artifacts/*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content -Encoding ascii commercial-test-artifacts/SHA256SUMS.txt
+      - name: Check installer setup window opens (no activation)
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'likapcs-installer-smoke'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item commercial-test-artifacts/LIKApcs-Commercial-TEST-Setup.exe $dir
+          Set-Content -Encoding ascii (Join-Path $dir 'likaapps-bootstrap.json') '{}'
+          $installer = Start-Process -FilePath (Join-Path $dir 'LIKApcs-Commercial-TEST-Setup.exe') -PassThru
+          try {
+            Start-Sleep -Seconds 15
+            $installer.Refresh()
+            if ($installer.HasExited) { throw "Installer exited before setup window: $($installer.ExitCode)" }
+            $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($installer.Id)")
+            $ids = @($installer.Id) + @($children | ForEach-Object { [int]$_.ProcessId })
+            $found = $false
+            foreach ($id in $ids) {
+              $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+              if ($p -and $p.MainWindowTitle -like '*LIKApcs Commercial Test*') { $found = $true }
+            }
+            if (-not $found) { throw 'Installer setup window not found' }
+          } finally {
+            @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($installer.Id)") | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+            Stop-Process -Id $installer.Id -Force -ErrorAction SilentlyContinue
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: LIKApcs-COMMERCIAL-TEST-installers
