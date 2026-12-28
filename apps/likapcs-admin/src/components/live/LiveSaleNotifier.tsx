@@ -16,7 +16,6 @@ import { chime } from '../../lib/chime';
 const QUIET_MS = 2000;
 const MAX_WAIT_MS = 5000;
 
-
 export function LiveSaleNotifier() {
   const { can } = useAuth();
   const { t } = useI18n();
@@ -43,7 +42,8 @@ export function LiveSaleNotifier() {
       if (sales.length === 0) return;
       const { t: tr, fmt: f, toast: tst } = latest.current;
       const byCashier = new Map<string, LiveSale[]>();
-      for (const s of sales) byCashier.set(s.cashierName, [...(byCashier.get(s.cashierName) ?? []), s]);
+      for (const s of sales)
+        byCashier.set(s.cashierName, [...(byCashier.get(s.cashierName) ?? []), s]);
       for (const [cashier, group] of byCashier) {
         const total = group.reduce((sum, s) => sum + s.totalCents, 0);
         const profit = group.reduce((sum, s) => sum + s.profitCents, 0);

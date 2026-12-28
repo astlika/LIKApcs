@@ -326,6 +326,12 @@ html:not([data-desktop='1'])[data-widget-pos='middle-right'] .overlay {
   transform: translateY(-50%);
 }
 
+html:not([data-desktop='1'])[data-widget-pos='custom'] .overlay {
+  inset: var(--ov-top, 0px) auto auto var(--ov-left, 0px);
+  margin: 0;
+  transform: none;
+}
+
 /* ── shared pieces ── */
 .overlay__top {
   display: flex;
@@ -644,6 +650,48 @@ html:not([data-desktop='1'])[data-widget-pos='middle-right'] .overlay {
 .overlay--clear.overlay--small,
 .overlay--clear.overlay--large {
   padding: 0;
+}
+
+/* Quiet designs: text only, with enough shadow to read on the desktop. */
+.overlay__quiet {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  padding: 4px;
+  overflow: hidden;
+  color: white;
+  font-size: 13px;
+  text-shadow:
+    0 1px 4px #000,
+    0 0 3px #000;
+}
+.overlay__quiet-clock {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.overlay--quiet-detail .overlay__quiet,
+.overlay--quiet-clock .overlay__quiet {
+  flex-direction: column;
+  gap: 1px;
+}
+.overlay--quiet-clock .overlay__quiet-clock {
+  font-size: 32px;
+}
+.overlay--small .overlay__quiet {
+  font-size: 11px;
+}
+.overlay--small .overlay__quiet-clock {
+  font-size: 18px;
+}
+.overlay--large .overlay__quiet {
+  font-size: 16px;
+}
+.overlay--large .overlay__quiet-clock {
+  font-size: 28px;
+}
+.overlay--quiet-clock.overlay--large .overlay__quiet-clock {
+  font-size: 40px;
 }
 
 /* ── 2 · one line ("PC 01 · 23 min · 1.50 €") ── */
@@ -2272,9 +2320,28 @@ html[data-widget-pos$='left'] .overlay--dot .overlay__anchor {
 .btn--ghost {
   background: transparent;
 }
+.btn--danger {
+  background: var(--danger);
+  border-color: transparent;
+  color: #fff;
+}
 .btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+/* 0.42.1: the settings opened by this PC's admin say so at the top. */
+.admin-note {
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text);
+  line-height: 1.45;
+}
+.panel__body > .card__warn {
+  margin: 0 0 10px;
+  font-size: 13px;
 }
 
 /* ─── pairing: manual address + hints ───────────────────────────────────── */

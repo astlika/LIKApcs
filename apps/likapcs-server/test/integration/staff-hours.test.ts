@@ -5,12 +5,7 @@
  * nobody is on duty.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type {
-  CashShiftDetail,
-  LoginResponse,
-  ProductSummary,
-  StaffReport,
-} from '@likapcs/shared';
+import type { CashShiftDetail, LoginResponse, ProductSummary, StaffReport } from '@likapcs/shared';
 import { SETTING_DEFAULTS } from '@likapcs/shared';
 import { authHeader, createTestContext, login, runSetup, type TestContext } from '../helpers.js';
 
@@ -122,9 +117,14 @@ describe('staff report: hours from actions inside a shift', () => {
   it('after the close nobody is on duty, and the hours stay', async () => {
     const status = await call<{ current: CashShiftDetail }>(owner.token, 'GET', '/cash/status');
     const openId = status.body.current.id;
-    const closed = await call<CashShiftDetail>(owner.token, 'POST', `/cash/shifts/${openId}/close`, {
-      countedCashCents: 1000 + 300,
-    });
+    const closed = await call<CashShiftDetail>(
+      owner.token,
+      'POST',
+      `/cash/shifts/${openId}/close`,
+      {
+        countedCashCents: 1000 + 300,
+      },
+    );
     expect(closed.status).toBe(200);
 
     const from = today();

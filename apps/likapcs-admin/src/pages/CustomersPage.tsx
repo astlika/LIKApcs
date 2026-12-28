@@ -2,8 +2,10 @@
  * Customers: searchable directory (name / phone / code), create & edit, status (active,
  * blocked, archived) and a detail view with visit statistics, recent sales and sessions — and,
  * since 0.11.0, the account: prepaid balance (top up / pay out) and the full statement.
+ * 0.42.0: membership levels (their own window), the level of a customer in the form, and the
+ * customer's card with its barcode — a scanned card opens its customer.
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
@@ -12,6 +14,7 @@ import {
   ArrowUpFromLine,
   Banknote,
   CalendarClock,
+  IdCard,
   KeyRound,
   Pencil,
   Plus,
@@ -23,6 +26,8 @@ import {
   PERMISSIONS,
   customerLoginUsernameSchema,
   formatDuration,
+  isCustomerCardNumber,
+  membershipEndDate,
   parseMoneyInput,
   type CustomerDetail,
   type CustomerStatus,
@@ -32,6 +37,8 @@ import {
 import { api, ApiError, fieldError } from '../lib/api';
 import { useOpenParam } from '../lib/open-param';
 import { useFormat } from '../lib/format';
+import { durationText, shopToday } from '../lib/membership';
+import { useBarcodeScanner } from '../lib/scanner';
 import { useI18n } from '../i18n';
 import { useAppSettings } from '../state/app-settings';
 import { useAuth } from '../state/auth';
@@ -43,6 +50,18 @@ import {
   WalletPill,
   WithdrawDialog,
 } from '../components/customers/CustomerAccount';
+import {
+  CustomerCardPanel,
+  LevelBadge,
+  MemberBenefits,
+  MembershipHistory,
+  useCardLookup,
+  useMembershipTypes,
+} from '../components/memberships/Memberships';
+import {
+  MembershipTypesDialog,
+  membershipErrorText,
+} from '../components/memberships/MembershipTypes';
 import { PayDebtDialog } from '../components/debts/PayDebtDialog';
 import { RescheduleAllDialog } from '../components/debts/RescheduleAllDialog';
 import {
@@ -88,6 +107,24 @@ export function CustomersPage() {
   } | null>(null);
   const canCollect = can(PERMISSIONS.POS_SELL);
   useOpenParam('open', setOpenId);
+  // 0.42.0: the levels are a price list — whoever sets the prices defines them.
+  const canLevels = can(PERMISSIONS.PRICING_MANAGE);
+  const [levelsOpen, setLevelsOpen] = useState(false);
+  // A scanned card opens its customer; any other scanned code is searched for.
+  const searchRef = useRef<HTMLInputElement>(null);
+  const lookupCard = useCardLookup();
+  useBarcodeScanner({
+    enabled: !editing && !openId && !levelsOpen && !debtAction,
+    focusTarget: searchRef,
+    onScan: (code) => {
+      if (!isCustomerCardNumber(code)) {
+        setQ(code);
+        setPage(1);
+        return;
+      }
+      void lookupCard(code).then((c) => c && c !== 'unknown' && setOpenId(c.id));
+    },
+  });
 
   const query = useMemo(
     () => ({ q: q.trim() || undefined, status: status || undefined, page, pageSize: PAGE_SIZE }),
@@ -105,15 +142,23 @@ export function CustomersPage() {
         title={t('customers.title')}
         subtitle={t('customers.subtitle')}
         actions={
-          canManage && (
-            <Button variant="primary" onClick={() => setEditing('new')}>
-              <Plus size={14} /> {t('customers.new')}
-            </Button>
-          )
+          <>
+            {canLevels && (
+              <Button onClick={() => setLevelsOpen(true)} data-testid="levels-open">
+                <IdCard size={14} /> {t('memberships.types.title')}
+              </Button>
+            )}
+            {canManage && (
+              <Button variant="primary" onClick={() => setEditing('new')}>
+                <Plus size={14} /> {t('customers.new')}
+              </Button>
+            )}
+          </>
         }
       />
       <div className="toolbar">
         <Input
+          ref={searchRef}
           placeholder={t('customers.search')}
           value={q}
           onChange={(e) => {
@@ -193,12 +238,18 @@ export function CustomersPage() {
                     )}
                   </td>
                   <td className="num">{c.phone ?? '—'}</td>
-                  <td>
-                    {c.membership ?? '—'}
-                    {c.membershipUntil && (
-                      <span className="faint" style={{ marginLeft: 6, fontSize: 12 }}>
-                        → {fmt.date(c.membershipUntil)}
-                      </span>
+                  <td data-testid="customer-level-cell">
+                    {c.member || c.membershipExpired ? (
+                      <LevelBadge customer={c} until />
+                    ) : (
+                      <>
+                        {c.membership ?? '—'}
+                        {c.membershipUntil && (
+                          <span className="faint" style={{ marginLeft: 6, fontSize: 12 }}>
+                            → {fmt.date(c.membershipUntil)}
+                          </span>
+                        )}
+                      </>
                     )}
                   </td>
                   <td className="right num">{c.discountBp ? `${c.discountBp / 100}%` : '—'}</td>
@@ -287,6 +338,7 @@ export function CustomersPage() {
           onClose={() => setEditing(null)}
         />
       )}
+      {levelsOpen && <MembershipTypesDialog onClose={() => setLevelsOpen(false)} />}
       {debtAction?.kind === 'pay' && (
         <PayDebtDialog
           customer={{ id: debtAction.customer.id, name: debtAction.customer.name }}
@@ -326,12 +378,21 @@ function CustomerDialog({
   const fmt = useFormat();
   const toast = useToast();
   const queryClient = useQueryClient();
+  const { can } = useAuth();
+  // 0.42.0: the level. Sold at the till by anyone who sells; set here, by hand and with no sale,
+  // only by whoever sets the prices.
+  const canLevels = can(PERMISSIONS.PRICING_MANAGE);
+  const types = useMembershipTypes('all');
+  const today = shopToday(useAppSettings()['locale.timezone']);
+  const heldTypeId = customer?.membershipTypeId ?? '';
   const [form, setForm] = useState({
     code: customer?.code ?? '',
     name: customer?.name ?? '',
     phone: customer?.phone ?? '',
     email: customer?.email ?? '',
-    membership: customer?.membership ?? '',
+    membershipTypeId: heldTypeId,
+    // With a level the label is the level's name; the free text is for a customer without one.
+    membership: heldTypeId ? '' : (customer?.membership ?? ''),
     membershipUntil: customer?.membershipUntil ?? '',
     discountPct: customer ? String(customer.discountBp / 100) : '0',
     creditLimit:
@@ -362,6 +423,27 @@ function CustomerDialog({
     loginUsernameOk &&
     loginPasswordOk &&
     !loginPinMissing;
+  // The levels the form offers: the ones on sale, and the one the customer holds whatever it is.
+  const levelOptions = (types.data ?? []).filter((x) => x.isActive || x.id === heldTypeId);
+  const chosenLevel = (types.data ?? []).find((x) => x.id === form.membershipTypeId) ?? null;
+  const pickLevel = (typeId: string) => {
+    const type = (types.data ?? []).find((x) => x.id === typeId) ?? null;
+    setForm({
+      ...form,
+      membershipTypeId: typeId,
+      membership: '',
+      // Back to the level he holds: its own date. A new level: its duration from today, in the
+      // field, so the date that will be saved is the date that is seen. No level: no date.
+      membershipUntil:
+        typeId === heldTypeId
+          ? (customer?.membershipUntil ?? '')
+          : type
+            ? membershipEndDate(today, type.durationCount, type.durationUnit)
+            : '',
+    });
+  };
+  const levelChanged = form.membershipTypeId !== heldTypeId;
+  const untilChanged = (form.membershipUntil || null) !== (customer?.membershipUntil ?? null);
   const mutation = useMutation({
     mutationFn: () => {
       const body = {
@@ -369,8 +451,19 @@ function CustomerDialog({
         name: form.name.trim(),
         phone: form.phone.trim() || null,
         email: form.email.trim() || null,
-        membership: form.membership.trim() || null,
-        membershipUntil: form.membershipUntil || null,
+        ...(form.membershipTypeId
+          ? // A level: sent only when it, or its last day, was changed here (an empty date = no end).
+            canLevels && (levelChanged || untilChanged)
+            ? {
+                membershipTypeId: form.membershipTypeId,
+                membershipUntil: form.membershipUntil || null,
+              }
+            : {}
+          : {
+              ...(heldTypeId && canLevels ? { membershipTypeId: null } : {}),
+              membership: form.membership.trim() || null,
+              membershipUntil: form.membershipUntil || null,
+            }),
         discountBp,
         creditLimitCents: creditLimitCents ?? 0,
         notes: form.notes.trim() || null,
@@ -389,9 +482,14 @@ function CustomerDialog({
     onSuccess: () => {
       toast.success(t('customers.saved'));
       void queryClient.invalidateQueries({ queryKey: ['customers'] });
+      void queryClient.invalidateQueries({ queryKey: ['membership-types'] });
       onClose();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) =>
+      toast.error(
+        membershipErrorText(err, t) ??
+          (err instanceof ApiError ? err.message : t('common.errorGeneric')),
+      ),
   });
   const err = mutation.error;
   return (
@@ -479,29 +577,75 @@ function CustomerDialog({
             )}
           </Field>
         </div>
-        <div className="grid grid--2">
-          <Field label={t('customers.membership')} optional hint={t('customers.membershipHint')}>
-            {(id, invalid) => (
-              <Input
-                id={id}
-                aria-invalid={invalid || undefined}
-                value={form.membership}
-                onChange={(e) => setForm({ ...form, membership: e.target.value })}
-                maxLength={40}
-              />
-            )}
-          </Field>
-          <Field label={t('customers.membershipUntil')} optional>
+        <div className="grid grid--2" data-testid="customer-level-fields">
+          {(levelOptions.length > 0 || heldTypeId) && (
+            <Field
+              label={t('memberships.form.level')}
+              hint={
+                !canLevels
+                  ? t('memberships.form.levelByOwner')
+                  : chosenLevel
+                    ? `${fmt.money(chosenLevel.priceCents)} / ${durationText(
+                        chosenLevel.durationCount,
+                        chosenLevel.durationUnit,
+                        t,
+                      )} · ${t('memberships.form.byHandHint')}`
+                    : t('memberships.form.levelHint')
+              }
+            >
+              {(id) => (
+                <Select
+                  id={id}
+                  value={form.membershipTypeId}
+                  disabled={!canLevels}
+                  onChange={(e) => pickLevel(e.target.value)}
+                  data-testid="customer-level"
+                >
+                  <option value="">{t('memberships.form.none')}</option>
+                  {levelOptions.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          )}
+          <Field
+            label={t('customers.membershipUntil')}
+            optional
+            hint={form.membershipTypeId ? t('memberships.form.untilHint') : undefined}
+          >
             {(id, invalid) => (
               <Input
                 id={id}
                 aria-invalid={invalid || undefined}
                 type="date"
                 value={form.membershipUntil}
+                disabled={!!form.membershipTypeId && !canLevels}
                 onChange={(e) => setForm({ ...form, membershipUntil: e.target.value })}
+                data-testid="customer-level-until"
               />
             )}
           </Field>
+          {!form.membershipTypeId && (
+            <Field label={t('customers.membership')} optional hint={t('customers.membershipHint')}>
+              {(id, invalid) => (
+                <Input
+                  id={id}
+                  aria-invalid={invalid || undefined}
+                  value={form.membership}
+                  onChange={(e) => setForm({ ...form, membership: e.target.value })}
+                  maxLength={40}
+                />
+              )}
+            </Field>
+          )}
+          {chosenLevel && (
+            <div className="customer-level-gives">
+              <MemberBenefits level={chosenLevel} />
+            </div>
+          )}
         </div>
         <div className="grid grid--2">
           <Field
@@ -800,12 +944,7 @@ function CustomerDetailDialog({
             <WalletPill cents={c.walletBalanceCents} testId="customer-wallet-pill" />
             {c.phone && <span className="muted">{c.phone}</span>}
             {c.email && <span className="muted">{c.email}</span>}
-            {c.membership && (
-              <span className="muted">
-                {t('customers.membership')}: {c.membership}
-                {c.membershipUntil ? ` → ${fmt.date(c.membershipUntil)}` : ''}
-              </span>
-            )}
+            <LevelBadge customer={c} until />
             {c.discountBp > 0 && (
               <span className="muted">
                 {t('customers.discount')}: {c.discountBp / 100}%
@@ -852,6 +991,37 @@ function CustomerDetailDialog({
               value={c.stats.lastVisitAt ? fmt.date(c.stats.lastVisitAt) : '—'}
             />
           </div>
+          <Card title={t('memberships.detail.title')}>
+            <div className="member-detail" data-testid="customer-membership">
+              <div className="member-detail__status">
+                {c.member ? (
+                  <>
+                    <div className="row row--wrap" style={{ gap: 8 }}>
+                      <LevelBadge customer={c} />
+                      <span data-testid="customer-membership-until">
+                        {c.member.until
+                          ? t('memberships.detail.until', {
+                              date: fmt.date(c.member.until),
+                              days: c.member.daysLeft ?? 0,
+                            })
+                          : t('memberships.detail.noEnd')}
+                      </span>
+                    </div>
+                    <MemberBenefits level={c.member} wifiUsed={c.member.wifiUsedToday} />
+                  </>
+                ) : c.membershipExpired ? (
+                  <>
+                    <LevelBadge customer={c} until />
+                    <span className="muted">{t('memberships.detail.expiredHint')}</span>
+                  </>
+                ) : (
+                  <span className="muted">{t('memberships.detail.none')}</span>
+                )}
+                <MembershipHistory customerId={c.id} />
+              </div>
+              <CustomerCardPanel customer={c} canManage={canManage} />
+            </div>
+          </Card>
           <div className="grid grid--2" style={{ alignItems: 'start' }}>
             <Card title={t('customers.recentSales')}>
               {c.recentSales.length === 0 ? (

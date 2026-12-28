@@ -1,0 +1,29 @@
+.session-ad-options {
+  border: 1px solid var(--border, #526070);
+  border-radius: 8px;
+}
+.session-ad-options > summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.7rem 0.8rem;
+  font-weight: 600;
+  list-style: none;
+}
+.session-ad-options > summary::-webkit-details-marker {
+  display: none;
+}
+.session-ad-options > summary::before {
+  content: '+';
+  font-size: 1.3rem;
+  line-height: 1;
+  width: 1rem;
+  text-align: center;
+}
+.session-ad-options[open] > summary::before {
+  content: '−';
+}
+.session-ad-options__body {
+  padding: 0 0.8rem 0.8rem;
+}

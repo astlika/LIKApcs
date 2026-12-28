@@ -78,6 +78,8 @@ export function DebtsPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [paying, setPaying] = useState<{ debt: DebtSummary; all: boolean } | null>(null);
 
+  const showIndividual =
+    Boolean(customerId) || filter === 'paid' || filter === 'written_off' || filter === 'all';
   const query = useMemo(
     () => ({ q: q.trim() || undefined, filter, customerId, page, pageSize: PAGE_SIZE }),
     [q, filter, customerId, page],
@@ -86,14 +88,18 @@ export function DebtsPage() {
     queryKey: ['debts', 'list', query],
     queryFn: () => api<Paginated<DebtSummary>>('/debts', { query }),
     placeholderData: (prev) => prev,
-    enabled: Boolean(customerId),
+    enabled: showIndividual,
   });
   // 0.18.0: the main view is one row per customer; clicking a name opens that customer's invoices.
+  const groupFilter =
+    filter === 'overdue' || filter === 'due_today' || filter === 'rescheduled' ? filter : 'open';
   const groups = useQuery({
-    queryKey: ['debts', 'by-customer', q.trim()],
+    queryKey: ['debts', 'by-customer', q.trim(), groupFilter],
     queryFn: () =>
-      api<DebtCustomerGroup[]>('/debts/by-customer', { query: { q: q.trim() || undefined } }),
-    enabled: !customerId,
+      api<DebtCustomerGroup[]>('/debts/by-customer', {
+        query: { q: q.trim() || undefined, filter: groupFilter },
+      }),
+    enabled: !showIndividual,
   });
   const overview = useQuery({
     queryKey: ['debts', 'overview'],
@@ -169,22 +175,20 @@ export function DebtsPage() {
           aria-label={t('debts.search')}
           autoFocus
         />
-        {customerId && (
-          <Select
-            value={filter}
-            onChange={(e) => {
-              setFilter(e.target.value as Filter);
-              setPage(1);
-            }}
-            aria-label={t('common.status')}
-          >
-            {DEBT_LIST_FILTERS.map((f) => (
-              <option key={f} value={f}>
-                {t(`debts.filter.${f}` as 'debts.filter.open')}
-              </option>
-            ))}
-          </Select>
-        )}
+        <Select
+          value={filter}
+          onChange={(e) => {
+            setFilter(e.target.value as Filter);
+            setPage(1);
+          }}
+          aria-label={t('common.status')}
+        >
+          {DEBT_LIST_FILTERS.map((f) => (
+            <option key={f} value={f}>
+              {t(`debts.filter.${f}` as 'debts.filter.open')}
+            </option>
+          ))}
+        </Select>
         {customerId && (
           <Badge tone="accent">
             {customerName ?? t('debts.oneCustomer')}
@@ -204,11 +208,11 @@ export function DebtsPage() {
           </Badge>
         )}
       </div>
-      {!customerId && groups.isLoading && <Loading />}
-      {!customerId && groups.isSuccess && groups.data.length === 0 && (
+      {!showIndividual && groups.isLoading && <Loading />}
+      {!showIndividual && groups.isSuccess && groups.data.length === 0 && (
         <EmptyState icon={<CheckCircle2 size={22} />} title={t('debts.emptyOpen')} />
       )}
-      {!customerId && groups.isSuccess && groups.data.length > 0 && (
+      {!showIndividual && groups.isSuccess && groups.data.length > 0 && (
         <div className="card table-wrap">
           <table className="table table--clickable" data-testid="debts-customers-table">
             <thead>
@@ -226,7 +230,7 @@ export function DebtsPage() {
                   onClick={() => {
                     params.set('customer', g.customerId);
                     setParams(params, { replace: true });
-                    setFilter('all');
+                    setFilter(groupFilter);
                     setPage(1);
                   }}
                   tabIndex={0}
@@ -234,7 +238,7 @@ export function DebtsPage() {
                     if (e.key === 'Enter') {
                       params.set('customer', g.customerId);
                       setParams(params, { replace: true });
-                      setFilter('all');
+                      setFilter(groupFilter);
                       setPage(1);
                     }
                   }}
@@ -258,8 +262,8 @@ export function DebtsPage() {
           </table>
         </div>
       )}
-      {customerId && list.isLoading && <Loading />}
-      {customerId && list.isSuccess && list.data.items.length === 0 && (
+      {showIndividual && list.isLoading && <Loading />}
+      {showIndividual && list.isSuccess && list.data.items.length === 0 && (
         <EmptyState
           icon={<CheckCircle2 size={22} />}
           title={
@@ -267,7 +271,7 @@ export function DebtsPage() {
           }
         />
       )}
-      {customerId && list.isSuccess && list.data.items.length > 0 && (
+      {showIndividual && list.isSuccess && list.data.items.length > 0 && (
         <div className="card table-wrap">
           <table className="table table--clickable" data-testid="debts-table">
             <thead>
@@ -308,15 +312,17 @@ export function DebtsPage() {
                         {d.itemsText}
                       </div>
                     )}
-                    {d.installmentCount && d.remainingCents > 0 && (
-                      <div className="faint" style={{ fontSize: 12 }}>
-                        {t('debts.installments', {
-                          paid: d.installmentsPaid,
-                          count: d.installmentCount,
-                          next: fmt.money(d.installmentCents ?? 0),
-                        })}
-                      </div>
-                    )}
+                    {d.installmentCount &&
+                      (d.status === 'open' || d.status === 'partial') &&
+                      d.remainingCents > 0 && (
+                        <div className="faint" style={{ fontSize: 12 }}>
+                          {t('debts.installments', {
+                            paid: d.installmentsPaid,
+                            count: d.installmentCount,
+                            next: fmt.money(d.installmentCents ?? 0),
+                          })}
+                        </div>
+                      )}
                   </td>
                   <td className="mono">{d.receiptNo ?? '—'}</td>
                   <td className="num muted">{fmt.date(d.createdAt)}</td>
@@ -333,7 +339,7 @@ export function DebtsPage() {
                   </td>
                   {canCollect && (
                     <td className="right">
-                      {d.remainingCents > 0 && (
+                      {(d.status === 'open' || d.status === 'partial') && d.remainingCents > 0 && (
                         <Button
                           size="sm"
                           variant="primary"
@@ -546,15 +552,17 @@ function DebtDetailDialog({
                   {fmt.date(d.dueDate)}
                 </strong>
               </div>
-              {d.installmentCount && d.remainingCents > 0 && (
-                <div className="muted" data-testid="debt-installments">
-                  {t('debts.installments', {
-                    paid: d.installmentsPaid,
-                    count: d.installmentCount,
-                    next: fmt.money(d.installmentCents ?? 0),
-                  })}
-                </div>
-              )}
+              {d.installmentCount &&
+                (d.status === 'open' || d.status === 'partial') &&
+                d.remainingCents > 0 && (
+                  <div className="muted" data-testid="debt-installments">
+                    {t('debts.installments', {
+                      paid: d.installmentsPaid,
+                      count: d.installmentCount,
+                      next: fmt.money(d.installmentCents ?? 0),
+                    })}
+                  </div>
+                )}
               <div className="muted">
                 {t('debts.opened')}: {fmt.dateTime(d.createdAt)}
                 {d.createdByName ? ` · ${d.createdByName}` : ''}

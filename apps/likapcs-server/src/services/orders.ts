@@ -30,14 +30,15 @@ import {
   type OrderItemSummary,
   ORDER_MAX_QUANTITY,
 } from '@likapcs/shared';
-import type { ServerOrderUpdate } from '@likapcs/shared';
+import type { ProductKind, ServerOrderUpdate } from '@likapcs/shared';
 import { millsToCents } from '@likapcs/shared';
 import type { DbClient, DbPool, Queryable } from '../db/pool.js';
 import { withTransaction } from '../db/pool.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../errors.js';
 import type { RealtimeHub } from '../realtime/hub.js';
 import { recordAudit, type AuditActor } from './audit.js';
-import { ACTIVE_PROMO_SQL } from './ads.js';
+import { ACTIVE_PROMO_CREDIT_SQL, ACTIVE_PROMO_SQL } from './ads.js';
+import { internetAccessTillOnly } from './catalog.js';
 import type { AuthenticatedDevice } from './devices.js';
 import { ProductImageStore } from './product-images.js';
 import type { SaleActor, SalesService } from './sales.js';
@@ -66,12 +67,15 @@ interface OrderRow {
   decided_by_name: string | null;
   settled_at: Date | null;
   prepared_at: Date | null;
+  from_device: boolean;
   items: {
     id: number;
     product_id: string;
     name: string;
     quantity_milli: string | number;
     unit_price_cents: string | number;
+    regular_unit_price_cents: string | number;
+    promo_allow_on_credit: boolean;
     line_total_cents: string | number;
     image_path: string | null;
     verified_milli: string | number;
@@ -83,10 +87,11 @@ const ORDER_SELECT = `
   SELECT o.id, o.number, o.station_id, s.code AS station_code, s.name AS station_name, o.session_id,
          o.customer_id, c.name AS customer_name, o.status, o.settlement, o.note, o.total_cents, o.reason,
          o.sale_id, sa.receipt_no, o.requested_at, o.decided_at, u.full_name AS decided_by_name, o.settled_at,
-         o.prepared_at,
+         o.prepared_at, (o.device_id IS NOT NULL) AS from_device,
          COALESCE((SELECT json_agg(json_build_object('id', i.id, 'product_id', i.product_id, 'name', i.name,
-                            'quantity_milli', i.quantity_milli, 'unit_price_cents', i.unit_price_cents,
-                            'line_total_cents', i.line_total_cents, 'image_path', p.image_path,
+                            'quantity_milli', i.quantity_milli, 'unit_price_cents', COALESCE(i.paid_unit_price_cents, i.unit_price_cents),
+                            'regular_unit_price_cents', i.regular_unit_price_cents, 'promo_allow_on_credit', i.promo_allow_on_credit,
+                            'line_total_cents', COALESCE(i.paid_line_total_cents, i.line_total_cents), 'image_path', p.image_path,
                             'verified_milli', i.verified_milli, 'verification', i.verification) ORDER BY i.id)
                      FROM station_order_items i LEFT JOIN products p ON p.id = i.product_id
                     WHERE i.order_id = o.id), '[]'::json) AS items
@@ -104,6 +109,8 @@ function mapRow(row: OrderRow): StationOrder {
     quantityMilli: Number(i.quantity_milli),
     unitPriceCents: Number(i.unit_price_cents),
     lineTotalCents: Number(i.line_total_cents),
+    regularUnitPriceCents: Number(i.regular_unit_price_cents),
+    promoAllowOnCredit: i.promo_allow_on_credit,
     imageUrl: ProductImageStore.urlFor(i.image_path),
     verifiedMilli: Number(i.verified_milli ?? 0),
     verification: i.verification ?? null,
@@ -130,6 +137,7 @@ function mapRow(row: OrderRow): StationOrder {
     decidedByName: row.decided_by_name,
     settledAt: row.settled_at?.toISOString() ?? null,
     preparedAt: row.prepared_at?.toISOString() ?? null,
+    fromDevice: row.from_device,
   };
 }
 
@@ -161,6 +169,7 @@ interface MenuProductRow {
   category_color: string | null;
   selling_price_cents: string | number;
   promo_price_cents: string | number | null;
+  promo_allow_on_credit: boolean;
   image_path: string | null;
   stock_milli: string | number;
   track_stock: boolean;
@@ -171,13 +180,14 @@ interface MenuProductRow {
   purchase_cost_mills: string | number;
   is_active: boolean;
   client_menu: boolean;
+  kind: ProductKind;
 }
 
 const MENU_SELECT = `
   SELECT p.id, p.name, p.category_id, c.name AS category_name, c.color AS category_color, p.selling_price_cents,
-         ${ACTIVE_PROMO_SQL('p')} AS promo_price_cents, p.image_path, p.stock_milli, p.track_stock,
+         ${ACTIVE_PROMO_SQL('p')} AS promo_price_cents, ${ACTIVE_PROMO_CREDIT_SQL('p')} AS promo_allow_on_credit, p.image_path, p.stock_milli, p.track_stock,
          p.allow_negative_stock, p.average_cost_cents, p.purchase_cost_cents, p.average_cost_mills, p.purchase_cost_mills,
-                p.is_active, p.client_menu
+                p.is_active, p.client_menu, p.kind
     FROM products p LEFT JOIN categories c ON c.id = p.category_id`;
 
 const available = (p: MenuProductRow) =>
@@ -282,7 +292,12 @@ export class OrdersService implements SessionOrdersHook {
       const lines: { product: MenuProductRow; quantityMilli: number }[] = [];
       for (const item of input.items) {
         const product = byId.get(item.productId);
-        if (!product || !product.client_menu || !product.is_active)
+        if (
+          !product ||
+          !product.client_menu ||
+          !product.is_active ||
+          product.kind === 'internet_access'
+        )
           throw new AppError(409, 'not_on_menu', 'This product is no longer on the menu', {
             productId: item.productId,
           });
@@ -290,6 +305,18 @@ export class OrdersService implements SessionOrdersHook {
           throw new AppError(409, 'out_of_stock', `${product.name} is out of stock`, {
             productId: item.productId,
           });
+        if (
+          item.expectedPriceCents !== undefined &&
+          item.expectedPriceCents !==
+            Number(product.promo_price_cents ?? product.selling_price_cents)
+        ) {
+          throw new AppError(
+            409,
+            'price_changed',
+            'The product price changed; review the current price before ordering',
+            { productId: product.id },
+          );
+        }
         const existing = lines.find((l) => l.product.id === product.id);
         const quantityMilli = Math.min(item.quantity, ORDER_MAX_QUANTITY) * 1000;
         if (existing) existing.quantityMilli += quantityMilli;
@@ -312,9 +339,19 @@ export class OrdersService implements SessionOrdersHook {
       const orderId = inserted.rows[0]!.id;
       for (const l of priced) {
         await client.query(
-          `INSERT INTO station_order_items (order_id, product_id, name, quantity_milli, unit_price_cents, line_total_cents)
-           VALUES ($1, $2, $3, $4, $5, $6)`,
-          [orderId, l.product.id, l.product.name, l.quantityMilli, l.unit, l.total],
+          `INSERT INTO station_order_items (order_id, product_id, name, quantity_milli, unit_price_cents, line_total_cents,
+             regular_unit_price_cents, promo_allow_on_credit)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [
+            orderId,
+            l.product.id,
+            l.product.name,
+            l.quantityMilli,
+            l.unit,
+            l.total,
+            Number(l.product.selling_price_cents),
+            l.product.promo_allow_on_credit,
+          ],
         );
       }
       await recordAudit(
@@ -541,10 +578,25 @@ export class OrdersService implements SessionOrdersHook {
           throw new AppError(409, 'not_available', 'This product is not available', {
             productId: item.productId,
           });
+        // 0.34.0: a PC's bill is paid later, and an internet code is only handed over on payment.
+        if (product.kind === 'internet_access')
+          throw internetAccessTillOnly(product.id, product.name);
         if (!available(product))
           throw new AppError(409, 'out_of_stock', `${product.name} is out of stock`, {
             productId: item.productId,
           });
+        if (
+          item.expectedPriceCents !== undefined &&
+          item.expectedPriceCents !==
+            Number(product.promo_price_cents ?? product.selling_price_cents)
+        ) {
+          throw new AppError(
+            409,
+            'price_changed',
+            'The product price changed; review the current price before ordering',
+            { productId: product.id },
+          );
+        }
         const existing = lines.find((l) => l.product.id === product.id);
         const quantityMilli = item.quantity * 1000;
         if (existing) existing.quantityMilli += quantityMilli;
@@ -581,9 +633,19 @@ export class OrdersService implements SessionOrdersHook {
       const orderId = inserted.rows[0]!.id;
       for (const l of priced) {
         await client.query(
-          `INSERT INTO station_order_items (order_id, product_id, name, quantity_milli, unit_price_cents, line_total_cents)
-           VALUES ($1, $2, $3, $4, $5, $6)`,
-          [orderId, l.product.id, l.product.name, l.quantityMilli, l.unit, l.total],
+          `INSERT INTO station_order_items (order_id, product_id, name, quantity_milli, unit_price_cents, line_total_cents,
+             regular_unit_price_cents, promo_allow_on_credit)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [
+            orderId,
+            l.product.id,
+            l.product.name,
+            l.quantityMilli,
+            l.unit,
+            l.total,
+            Number(l.product.selling_price_cents),
+            l.product.promo_allow_on_credit,
+          ],
         );
       }
       if (payNow) {
@@ -726,11 +788,14 @@ export class OrdersService implements SessionOrdersHook {
 
   async openLinesForSession(client: DbClient, sessionId: string): Promise<OrderLineForSale[]> {
     const r = await client.query<{
+      item_id: string | number;
       order_id: string;
       product_id: string;
       name: string;
       quantity_milli: string | number;
       unit_price_cents: string | number;
+      regular_unit_price_cents: string | number;
+      promo_allow_on_credit: boolean;
       line_total_cents: string | number;
       track_stock: boolean;
       allow_negative_stock: boolean;
@@ -738,29 +803,39 @@ export class OrdersService implements SessionOrdersHook {
       purchase_cost_cents: string | number;
       average_cost_mills: string | number;
       purchase_cost_mills: string | number;
+      added_at: Date;
     }>(
-      `SELECT i.order_id, i.product_id, i.name, i.quantity_milli, i.unit_price_cents, i.line_total_cents,
+      `SELECT i.id AS item_id, i.order_id, i.product_id, i.name, i.quantity_milli, i.unit_price_cents, i.line_total_cents,
+              i.regular_unit_price_cents, i.promo_allow_on_credit,
               p.track_stock, p.allow_negative_stock, p.average_cost_cents, p.purchase_cost_cents,
-              p.average_cost_mills, p.purchase_cost_mills
+              p.average_cost_mills, p.purchase_cost_mills,
+              COALESCE(o.decided_at, o.requested_at) AS added_at
          FROM station_orders o
          JOIN station_order_items i ON i.order_id = o.id
          JOIN products p ON p.id = i.product_id
         WHERE o.session_id = $1 AND o.status = 'accepted'
-        ORDER BY o.requested_at, i.id
+        -- 0.40.0: in the order the products came onto the bill (an order from the PC counts from
+        -- the moment the desk accepted it): the payment window and the receipt list them so,
+        -- each with that time.
+        ORDER BY COALESCE(o.decided_at, o.requested_at), o.requested_at, i.id
         FOR UPDATE OF o`,
       [sessionId],
     );
     return r.rows.map((l) => ({
+      itemId: Number(l.item_id),
       orderId: l.order_id,
       productId: l.product_id,
       name: l.name,
       quantityMilli: Number(l.quantity_milli),
       unitPriceCents: Number(l.unit_price_cents),
       lineTotalCents: Number(l.line_total_cents),
+      regularUnitPriceCents: Number(l.regular_unit_price_cents),
+      promoAllowOnCredit: l.promo_allow_on_credit,
       trackStock: l.track_stock,
       allowNegative: l.allow_negative_stock,
       unitCostCents: millsToCents(Number(l.average_cost_mills) || Number(l.purchase_cost_mills)),
       unitCostMills: Number(l.average_cost_mills) || Number(l.purchase_cost_mills),
+      addedAt: l.added_at,
     }));
   }
 
@@ -855,7 +930,22 @@ export class OrdersService implements SessionOrdersHook {
     action: 'accept' | 'pay',
   ): Promise<void> {
     if (!actor.permissions.has('pos.sell')) throw forbidden('Missing permission: pos.sell');
-    const total = Number(row.total_cents);
+    const creditSale = payments.some(
+      (payment) => payment.method === 'credit' && payment.amountCents > 0,
+    );
+    const fixedPrices = new Map(
+      row.items.map((item) => [
+        item.product_id,
+        creditSale && !item.promo_allow_on_credit
+          ? Number(item.regular_unit_price_cents)
+          : Number(item.unit_price_cents),
+      ]),
+    );
+    const total = row.items.reduce(
+      (sum, item) =>
+        sum + Math.round((fixedPrices.get(item.product_id)! * Number(item.quantity_milli)) / 1000),
+      0,
+    );
     if (total > 0 && !payments.length)
       throw badRequest('A payment is required to record the sale', { code: 'PAYMENT' });
     const sale = await this.sales.createInTransaction(
@@ -873,15 +963,35 @@ export class OrdersService implements SessionOrdersHook {
         clientRequestId: `order:${row.id}`,
         staff: false,
         payments: total > 0 ? payments : [],
+        // An order never holds internet access (see `addToSession`), so there is no code to show.
+        accessCodes: false,
       },
       actor,
-      { fixedPrices: new Map(row.items.map((i) => [i.product_id, Number(i.unit_price_cents)])) },
+      { fixedPrices },
+    );
+    for (const item of row.items) {
+      const price = fixedPrices.get(item.product_id)!;
+      await client.query(
+        `UPDATE station_order_items SET paid_unit_price_cents = $2, paid_line_total_cents = $3 WHERE id = $1`,
+        [item.id, price, Math.round((price * Number(item.quantity_milli)) / 1000)],
+      );
+    }
+    // 0.40.0: an order that stood on the PC's bill and is paid at the desk now — its products
+    // were taken when the desk put them on the bill, not at this payment, and the lines of this
+    // sale keep that moment. An order paid in the very step it was added or accepted has none:
+    // there the time of the sale is the time of the product (`now()` is the transaction's).
+    await client.query(
+      `UPDATE sale_items si SET added_at = o.decided_at
+         FROM station_orders o
+        WHERE o.id = $1 AND si.sale_id = $2 AND si.product_id IS NOT NULL
+          AND o.status = 'accepted' AND o.decided_at < now()`,
+      [row.id, sale.id],
     );
     await client.query(
-      `UPDATE station_orders SET status = 'paid', settlement = COALESCE(settlement, 'pay_now'), sale_id = $2, customer_id = $3,
+      `UPDATE station_orders SET status = 'paid', settlement = COALESCE(settlement, 'pay_now'), sale_id = $2, customer_id = $3, total_cents = $5,
               decided_at = COALESCE(decided_at, now()), decided_by = COALESCE(decided_by, $4), settled_at = now()
         WHERE id = $1`,
-      [row.id, sale.id, customerId, actor.userId],
+      [row.id, sale.id, customerId, actor.userId, total],
     );
     await recordAudit(client, actor, {
       action: action === 'accept' ? 'order.accept' : 'order.pay',

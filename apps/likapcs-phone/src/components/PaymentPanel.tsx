@@ -25,7 +25,8 @@ export function newPaymentLine(method: SalePaymentMethod, text = '', touched = f
   return { id: `pay-${lineSeq}`, method, text, touched };
 }
 
-export const centsText = (cents: number): string => (Math.max(0, cents) / 100).toFixed(2).replace('.', ',');
+export const centsText = (cents: number): string =>
+  (Math.max(0, cents) / 100).toFixed(2).replace('.', ',');
 
 export interface PaymentSummary {
   /** Cents given so far (cash plus non-cash). */
@@ -104,10 +105,19 @@ export function PaymentPanel({
         {lines.map((l) => (
           <div key={l.id} className="pay-line">
             <div className="pay-line__amount">
-              <EuroInput label={labelOf(l.method)} value={l.text} onChange={(text) => update(l.id, { text, touched: true })} />
+              <EuroInput
+                label={labelOf(l.method)}
+                value={l.text}
+                onChange={(text) => update(l.id, { text, touched: true })}
+              />
             </div>
             {lines.length > 1 && (
-              <button type="button" className="icon-btn pay-line__remove" aria-label={t('Hiq')} onClick={() => remove(l.id)}>
+              <button
+                type="button"
+                className="icon-btn pay-line__remove"
+                aria-label={t('Hiq')}
+                onClick={() => remove(l.id)}
+              >
                 ✕
               </button>
             )}
@@ -143,7 +153,9 @@ export function PaymentPanel({
       <div className="pay-summary">
         <div className="total-row">
           <span>{t('Mbetet')}</span>
-          <strong className={s.remaining > 0 ? 'text-danger' : undefined}>{money(s.remaining)}</strong>
+          <strong className={s.remaining > 0 ? 'text-danger' : undefined}>
+            {money(s.remaining)}
+          </strong>
         </div>
         {s.change > 0 && (
           <div className="total-row pay-change">
@@ -152,7 +164,9 @@ export function PaymentPanel({
           </div>
         )}
       </div>
-      {s.nonCashTooHigh && <Notice tone="danger">{t('Pagesat jo-kesh janë më të mëdha se totali.')}</Notice>}
+      {s.nonCashTooHigh && (
+        <Notice tone="danger">{t('Pagesat jo-kesh janë më të mëdha se totali.')}</Notice>
+      )}
     </section>
   );
 }

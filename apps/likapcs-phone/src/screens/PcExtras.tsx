@@ -10,7 +10,15 @@ import { useT, type TFunc } from '../i18n';
 type StationCommand = 'lock' | 'unlock' | 'message.show' | 'power.restart' | 'power.shutdown';
 
 /** Lock, unlock, message, restart and shut down one PC. Restart and shutdown ask twice. */
-export function PcCommands({ station, canControl, canPower }: { station: StationSummary; canControl: boolean; canPower: boolean }) {
+export function PcCommands({
+  station,
+  canControl,
+  canPower,
+}: {
+  station: StationSummary;
+  canControl: boolean;
+  canPower: boolean;
+}) {
   const t = useT();
   const notify = useNotify();
   const qc = useQueryClient();
@@ -45,7 +53,11 @@ export function PcCommands({ station, canControl, canPower }: { station: Station
       {!online && <Notice tone="danger">{t('Pa lidhje me serverin.')}</Notice>}
       <div className="grid-2">
         {canControl && (
-          <Btn variant="ghost" onClick={() => send.mutate({ command: locked ? 'unlock' : 'lock' })} disabled={!online || !reachable || send.isPending}>
+          <Btn
+            variant="ghost"
+            onClick={() => send.mutate({ command: locked ? 'unlock' : 'lock' })}
+            disabled={!online || !reachable || send.isPending}
+          >
             {locked ? t('Zhbllokoje') : t('Kyçe')}
           </Btn>
         )}
@@ -57,10 +69,18 @@ export function PcCommands({ station, canControl, canPower }: { station: Station
       </div>
       {canPower && power === null && (
         <div className="grid-2">
-          <Btn variant="ghost" onClick={() => setPower('power.restart')} disabled={!online || !reachable}>
+          <Btn
+            variant="ghost"
+            onClick={() => setPower('power.restart')}
+            disabled={!online || !reachable}
+          >
             {t('Rinis')}
           </Btn>
-          <Btn variant="danger" onClick={() => setPower('power.shutdown')} disabled={!online || !reachable}>
+          <Btn
+            variant="danger"
+            onClick={() => setPower('power.shutdown')}
+            disabled={!online || !reachable}
+          >
             {t('Fik')}
           </Btn>
         </div>
@@ -76,7 +96,11 @@ export function PcCommands({ station, canControl, canPower }: { station: Station
             <Btn variant="ghost" onClick={() => setPower(null)}>
               {t('Anulo')}
             </Btn>
-            <Btn variant="danger" onClick={() => send.mutate({ command: power })} disabled={send.isPending}>
+            <Btn
+              variant="danger"
+              onClick={() => send.mutate({ command: power })}
+              disabled={send.isPending}
+            >
               {power === 'power.shutdown' ? t('Po, fike') : t('Po, rinis')}
             </Btn>
           </div>
@@ -88,7 +112,12 @@ export function PcCommands({ station, canControl, canPower }: { station: Station
           station={station}
           pending={send.isPending}
           onClose={() => setMessaging(false)}
-          onSend={(text, durationSeconds) => send.mutate({ command: 'message.show', text, durationSeconds }, { onSuccess: () => setMessaging(false) })}
+          onSend={(text, durationSeconds) =>
+            send.mutate(
+              { command: 'message.show', text, durationSeconds },
+              { onSuccess: () => setMessaging(false) },
+            )
+          }
         />
       )}
     </div>
@@ -114,13 +143,23 @@ function MessageSheet({
       title={t('Mesazh · {name}', { name: station.name })}
       onClose={onClose}
       footer={
-        <Btn block onClick={() => onSend(text.trim(), seconds)} disabled={text.trim() === '' || pending}>
+        <Btn
+          block
+          onClick={() => onSend(text.trim(), seconds)}
+          disabled={text.trim() === '' || pending}
+        >
           {t('Dërgo')}
         </Btn>
       }
     >
       <Field label={t('Teksti')}>
-        <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={300} rows={3} autoFocus />
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          maxLength={300}
+          rows={3}
+          autoFocus
+        />
       </Field>
       <Choices
         label={t('Sa sekonda shfaqet')}
@@ -137,13 +176,25 @@ function MessageSheet({
 }
 
 /** Add or remove minutes on several running prepaid PCs at once. */
-export function BulkTimeSheet({ sessionIds, onClose, onDone }: { sessionIds: string[]; onClose: () => void; onDone: () => void }) {
+export function BulkTimeSheet({
+  sessionIds,
+  onClose,
+  onDone,
+}: {
+  sessionIds: string[];
+  onClose: () => void;
+  onDone: () => void;
+}) {
   const t: TFunc = useT();
   const notify = useNotify();
   const qc = useQueryClient();
   const [minutes, setMinutes] = useState(15);
   const run = useMutation({
-    mutationFn: () => api<BulkRemoveTimeResult>('/sessions/bulk-remove-time', { method: 'POST', body: { sessionIds, minutes } }),
+    mutationFn: () =>
+      api<BulkRemoveTimeResult>('/sessions/bulk-remove-time', {
+        method: 'POST',
+        body: { sessionIds, minutes },
+      }),
     onSuccess: (res) => {
       notify(
         res.failed > 0
@@ -162,7 +213,9 @@ export function BulkTimeSheet({ sessionIds, onClose, onDone }: { sessionIds: str
       onClose={onClose}
       footer={
         <Btn variant="danger" block onClick={() => run.mutate()} disabled={run.isPending}>
-          {run.isPending ? t('Duke hequr…') : t('Hiq {min} min nga {n} PC', { min: minutes, n: sessionIds.length })}
+          {run.isPending
+            ? t('Duke hequr…')
+            : t('Hiq {min} min nga {n} PC', { min: minutes, n: sessionIds.length })}
         </Btn>
       }
     >
@@ -184,16 +237,25 @@ export function BulkTimeSheet({ sessionIds, onClose, onDone }: { sessionIds: str
 }
 
 /** Ends the running sessions of the picked PCs. Two steps, because it stops work on every PC picked. */
-export function BulkEndButton({ sessionIds, disabled }: { sessionIds: string[]; disabled: boolean }) {
+export function BulkEndButton({
+  sessionIds,
+  disabled,
+}: {
+  sessionIds: string[];
+  disabled: boolean;
+}) {
   const t: TFunc = useT();
   const notify = useNotify();
   const qc = useQueryClient();
   const [confirm, setConfirm] = useState(false);
   const run = useMutation({
-    mutationFn: () => api<BulkEndSessionsResult>('/sessions/bulk-end', { method: 'POST', body: { sessionIds } }),
+    mutationFn: () =>
+      api<BulkEndSessionsResult>('/sessions/bulk-end', { method: 'POST', body: { sessionIds } }),
     onSuccess: (res) => {
       notify(
-        res.failed > 0 ? t('U ndaluan {n}; dështuan {m}.', { n: res.ended, m: res.failed }) : t('U ndaluan {n} PC.', { n: res.ended }),
+        res.failed > 0
+          ? t('U ndaluan {n}; dështuan {m}.', { n: res.ended, m: res.failed })
+          : t('U ndaluan {n} PC.', { n: res.ended }),
         res.failed > 0 ? 'err' : 'ok',
       );
       setConfirm(false);
@@ -203,7 +265,12 @@ export function BulkEndButton({ sessionIds, disabled }: { sessionIds: string[]; 
   });
   if (!confirm) {
     return (
-      <Btn variant="danger" onClick={() => setConfirm(true)} disabled={disabled || sessionIds.length === 0} className={cx('small-btn')}>
+      <Btn
+        variant="danger"
+        onClick={() => setConfirm(true)}
+        disabled={disabled || sessionIds.length === 0}
+        className={cx('small-btn')}
+      >
         {t('Ndalo ({n})', { n: sessionIds.length })}
       </Btn>
     );
@@ -219,4 +286,3 @@ export function BulkEndButton({ sessionIds, disabled }: { sessionIds: string[]; 
     </span>
   );
 }
-

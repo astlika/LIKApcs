@@ -198,7 +198,10 @@ export function usePcEvents(handlers: TileHandlers) {
       if (!handlers.onHover) return;
       const el = e.currentTarget;
       window.clearTimeout(hoverTimer.current);
-      hoverTimer.current = window.setTimeout(() => handlers.onHover?.(el.getBoundingClientRect()), 300);
+      hoverTimer.current = window.setTimeout(
+        () => handlers.onHover?.(el.getBoundingClientRect()),
+        300,
+      );
     },
     onMouseLeave: () => {
       window.clearTimeout(hoverTimer.current);

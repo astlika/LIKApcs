@@ -42,6 +42,48 @@ export const adsRoutes: FastifyPluginAsync = async (app) => {
   const view = { preHandler: app.requirePermission(PERMISSIONS.PRODUCTS_VIEW) };
   const manage = { preHandler: app.requirePermission(PERMISSIONS.PRODUCTS_MANAGE) };
 
+  const discountInput = z
+    .object({
+      productId: uuidSchema,
+      priceCents: z.number().int().min(0).max(100_000_000),
+      hideAdAfter: z.boolean().default(false),
+      allowOnCredit: z.boolean().optional(),
+      startsAt: z.string().datetime({ offset: true }),
+      endsAt: z.string().datetime({ offset: true }).nullable().default(null),
+    })
+    .refine(
+      (v) =>
+        v.endsAt === null ||
+        (Date.parse(v.endsAt) > Date.parse(v.startsAt) && Date.parse(v.endsAt) > Date.now()),
+      {
+        message: 'End must be in the future and after start',
+        path: ['endsAt'],
+      },
+    );
+  app.get('/discounts', view, async (request) => {
+    const query = z.object({ productId: uuidSchema.optional() }).parse(request.query);
+    return { items: await services.ads.listDiscounts(query.productId) };
+  });
+  app.post('/discounts', manage, async (request, reply) => {
+    const input = discountInput.parse(request.body);
+    const result = await services.ads.createDiscount(
+      { ...input, allowOnCredit: input.allowOnCredit ?? true },
+      actorOf(request),
+    );
+    return reply.code(201).send(result);
+  });
+  app.patch('/discounts/:id', manage, async (request) => {
+    return services.ads.updateDiscount(
+      idParams.parse(request.params).id,
+      discountInput.parse(request.body),
+      actorOf(request),
+    );
+  });
+  app.post('/discounts/:id/stop', manage, async (request, reply) => {
+    await services.ads.stopDiscount(idParams.parse(request.params).id, actorOf(request));
+    return reply.code(204).send();
+  });
+
   app.get('/ads', view, async () => ({ items: await services.ads.list() }));
   // Counter customer display (0.16.0): the live program + the owner's default look. Any staff
   // member may read it — it is exactly what the customers see.

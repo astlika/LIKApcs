@@ -16,32 +16,32 @@ const serverTarget = process.env.LIKAPCS_SERVER_URL ?? 'http://127.0.0.1:4700';
 export default defineConfig(({ mode }) => {
   const web = mode === 'web';
   return {
-  base: web ? '/desktop/' : '/',
-  plugins: [react()],
-  define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(pkg.version) },
-  clearScreen: false,
-  server: {
-    host: '0.0.0.0',
-    port: 1420,
-    strictPort: true,
-    allowedHosts: true,
-    proxy: {
-      '/api': { target: serverTarget, changeOrigin: true },
-      '/ws': { target: serverTarget.replace(/^http/, 'ws'), ws: true, changeOrigin: true },
-    },
-  },
-  build: {
-    target: ['es2022', 'chrome110', 'edge110'],
-    sourcemap: false,
-    outDir: web ? 'dist-web' : 'dist',
-    rollupOptions: {
-      input: {
-        main: fileURLToPath(new URL('./index.html', import.meta.url)),
-        // Customer display (0.16.0): the second window on the monitor facing the customers.
-        display: fileURLToPath(new URL('./display.html', import.meta.url)),
+    base: web ? '/desktop/' : '/',
+    plugins: [react()],
+    define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(pkg.version) },
+    clearScreen: false,
+    server: {
+      host: '0.0.0.0',
+      port: 1420,
+      strictPort: true,
+      allowedHosts: true,
+      proxy: {
+        '/api': { target: serverTarget, changeOrigin: true },
+        '/ws': { target: serverTarget.replace(/^http/, 'ws'), ws: true, changeOrigin: true },
       },
     },
-  },
-  envPrefix: ['VITE_', 'TAURI_ENV_'],
+    build: {
+      target: ['es2022', 'chrome110', 'edge110'],
+      sourcemap: false,
+      outDir: web ? 'dist-web' : 'dist',
+      rollupOptions: {
+        input: {
+          main: fileURLToPath(new URL('./index.html', import.meta.url)),
+          // Customer display (0.16.0): the second window on the monitor facing the customers.
+          display: fileURLToPath(new URL('./display.html', import.meta.url)),
+        },
+      },
+    },
+    envPrefix: ['VITE_', 'TAURI_ENV_'],
   };
 });

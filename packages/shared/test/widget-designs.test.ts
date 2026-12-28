@@ -4,9 +4,16 @@ import { WIDGET_DESIGNS, widgetDesign, widgetFootprint } from '../src/widget-des
 
 describe('widget designs (0.13.0)', () => {
   it('offers thirteen looks and every setting value has exactly one spec', () => {
-    expect(CLIENT_WIDGET_STYLES).toHaveLength(14);
+    expect(CLIENT_WIDGET_STYLES).toHaveLength(18);
     expect(WIDGET_DESIGNS.map((d) => d.id).sort()).toEqual([...CLIENT_WIDGET_STYLES].sort());
     expect(new Set(WIDGET_DESIGNS.map((d) => d.id)).size).toBe(WIDGET_DESIGNS.length);
+  });
+
+  it('registers all quiet designs as transparent and preserves fallback for notices', () => {
+    for (const id of ['quiet-detail', 'quiet-line', 'quiet-clock', 'quiet-strip']) {
+      expect(widgetDesign(id).transparent).toBe(true);
+      expect(widgetDesign(id).text).toBe('none');
+    }
   });
 
   it('keeps the two original ids so stored settings stay valid', () => {

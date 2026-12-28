@@ -95,7 +95,8 @@ export function ReservationsDialog({
     if (settings.data) setReminder(String(defaultReminder));
   }, [settings.data, defaultReminder]);
   const saveReminder = useMutation({
-    mutationFn: (minutes: number) => api('/settings', { method: 'PATCH', body: { [REMINDER_KEY]: minutes } }),
+    mutationFn: (minutes: number) =>
+      api('/settings', { method: 'PATCH', body: { [REMINDER_KEY]: minutes } }),
     onSuccess: () => {
       toast.success(t('reservations.remindSaved'));
       void queryClient.invalidateQueries({ queryKey: ['settings'] });
@@ -104,7 +105,8 @@ export function ReservationsDialog({
   });
 
   const saveTolerance = useMutation({
-    mutationFn: (minutes: number) => api('/settings', { method: 'PATCH', body: { [TOLERANCE_KEY]: minutes } }),
+    mutationFn: (minutes: number) =>
+      api('/settings', { method: 'PATCH', body: { [TOLERANCE_KEY]: minutes } }),
     onSuccess: () => {
       toast.success(t('reservations.toleranceSaved'));
       void queryClient.invalidateQueries({ queryKey: ['settings'] });
@@ -239,7 +241,10 @@ export function ReservationsDialog({
       toast.success(
         editing
           ? t('reservations.updated')
-          : t('reservations.created', { n: created.stations.length, time: fmt.time(created.startsAt) }),
+          : t('reservations.created', {
+              n: created.stations.length,
+              time: fmt.time(created.startsAt),
+            }),
       );
       setEditing(null);
       setName('');
@@ -253,7 +258,8 @@ export function ReservationsDialog({
       void queryClient.invalidateQueries({ queryKey: ['stations'] });
     },
     onError: (err) => {
-      if (err instanceof ApiError && err.code === 'reservation_overlap') setFormError(t('reservations.overlap'));
+      if (err instanceof ApiError && err.code === 'reservation_overlap')
+        setFormError(t('reservations.overlap'));
       else setFormError(err instanceof Error ? err.message : t('common.errorGeneric'));
     },
   });
@@ -292,7 +298,11 @@ export function ReservationsDialog({
       <Dialog open={open} onClose={onClose} title={t('reservations.title')} size="lg">
         <div className="rz">
           {canControl && (
-            <form className="rz__book" onSubmit={(e) => create.mutate(e)} data-testid="reservation-form">
+            <form
+              className="rz__book"
+              onSubmit={(e) => create.mutate(e)}
+              data-testid="reservation-form"
+            >
               {editing && (
                 <div className="rz__editing" data-testid="reservation-editing">
                   <strong>{t('reservations.editTitle', { name: editing.customerName })}</strong>
@@ -340,10 +350,20 @@ export function ReservationsDialog({
                     <span className="rz__count num">{picked.length}</span>
                   </h3>
                   <div className="rz__tools">
-                    <button type="button" className="rz__link" onClick={() => setPicked(freeIds)} disabled={freeIds.length === 0}>
+                    <button
+                      type="button"
+                      className="rz__link"
+                      onClick={() => setPicked(freeIds)}
+                      disabled={freeIds.length === 0}
+                    >
                       {t('reservations.freeAll')}
                     </button>
-                    <button type="button" className="rz__link" onClick={() => setPicked([])} disabled={picked.length === 0}>
+                    <button
+                      type="button"
+                      className="rz__link"
+                      onClick={() => setPicked([])}
+                      disabled={picked.length === 0}
+                    >
                       {t('reservations.clearPcs')}
                     </button>
                   </div>
@@ -363,7 +383,9 @@ export function ReservationsDialog({
                         onClick={() => toggle(s.id)}
                       >
                         <span className="rz__pc-code">{s.code}</span>
-                        <span className="rz__pc-sub">{busy ? t('reservations.busyAt') : s.name !== s.code ? s.name : ''}</span>
+                        <span className="rz__pc-sub">
+                          {busy ? t('reservations.busyAt') : s.name !== s.code ? s.name : ''}
+                        </span>
                       </button>
                     );
                   })}
@@ -406,11 +428,19 @@ export function ReservationsDialog({
                   <div className="rz__who">
                     <label className="rz__field">
                       <span>{t('reservations.phone')}</span>
-                      <input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={40} />
+                      <input
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        maxLength={40}
+                      />
                     </label>
                     <label className="rz__field">
                       <span>{t('reservations.notes')}</span>
-                      <input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} />
+                      <input
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        maxLength={500}
+                      />
                     </label>
                   </div>
                 </details>
@@ -424,7 +454,9 @@ export function ReservationsDialog({
                   ) : (
                     <span>
                       {t('reservations.summary', {
-                        pcs: picked.map((id) => stations.find((s) => s.id === id)?.code ?? '').join(', '),
+                        pcs: picked
+                          .map((id) => stations.find((s) => s.id === id)?.code ?? '')
+                          .join(', '),
                         time: fmt.time(startsAt!.toISOString()),
                         name: customerName,
                       })}
@@ -447,14 +479,28 @@ export function ReservationsDialog({
           <section className="rz__list" aria-live="polite">
             <h3 className="rz__h">{t('reservations.upcoming')}</h3>
             {list.isLoading && <p className="muted">{t('common.loading')}</p>}
-            {!list.isLoading && groups.length === 0 && <p className="muted">{t('reservations.none')}</p>}
+            {!list.isLoading && groups.length === 0 && (
+              <p className="muted">{t('reservations.none')}</p>
+            )}
             {groups.map((g, index) => {
               const pcs = g.items.reduce((n, r) => n + r.stations.length, 0);
-              const day = dayLabel(g.startsAt, now, t('reservations.today'), t('reservations.tomorrow'), fmt.date);
+              const day = dayLabel(
+                g.startsAt,
+                now,
+                t('reservations.today'),
+                t('reservations.tomorrow'),
+                fmt.date,
+              );
               const previous = index > 0 ? groups[index - 1]! : null;
               const newDay =
                 !previous ||
-                dayLabel(previous.startsAt, now, t('reservations.today'), t('reservations.tomorrow'), fmt.date) !== day;
+                dayLabel(
+                  previous.startsAt,
+                  now,
+                  t('reservations.today'),
+                  t('reservations.tomorrow'),
+                  fmt.date,
+                ) !== day;
               return (
                 <div key={g.key} className="rz__group">
                   {newDay && <div className="rz__day">{day}</div>}
@@ -499,7 +545,11 @@ export function ReservationsDialog({
                   size="sm"
                   onClick={() => saveTolerance.mutate(Number(tolerance))}
                   loading={saveTolerance.isPending}
-                  disabled={!Number.isInteger(Number(tolerance)) || Number(tolerance) < 1 || Number(tolerance) > 60}
+                  disabled={
+                    !Number.isInteger(Number(tolerance)) ||
+                    Number(tolerance) < 1 ||
+                    Number(tolerance) > 60
+                  }
                 >
                   {t('common.save')}
                 </Button>
@@ -602,7 +652,12 @@ function ReservationRow({
     ? TOLERANCE_CHOICES
     : [...TOLERANCE_CHOICES, r.toleranceMinutes].sort((a, b) => a - b);
   return (
-    <div className="rz__row" data-status={r.status} data-editing={editing || undefined} data-testid="reservation-row">
+    <div
+      className="rz__row"
+      data-status={r.status}
+      data-editing={editing || undefined}
+      data-testid="reservation-row"
+    >
       <div className="rz__who-line">
         <strong>{r.customerName}</strong>
         <span className="rz__status">{t(`reservations.status.${r.status}`)}</span>
@@ -628,7 +683,9 @@ function ReservationRow({
         ))}
       </div>
       <div className="rz__row-end">
-        <span className="faint num">{t('reservations.windowUntil', { time: fmt.time(r.windowEndsAt) })}</span>
+        <span className="faint num">
+          {t('reservations.windowUntil', { time: fmt.time(r.windowEndsAt) })}
+        </span>
         {open && canControl && (
           <>
             <label className="rz__tol-pick">
@@ -655,7 +712,13 @@ function ReservationRow({
             >
               <Pencil size={14} />
             </button>
-            <button type="button" className="rz__icon" onClick={onCancel} aria-label={t('reservations.cancelConfirm')} title={t('reservations.cancelConfirm')}>
+            <button
+              type="button"
+              className="rz__icon"
+              onClick={onCancel}
+              aria-label={t('reservations.cancelConfirm')}
+              title={t('reservations.cancelConfirm')}
+            >
               <Trash2 size={14} />
             </button>
           </>
@@ -671,4 +734,3 @@ function ReservationRow({
     </div>
   );
 }
-

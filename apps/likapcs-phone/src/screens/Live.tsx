@@ -12,7 +12,11 @@ import { useLive } from '../useLive';
 const qty = (milli: number) => String(Number((milli / 1000).toFixed(3)));
 const clock = (iso: string | null | undefined, lang: Lang) =>
   iso
-    ? new Date(iso).toLocaleTimeString(localeOf(lang), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    ? new Date(iso).toLocaleTimeString(localeOf(lang), {
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      })
     : '—';
 
 export function Live() {
@@ -22,7 +26,9 @@ export function Live() {
 
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) {
-    return <QueryError message={t('Nuk u lexuan të dhënat e live.')} onRetry={() => void q.refetch()} />;
+    return (
+      <QueryError message={t('Nuk u lexuan të dhënat e live.')} onRetry={() => void q.refetch()} />
+    );
   }
   const s = q.data;
   const x = s.totals;
@@ -40,7 +46,11 @@ export function Live() {
         </span>
       </div>
 
-      {x.incomplete && <Notice tone="warn">{t('Disa kosto mungojnë: fitimi mund të jetë më i lartë se realiteti.')}</Notice>}
+      {x.incomplete && (
+        <Notice tone="warn">
+          {t('Disa kosto mungojnë: fitimi mund të jetë më i lartë se realiteti.')}
+        </Notice>
+      )}
 
       <div className="live-kpis">
         <div className="live-kpi live-kpi--accent">
@@ -101,15 +111,24 @@ export function Live() {
                       {p.name}
                     </strong>
                     <span className="live-muted">
-                      {p.workedMinutes > 0 ? t('Punoi {time}', { time: formatMinutesShort(p.workedMinutes) }) : ''}
-                      {p.lastSaleAt ? ` · ${t('Shitja e fundit {time}', { time: clock(p.lastSaleAt, lang) })}` : ''}
+                      {p.workedMinutes > 0
+                        ? t('Punoi {time}', { time: formatMinutesShort(p.workedMinutes) })
+                        : ''}
+                      {p.lastSaleAt
+                        ? ` · ${t('Shitja e fundit {time}', { time: clock(p.lastSaleAt, lang) })}`
+                        : ''}
                     </span>
                   </div>
                   <div className="live-row__end">
                     <span className={cx('live-tag', p.onDuty && 'live-tag--on')}>
                       {p.onDuty ? t('Në punë') : t('Jashtë pune')}
                     </span>
-                    <span className="live-money">{t('{count} shitje · {amount}', { count: p.salesCount, amount: money(p.salesCents) })}</span>
+                    <span className="live-money">
+                      {t('{count} shitje · {amount}', {
+                        count: p.salesCount,
+                        amount: money(p.salesCents),
+                      })}
+                    </span>
                   </div>
                 </li>
               ))}
@@ -158,7 +177,9 @@ export function Live() {
 
 function FeedItem({ sale, lang }: { sale: LiveSale; lang: Lang }) {
   const t = useT();
-  const items = sale.items.map((i) => (i.isTime ? i.name : `${i.name} ×${qty(i.quantityMilli)}`)).join(', ');
+  const items = sale.items
+    .map((i) => (i.isTime ? i.name : `${i.name} ×${qty(i.quantityMilli)}`))
+    .join(', ');
   return (
     <li className="live-feed__item">
       <span className="live-feed__time">{clock(sale.completedAt, lang)}</span>

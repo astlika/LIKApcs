@@ -1,0 +1,99 @@
+name: Commercial test installers (not a release)
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/0a78101b-likapcs']
+    paths:
+      - '.github/workflows/commercial-test-build.yml'
+      - 'apps/likapcs-admin/src-tauri/windows/commercial-test-*'
+      - 'apps/likapcs-server/src/commercial/installer-config.ts'
+permissions:
+  contents: read
+jobs:
+  windows-test-installers:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            apps/likapcs-admin/src-tauri
+            apps/likapcs-client/src-tauri
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @likapcs/server typecheck
+      - run: pnpm --filter @likapcs/admin typecheck
+      - name: Test installer configuration mapping
+        run: pnpm --filter @likapcs/server exec node --import tsx --test test/unit/installer-config.test.mjs
+      - name: Test Windows user encryption round trip
+        shell: pwsh
+        run: |
+          $encrypted = ConvertTo-SecureString "test-only-value" -AsPlainText -Force | ConvertFrom-SecureString
+          $secure = ConvertTo-SecureString $encrypted
+          $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+          try { if ([Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) -ne "test-only-value") { throw "DPAPI roundtrip failed" } }
+          finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+      - name: Stage isolated test runtime
+        shell: pwsh
+        run: ./scripts/stage-runtime.ps1
+      - name: Prepare single-key activation helper
+        shell: pwsh
+        run: |
+          pnpm --filter @likapcs/server exec tsup src/commercial/activation-cli.ts --no-config --format cjs --platform node --target node20 --out-dir ../likapcs-admin/src-tauri/windows
+          if ($LASTEXITCODE -ne 0) { throw 'Could not bundle activation helper' }
+      - name: Test activation and bootstrap contract
+        run: pnpm --filter @likapcs/server exec node --import tsx --test test/unit/activate-installation.test.mjs test/unit/bootstrap-config.test.mjs test/unit/management-client.test.mjs test/unit/management-runtime.test.mjs
+      - name: Build Admin test installer (not Authenticode signed)
+        run: pnpm --filter @likapcs/admin tauri build --ci --config src-tauri/tauri.commercial-test.conf.json
+      - name: Build Client test installer (not Authenticode signed)
+        run: pnpm --filter @likapcs/client tauri build --ci --config src-tauri/tauri.commercial-test.conf.json
+      - name: Collect distinct test artifacts and checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force commercial-test-artifacts | Out-Null
+          $admin = @(Get-ChildItem 'apps/likapcs-admin/src-tauri/target/release/bundle/nsis/*-setup.exe')
+          $client = @(Get-ChildItem 'apps/likapcs-client/src-tauri/target/release/bundle/nsis/*-setup.exe')
+          if ($admin.Count -ne 1 -or $client.Count -ne 1) { throw 'Expected exactly one Admin and one Client installer' }
+          Copy-Item $admin[0].FullName 'commercial-test-artifacts/LIKApcs-Commercial-TEST-Setup.exe'
+          Copy-Item $client[0].FullName 'commercial-test-artifacts/LIKApcs-Client-Commercial-TEST-Setup.exe'
+          Copy-Item 'preservation/test-build/INSTALLER-TEST-README.md' 'commercial-test-artifacts/README-TEST.md'
+          Get-FileHash commercial-test-artifacts/*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content -Encoding ascii commercial-test-artifacts/SHA256SUMS.txt
+      - name: Check installer setup window opens (no activation)
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'likapcs-installer-smoke'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item commercial-test-artifacts/LIKApcs-Commercial-TEST-Setup.exe $dir
+          Set-Content -Encoding ascii (Join-Path $dir 'likaapps-bootstrap.json') '{}'
+          $installer = Start-Process -FilePath (Join-Path $dir 'LIKApcs-Commercial-TEST-Setup.exe') -PassThru
+          try {
+            Start-Sleep -Seconds 15
+            $installer.Refresh()
+            if ($installer.HasExited) { throw "Installer exited before setup window: $($installer.ExitCode)" }
+            $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($installer.Id)")
+            $ids = @($installer.Id) + @($children | ForEach-Object { [int]$_.ProcessId })
+            $found = $false
+            foreach ($id in $ids) {
+              $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+              if ($p -and $p.MainWindowTitle -like '*LIKApcs Commercial Test*') { $found = $true }
+            }
+            if (-not $found) { throw 'Installer setup window not found' }
+          } finally {
+            @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($installer.Id)") | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+            Stop-Process -Id $installer.Id -Force -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LIKApcs-COMMERCIAL-TEST-installers
+          path: commercial-test-artifacts/
+          if-no-files-found: error
+          retention-days: 14

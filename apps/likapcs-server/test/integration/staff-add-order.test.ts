@@ -226,4 +226,207 @@ describe('the desk adds products to a PC bill', () => {
     const after = await call<SessionSummary>('GET', `/sessions/${sid}`);
     expect(after.body.openOrdersCents).toBe(0);
   });
+  it('uses frozen regular prices for a PC product when a session receipt creates debt', async () => {
+    vi.setSystemTime(T0);
+    const product = (
+      await call<ProductSummary>('POST', '/products', {
+        name: 'PC credit price',
+        sellingPriceCents: 200,
+        trackStock: false,
+      })
+    ).body;
+    const customer = (await call<{ id: string }>('POST', '/customers', { name: 'Credit PC' })).body;
+    const discount = await call<{ id: string }>('POST', '/discounts', {
+      productId: product.id,
+      priceCents: 125,
+      allowOnCredit: false,
+      startsAt: new Date(T0.getTime() - 60_000).toISOString(),
+    });
+    expect(discount.status).toBe(201);
+    const station = await makeStation(88);
+    const started = await call<SessionMutationResponse>('POST', '/sessions', {
+      stationId: station.id,
+      billingMode: 'postpaid',
+      customerId: customer.id,
+    });
+    expect(started.status).toBe(201);
+    const sid = started.body.session.id;
+    const order = await call<StationOrder>('POST', `/sessions/${sid}/orders`, {
+      items: [{ productId: product.id, quantity: 1 }],
+    });
+    expect(order.body.totalCents).toBe(125);
+    const quote = await call<{
+      bills: {
+        ordersCents: number;
+        creditOrdersCents: number;
+        items: { lineTotalCents: number; creditLineTotalCents: number }[];
+      }[];
+    }>('POST', '/sessions/pay/quote', { sessionIds: [sid], customerId: customer.id });
+    expect(quote.status).toBe(200);
+    expect(quote.body.bills[0]).toMatchObject({
+      ordersCents: 125,
+      creditOrdersCents: 200,
+      items: [{ lineTotalCents: 125, creditLineTotalCents: 200 }],
+    });
+    const summary = await call<SessionSummary>('GET', `/sessions/${sid}`);
+    expect(summary.body).toMatchObject({ openOrdersCents: 125, openOrdersCreditCents: 200 });
+
+    const cashBefore = await q<{ expected: string }>(
+      'SELECT COALESCE(sum(amount_cents), 0)::text AS expected FROM cash_movements WHERE shift_id = (SELECT id FROM cash_shifts WHERE closed_at IS NULL LIMIT 1)',
+    );
+    const short = await call('POST', '/sessions/pay', {
+      sessionIds: [sid],
+      customerId: customer.id,
+      payments: [
+        { method: 'cash', amountCents: 100 },
+        { method: 'credit', amountCents: 25 },
+      ],
+    });
+    expect(short.status).toBe(400);
+    const paid = await call<{
+      payment: { saleId: string; totalCents: number; creditCents: number };
+      totalCents: number;
+      bills: { ordersCents: number }[];
+    }>('POST', '/sessions/pay', {
+      sessionIds: [sid],
+      customerId: customer.id,
+      payments: [
+        { method: 'cash', amountCents: 100 },
+        { method: 'credit', amountCents: 100 },
+      ],
+    });
+    expect(paid.status).toBe(200);
+    expect(paid.body.payment).toMatchObject({ totalCents: 200, creditCents: 100 });
+    expect(paid.body.bills[0]?.ordersCents).toBe(200);
+    const lines = await q<{ unit_price_cents: string; line_total_cents: string }>(
+      'SELECT unit_price_cents::text, line_total_cents::text FROM sale_items WHERE sale_id = $1 AND product_id = $2',
+      [paid.body.payment.saleId, product.id],
+    );
+    expect(lines).toEqual([{ unit_price_cents: '200', line_total_cents: '200' }]);
+    const debt = await q<{ amount: string }>(
+      'SELECT amount_cents::text AS amount FROM customer_debts WHERE sale_id = $1',
+      [paid.body.payment.saleId],
+    );
+    expect(debt).toEqual([{ amount: '100' }]);
+    const chargedOrder = await call<StationOrder>('GET', `/orders/${order.body.id}`);
+    expect(chargedOrder.body.totalCents).toBe(200);
+    expect(chargedOrder.body.items[0]).toMatchObject({ unitPriceCents: 200, lineTotalCents: 200 });
+    const stored = await q<{ quoted: string; paid: string }>(
+      'SELECT unit_price_cents::text AS quoted, paid_unit_price_cents::text AS paid FROM station_order_items WHERE order_id = $1',
+      [order.body.id],
+    );
+    expect(stored).toEqual([{ quoted: '125', paid: '200' }]);
+
+    const cashAfter = await q<{ expected: string }>(
+      'SELECT COALESCE(sum(amount_cents), 0)::text AS expected FROM cash_movements WHERE shift_id = (SELECT id FROM cash_shifts WHERE closed_at IS NULL LIMIT 1)',
+    );
+    expect(Number(cashAfter[0]!.expected) - Number(cashBefore[0]!.expected)).toBe(100);
+
+    // The separate immediate-order checkout uses the same frozen terms, and cash keeps the promo.
+    const next = await call<SessionMutationResponse>('POST', '/sessions', {
+      stationId: station.id,
+      billingMode: 'postpaid',
+      customerId: customer.id,
+    });
+    expect(next.status).toBe(201);
+    const immediate = await call<StationOrder>('POST', `/sessions/${next.body.session.id}/orders`, {
+      items: [{ productId: product.id, quantity: 1 }],
+      payments: [
+        { method: 'cash', amountCents: 100 },
+        { method: 'credit', amountCents: 100 },
+      ],
+    });
+    expect(immediate.status).toBe(201);
+    expect(immediate.body.totalCents).toBe(200);
+    expect(immediate.body.items[0]).toMatchObject({ unitPriceCents: 200, lineTotalCents: 200 });
+    const immediateSale = await q<{ total: string }>(
+      'SELECT total_cents::text AS total FROM sales WHERE id = $1',
+      [immediate.body.saleId],
+    );
+    expect(immediateSale).toEqual([{ total: '200' }]);
+    const cashOrder = await call<StationOrder>('POST', `/sessions/${next.body.session.id}/orders`, {
+      items: [{ productId: product.id, quantity: 1 }],
+      payments: [{ method: 'cash', amountCents: 125 }],
+    });
+    expect(cashOrder.status).toBe(201);
+    const cashSale = await q<{ total: string }>(
+      'SELECT total_cents::text AS total FROM sales WHERE id = $1',
+      [cashOrder.body.saleId],
+    );
+    expect(cashSale).toEqual([{ total: '125' }]);
+
+    const station2 = await makeStation(89);
+    const waiting = await call<SessionMutationResponse>('POST', '/sessions', {
+      stationId: station2.id,
+      billingMode: 'postpaid',
+      customerId: customer.id,
+    });
+    const waitingId = waiting.body.session.id;
+    const waitingOrder = await call<StationOrder>('POST', `/sessions/${waitingId}/orders`, {
+      items: [{ productId: product.id, quantity: 1 }],
+    });
+    expect(waitingOrder.status).toBe(201);
+    expect((await call('POST', `/sessions/${waitingId}/end`, { parkForDesk: true })).status).toBe(
+      200,
+    );
+    const collected = await call<SessionMutationResponse>(
+      'POST',
+      `/sessions/${waitingId}/collect`,
+      {
+        payments: [
+          { method: 'cash', amountCents: 100 },
+          { method: 'credit', amountCents: 100 },
+        ],
+      },
+    );
+    expect(collected.status).toBe(200);
+    expect(collected.body.payment).toMatchObject({ totalCents: 200, creditCents: 100 });
+    const collectedOrder = await call<StationOrder>('GET', `/orders/${waitingOrder.body.id}`);
+    expect(collectedOrder.body).toMatchObject({
+      totalCents: 200,
+      items: [{ lineTotalCents: 200 }],
+    });
+
+    // Bulk collection creates separate receipts; only the receipt with debt is repriced.
+    for (let index = 0; index < 2; index++) {
+      const batch = await call<SessionMutationResponse>('POST', '/sessions', {
+        stationId: station2.id,
+        billingMode: 'postpaid',
+        customerId: customer.id,
+      });
+      const batchId = batch.body.session.id;
+      expect(
+        (
+          await call('POST', `/sessions/${batchId}/orders`, {
+            items: [{ productId: product.id, quantity: 1 }],
+          })
+        ).status,
+      ).toBe(201);
+      expect((await call('POST', `/sessions/${batchId}/end`, { parkForDesk: true })).status).toBe(
+        200,
+      );
+    }
+    const tooLittle = await call('POST', `/stations/${station2.id}/collect-all`, {
+      payments: [
+        { method: 'credit', amountCents: 50 },
+        { method: 'cash', amountCents: 200 },
+      ],
+    });
+    expect(tooLittle.status).toBe(400);
+    const batchPaid = await call<{ totalCents: number; collected: { totalCents: number }[] }>(
+      'POST',
+      `/stations/${station2.id}/collect-all`,
+      {
+        payments: [
+          { method: 'credit', amountCents: 50 },
+          { method: 'cash', amountCents: 275 },
+        ],
+      },
+    );
+    expect(batchPaid.status).toBe(200);
+    expect(batchPaid.body.totalCents).toBe(325);
+    expect(batchPaid.body.collected.map((receipt) => receipt.totalCents).sort()).toEqual([
+      125, 200,
+    ]);
+  });
 });

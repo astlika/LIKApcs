@@ -1,6 +1,8 @@
 import type { Pool } from 'pg';
 import {
   isNewerVersion,
+  compareSemVer,
+  parseSemVer,
   validateEndTasks,
   type ClientUpdatePushResponse,
   type StationCommandRequest,
@@ -154,6 +156,14 @@ export class CommandsService {
     if (request.command === 'tasks.end') return this.endTasks(stationId, 'manual', actor);
     const presence = this.onlineDeviceForStation(stationId);
     const { command, ...rest } = request;
+    // Older clients expect a maintenance grant and may unlock the PC. Fail closed.
+    if (
+      command === 'game.cs2' &&
+      (!presence.appVersion ||
+        !parseSemVer(presence.appVersion) ||
+        compareSemVer(presence.appVersion, '0.42.4') < 0)
+    )
+      throw conflict('Update the client to 0.42.4 or newer before launching CS2');
     let payload: Record<string, unknown> = rest;
     if (command === 'lock' || command === 'unlock') {
       // Keep the station's maintenance grant in step with what the PC is told.

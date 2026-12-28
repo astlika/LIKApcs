@@ -5,6 +5,7 @@ import {
   compactDuration,
   effectiveWidgetStyle,
   ordersOnBillCents,
+  quietTimeAmounts,
 } from './widget';
 import type { OrderView, SessionView } from './protocol';
 import { t } from './i18n';
@@ -77,6 +78,22 @@ describe('bill total on the PC (0.16.0: time + orders on the bill)', () => {
     owedCents: null,
     billingMode: null,
     ...over,
+  });
+
+  it('shows positive paid and due time amounts independently, never zero or when disabled', () => {
+    expect(quietTimeAmounts(view({ paidCents: 150, owedCents: 50 }), true)).toEqual({
+      paid: 150,
+      due: 50,
+    });
+    expect(quietTimeAmounts(view({ paidCents: 0, owedCents: 0 }), true)).toEqual({
+      paid: null,
+      due: null,
+    });
+    expect(quietTimeAmounts(view({ paidCents: 150, owedCents: 50 }), false)).toEqual({
+      paid: null,
+      due: null,
+    });
+    expect(quietTimeAmounts(null, true)).toEqual({ paid: null, due: null });
   });
 
   it('counts only orders accepted on the bill', () => {

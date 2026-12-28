@@ -32,7 +32,6 @@ const MAX_WAIT_MS = 5000;
 /** A session that is already running when the app connects is not "started" again. */
 const RECENT_MS = 60_000;
 
-
 const qty = (milli: number) => String(Number((milli / 1000).toFixed(3)));
 const itemText = (i: LiveSale['items'][number]) =>
   i.isTime ? i.name : `${i.name} ×${qty(i.quantityMilli)}`;

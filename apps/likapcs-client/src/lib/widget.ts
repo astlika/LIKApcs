@@ -47,6 +47,17 @@ export function bigNumber(seconds: number): { value: number; unit: 'minShort' | 
   return { value: Math.floor(safe / 60), unit: 'minShort' };
 }
 
+/** Only positive time amounts are displayed; unknown and zero are not payments. */
+export function quietTimeAmounts(
+  view: SessionView | null,
+  enabled: boolean,
+): { paid: number | null; due: number | null } {
+  return {
+    paid: enabled && view?.paidCents != null && view.paidCents > 0 ? view.paidCents : null,
+    due: enabled && view?.owedCents != null && view.owedCents > 0 ? view.owedCents : null,
+  };
+}
+
 /**
  * Orders the desk accepted "on the bill" — settled together with the PC time when the session
  * ends. Pending ones are not promised yet; paid / billed ones are already settled.

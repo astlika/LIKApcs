@@ -9,6 +9,7 @@ export default tseslint.config(
     ignores: [
       '**/node_modules/**',
       '**/dist/**',
+      '**/dist-web/**',
       '**/build/**',
       '**/coverage/**',
       '**/src-tauri/target/**',
@@ -39,6 +40,11 @@ export default tseslint.config(
   {
     files: ['**/*.test.ts', '**/*.test.tsx', 'apps/likapcs-server/src/cli.ts', 'scripts/**'],
     rules: { 'no-console': 'off' },
+  },
+  // The phone's offline worker runs in the browser service-worker scope.
+  {
+    files: ['apps/likapcs-phone/public/sw.js'],
+    languageOptions: { globals: { ...globals.serviceworker } },
   },
   // likalivepcs (Android): the screens are one plain browser script inside the APK, and the
   // checks are command-line scripts that report on the console.

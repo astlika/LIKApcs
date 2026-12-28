@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BarChart3,
   ChevronLeft,
@@ -40,7 +40,7 @@ import {
 } from 'lucide-react';
 import {
   PERMISSIONS,
-  type CashStatusResponse,
+  type CashStatusBrief,
   type DebtsOverview,
   type HealthResponse,
   type PermissionCode,
@@ -48,6 +48,7 @@ import {
 } from '@likapcs/shared';
 import { api } from '../../lib/api';
 import { storage } from '../../lib/storage';
+import { backfillThumbs } from '../../lib/thumbs';
 import { useAdminSocket } from '../../lib/ws';
 import { publishLiveStatus } from '../../lib/live-status';
 import { flushOfflineQueue, getOfflineSnapshot } from '../../lib/offline-sales';
@@ -60,6 +61,7 @@ import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { CommandPalette } from './CommandPalette';
 import { LIKA_WEBSITE_URL } from '../../lib/desktop';
 import { RequestsBell } from '../requests/requests';
+import { AwaitingBillSignal } from '../sessions/AwaitingPayment';
 import { LiveSaleNotifier } from '../live/LiveSaleNotifier';
 import { ReservationAlerts } from '../stations/ReservationAlerts';
 import { usePendingOrders } from '../orders/orders';
@@ -126,6 +128,13 @@ export function AppShell() {
     refetchInterval: 15_000,
     retry: false,
   });
+  const commercialStatus = useQuery({
+    queryKey: ['commercial-status'],
+    queryFn: () => api<{ enabled: boolean; authorized: boolean }>('/system/commercial-status'),
+    enabled: Boolean(user),
+    refetchInterval: 5_000,
+    retry: false,
+  });
   const pendingDevices = useQuery({
     queryKey: ['devices', 'pending'],
     queryFn: () => api<StationDeviceSummary[]>('/devices', { query: { status: 'pending' } }),
@@ -141,12 +150,27 @@ export function AppShell() {
     enabled: can(PERMISSIONS.CUSTOMERS_VIEW),
     refetchInterval: 60_000,
   });
+  // 0.37.0: only "is a shift open?" — the full status carries every movement of the shift
+  // (hundreds of kB on a busy day) and this is asked every half minute and after every sale.
   const cashStatus = useQuery({
-    queryKey: ['cash', 'status'],
-    queryFn: () => api<CashStatusResponse>('/cash/status'),
+    queryKey: ['cash', 'status', 'brief'],
+    queryFn: () => api<CashStatusBrief>('/cash/status', { query: { brief: true } }),
     enabled: can(PERMISSIONS.CASH_VIEW),
     refetchInterval: 30_000,
   });
+  // 0.37.0: small copies of the product pictures, for the tiles (see lib/thumbs). Made in the
+  // background: a while after start-up, then now and then for pictures that arrived since.
+  const queryClient = useQueryClient();
+  const canManageProducts = can(PERMISSIONS.PRODUCTS_MANAGE);
+  useEffect(() => {
+    if (!canManageProducts) return;
+    const first = window.setTimeout(() => void backfillThumbs(queryClient), 15_000);
+    const later = window.setInterval(() => void backfillThumbs(queryClient), 10 * 60_000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(later);
+    };
+  }, [canManageProducts, queryClient]);
 
   // F9 flips between the two operational screens from anywhere (the POS draft survives the trip,
   // see PosCartProvider). Only offered to users who may open both.
@@ -462,6 +486,7 @@ export function AppShell() {
             <Search size={15} /> {t('topbar.search')} <Kbd>{t('topbar.searchHint')}</Kbd>
           </Button>
           <RequestsBell />
+          <AwaitingBillSignal />
           <LiveSaleNotifier />
           <ReservationAlerts />
 
@@ -602,6 +627,19 @@ export function AppShell() {
           </div>
         </header>
         <main className={`content ${location.pathname === '/pos' ? 'content--flush' : ''}`}>
+          {commercialStatus.data?.enabled && !commercialStatus.data.authorized && (
+            <div
+              role="alert"
+              style={{
+                padding: '12px 16px',
+                background: '#7f1d1d',
+                color: '#fff',
+                fontWeight: 700,
+              }}
+            >
+              Internet Connection Required
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

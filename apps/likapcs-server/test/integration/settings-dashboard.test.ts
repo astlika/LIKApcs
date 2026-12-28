@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { DashboardSummary, LoginResponse, SettingsMap } from '@likapcs/shared';
-import { authHeader, createTestContext, runSetup, type TestContext } from '../helpers.js';
+import {
+  DEFAULT_DEBT_REMINDER,
+  type DashboardSummary,
+  type LoginResponse,
+  type SettingsMap,
+} from '@likapcs/shared';
+import { authHeader, createTestContext, login, runSetup, type TestContext } from '../helpers.js';
 
 describe('settings and dashboard', () => {
   let ctx: TestContext;
@@ -21,6 +26,189 @@ describe('settings and dashboard', () => {
     expect(body['business.name']).toBe('Neon Arena');
     expect(body['locale.currency']).toBe('EUR');
     expect(body).not.toHaveProperty('security.session_hours');
+  });
+
+  it('preserves older session ad settings and fills the new layout defaults', async () => {
+    const legacy = {
+      enabled: true,
+      size: 'large',
+      seconds: 12,
+      background: 'dark',
+      showName: true,
+      showPrice: true,
+    };
+    await ctx.pool.query("UPDATE settings SET value = $1::jsonb WHERE key = 'client.session_ad'", [
+      JSON.stringify(legacy),
+    ]);
+    ctx.app.services.settings.invalidate();
+    const read = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/v1/settings',
+      headers: authHeader(owner.token),
+    });
+    expect(read.statusCode).toBe(200);
+    expect(read.json()['client.session_ad']).toMatchObject({
+      ...legacy,
+      width: 270,
+      imageFit: 'contain',
+      imageShape: 'rectangle',
+    });
+    const saved = await ctx.app.inject({
+      method: 'PATCH',
+      url: '/api/v1/settings',
+      headers: authHeader(owner.token),
+      payload: {
+        'client.session_ad': {
+          ...read.json()['client.session_ad'],
+          width: 330,
+          imageShape: 'square',
+          imageFit: 'cover',
+        },
+      },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()['client.session_ad']).toMatchObject({
+      width: 330,
+      imageShape: 'square',
+      imageFit: 'cover',
+    });
+  });
+
+  it('persists and validates a free widget position, including resetting to a corner', async () => {
+    const patch = (value: unknown) =>
+      ctx.app.inject({
+        method: 'PATCH',
+        url: '/api/v1/settings',
+        headers: authHeader(owner.token),
+        payload: { 'client.widget_custom_position': value },
+      });
+    expect((await patch({ x: 0.25, y: 0.75 })).statusCode).toBe(200);
+    const read = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/v1/settings',
+      headers: authHeader(owner.token),
+    });
+    expect(read.json()['client.widget_custom_position']).toEqual({ x: 0.25, y: 0.75 });
+    expect((await patch({ x: 1.5, y: 0 })).statusCode).toBe(400);
+    expect((await patch(null)).statusCode).toBe(200);
+  });
+
+  it('keeps debt reminders private, validates and saves staff preferences', async () => {
+    const config = { ...DEFAULT_DEBT_REMINDER, stations: true, daysBefore: 5 };
+    const publicSettings = await ctx.app.inject({ method: 'GET', url: '/api/v1/settings/public' });
+    expect(publicSettings.json()).not.toHaveProperty('debt.reminder');
+    const anonymous = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/v1/debts/reminder-settings',
+    });
+    expect(anonymous.statusCode).toBe(401);
+    for (const role of ['cashier', 'inventory']) {
+      const created = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/v1/users',
+        headers: authHeader(owner.token),
+        payload: {
+          username: `reminder_${role}`,
+          password: 'Reminder123!',
+          fullName: `Reminder ${role}`,
+          roles: [role],
+          mustChangePassword: false,
+        },
+      });
+      expect(created.statusCode).toBe(201);
+      const user = await login(ctx.app, `reminder_${role}`, 'Reminder123!');
+      const result = await ctx.app.inject({
+        method: 'GET',
+        url: '/api/v1/debts/reminder-settings',
+        headers: authHeader(user.token),
+      });
+      expect(result.statusCode).toBe(role === 'cashier' ? 200 : 403);
+    }
+
+    const saved = await ctx.app.inject({
+      method: 'PATCH',
+      url: '/api/v1/settings',
+      headers: authHeader(owner.token),
+      payload: { 'debt.reminder': config },
+    });
+    expect(saved.statusCode).toBe(200);
+    const read = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/v1/debts/reminder-settings',
+      headers: authHeader(owner.token),
+    });
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).toEqual(config);
+    const invalid = await ctx.app.inject({
+      method: 'PATCH',
+      url: '/api/v1/settings',
+      headers: authHeader(owner.token),
+      payload: { 'debt.reminder': { ...config, daysBefore: -1 } },
+    });
+    expect(invalid.statusCode).toBe(400);
+  });
+
+  it('upgrades existing reminder settings without losing the stored choices', async () => {
+    const old = {
+      stations: true,
+      pos: true,
+      scope: 'all',
+      customerIds: [],
+      order: 'due',
+      daysBefore: 30,
+      showOverdue: true,
+      showName: true,
+      showAmount: true,
+      showDue: true,
+      motion: true,
+      speed: 45,
+      fontSize: 14,
+      color: 'auto',
+    };
+    await ctx.pool.query("UPDATE settings SET value = $1::jsonb WHERE key = 'debt.reminder'", [
+      JSON.stringify(old),
+    ]);
+    ctx.app.services.settings.invalidate();
+    const response = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/v1/debts/reminder-settings',
+      headers: authHeader(owner.token),
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      ...old,
+      direction: 'right',
+      maxItems: 0,
+      pauseOnHover: true,
+    });
+    expect(response.json().cash ?? response.json().pos).toBe(true);
+  });
+
+  it('persists separate validated card designs and exposes them to the phone', async () => {
+    const physical = { template: 'minimal', accent: '#123456' };
+    const phone = { template: 'aurora', accent: '#abcdef' };
+    const saved = await ctx.app.inject({
+      method: 'PATCH',
+      url: '/api/v1/settings',
+      headers: authHeader(owner.token),
+      payload: {
+        'membership.card_physical_design': physical,
+        'membership.card_phone_design': phone,
+      },
+    });
+    expect(saved.statusCode).toBe(200);
+    const publicSettings = (
+      await ctx.app.inject({ method: 'GET', url: '/api/v1/settings/public' })
+    ).json();
+    expect(publicSettings['membership.card_physical_design']).toEqual(physical);
+    expect(publicSettings['membership.card_phone_design']).toEqual(phone);
+    const bad = await ctx.app.inject({
+      method: 'PATCH',
+      url: '/api/v1/settings',
+      headers: authHeader(owner.token),
+      payload: { 'membership.card_phone_design': { template: 'bad', accent: '#ffffff' } },
+    });
+    expect(bad.statusCode).toBe(400);
   });
 
   it('returns the full settings map to authorised users and defaults to EUR / DD.MM.YYYY', async () => {

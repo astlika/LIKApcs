@@ -32,9 +32,16 @@ function rangeOf(preset: Preset): { from: string; to: string } {
   return { from: isoOf(new Date(now.getFullYear(), now.getMonth(), 1)), to: isoOf(now) };
 }
 
-const pct = (bp: number | null | undefined) => (bp === null || bp === undefined ? '—' : `${(bp / 100).toFixed(1)} %`);
+const pct = (bp: number | null | undefined) =>
+  bp === null || bp === undefined ? '—' : `${(bp / 100).toFixed(1)} %`;
 const when = (iso: string) =>
-  new Date(iso).toLocaleString('sq-AL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  new Date(iso).toLocaleString('sq-AL', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 
 /**
  * Live: the server sends "reports.changed" after every sale, refund, drawer movement, expense, debt
@@ -54,7 +61,9 @@ function useReportsLive() {
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       socket = new WebSocket(`${proto}//${window.location.host}/ws/admin`);
       socket.onopen = () =>
-        socket?.send(JSON.stringify({ type: 'admin.hello', token, protocolVersion: PROTOCOL_VERSION }));
+        socket?.send(
+          JSON.stringify({ type: 'admin.hello', token, protocolVersion: PROTOCOL_VERSION }),
+        );
       socket.onmessage = (event) => {
         let message: ServerToAdminMessage;
         try {
@@ -64,7 +73,9 @@ function useReportsLive() {
         }
         if (message.type === 'server.welcome') {
           ping = window.setInterval(
-            () => socket?.readyState === WebSocket.OPEN && socket.send(JSON.stringify({ type: 'admin.ping' })),
+            () =>
+              socket?.readyState === WebSocket.OPEN &&
+              socket.send(JSON.stringify({ type: 'admin.ping' })),
             25_000,
           );
           return;
@@ -93,7 +104,13 @@ function useReportsLive() {
 }
 
 /** Reports for the phone and the tablet: summary, sales, cash book, profit, and staff. Read only. */
-export function Reports({ canProfit, canStaff = false }: { canProfit: boolean; canStaff?: boolean }) {
+export function Reports({
+  canProfit,
+  canStaff = false,
+}: {
+  canProfit: boolean;
+  canStaff?: boolean;
+}) {
   const t = useT();
   useReportsLive();
   const [tab, setTab] = useState<Tab>('summary');
@@ -158,7 +175,13 @@ export function Reports({ canProfit, canStaff = false }: { canProfit: boolean; c
             ['month', 'Këtë muaj'],
           ] as [Preset, string][]
         ).map(([id, label]) => (
-          <button key={id} type="button" className={cx('chip', preset === id && 'chip--on')} aria-pressed={preset === id} onClick={() => pick(id)}>
+          <button
+            key={id}
+            type="button"
+            className={cx('chip', preset === id && 'chip--on')}
+            aria-pressed={preset === id}
+            onClick={() => pick(id)}
+          >
             {label}
           </button>
         ))}
@@ -191,7 +214,14 @@ export function Reports({ canProfit, canStaff = false }: { canProfit: boolean; c
 
       <div className="chips" role="tablist" aria-label="Lloji i raportit">
         {tabs.map((t) => (
-          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={cx('chip', tab === t.id && 'chip--on')} onClick={() => setTab(t.id)}>
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            className={cx('chip', tab === t.id && 'chip--on')}
+            onClick={() => setTab(t.id)}
+          >
             {t.label}
           </button>
         ))}
@@ -210,7 +240,8 @@ type Q<T> = UseQueryResult<T, Error>;
 
 function Wait<T>({ q, children, what }: { q: Q<T>; children: (d: T) => ReactNode; what: string }) {
   if (q.isLoading) return <Loading />;
-  if (q.error || !q.data) return <QueryError message={`${what} nuk u ngarkua.`} onRetry={() => void q.refetch()} />;
+  if (q.error || !q.data)
+    return <QueryError message={`${what} nuk u ngarkua.`} onRetry={() => void q.refetch()} />;
   return children(q.data);
 }
 
@@ -224,7 +255,13 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** A list of amounts with a bar for each row (the largest row is full). */
-function Buckets({ rows, label = (r: ReportBucket) => r.label ?? r.key }: { rows: ReportBucket[]; label?: (r: ReportBucket) => string }) {
+function Buckets({
+  rows,
+  label = (r: ReportBucket) => r.label ?? r.key,
+}: {
+  rows: ReportBucket[];
+  label?: (r: ReportBucket) => string;
+}) {
   if (rows.length === 0) return <p className="muted small">Asnjë e dhënë.</p>;
   const max = Math.max(1, ...rows.map((r) => r.amountCents));
   return (
@@ -277,7 +314,12 @@ function SalesView({ q }: { q: Q<SalesReport> }) {
               <Empty>Nuk ka shitje në këtë periudhë.</Empty>
             ) : (
               <Buckets
-                rows={r.byDay.map((d) => ({ key: d.date, label: shortDate(d.date), count: d.count, amountCents: d.amountCents }))}
+                rows={r.byDay.map((d) => ({
+                  key: d.date,
+                  label: shortDate(d.date),
+                  count: d.count,
+                  amountCents: d.amountCents,
+                }))}
               />
             )}
           </Section>
@@ -291,7 +333,9 @@ function SalesView({ q }: { q: Q<SalesReport> }) {
                   <li key={p.productId} className="kv">
                     <span>
                       {p.name}
-                      <span className="block small muted">{(p.quantityMilli / 1000).toLocaleString('sq-AL')} copë</span>
+                      <span className="block small muted">
+                        {(p.quantityMilli / 1000).toLocaleString('sq-AL')} copë
+                      </span>
                     </span>
                     <strong>{money(p.amountCents)}</strong>
                   </li>
@@ -317,7 +361,9 @@ function SalesView({ q }: { q: Q<SalesReport> }) {
               <div key={s.stationId} className="kv">
                 <span>
                   {s.name}
-                  <span className="block small muted">{duration(s.minutes * 60)} · {s.sessions} sesione</span>
+                  <span className="block small muted">
+                    {duration(s.minutes * 60)} · {s.sessions} sesione
+                  </span>
                 </span>
                 <strong>{money(s.amountCents)}</strong>
               </div>
@@ -372,7 +418,9 @@ function CashView({ q }: { q: Q<CashBookReport> }) {
             </div>
             <div className="kv">
               <span>Diferenca</span>
-              <strong className={r.totals.differenceCents < 0 ? 'text-danger' : undefined}>{money(r.totals.differenceCents)}</strong>
+              <strong className={r.totals.differenceCents < 0 ? 'text-danger' : undefined}>
+                {money(r.totals.differenceCents)}
+              </strong>
             </div>
           </Section>
 
@@ -387,13 +435,24 @@ function CashView({ q }: { q: Q<CashBookReport> }) {
                       {row.shift.registerName} · {when(row.shift.openedAt)}
                       <span className="block small muted">
                         {row.shift.openedBy.name}
-                        {row.shift.status === 'open' ? ' · i hapur' : row.shift.closedAt ? ` · mbyllur ${when(row.shift.closedAt)}` : ''}
+                        {row.shift.status === 'open'
+                          ? ' · i hapur'
+                          : row.shift.closedAt
+                            ? ` · mbyllur ${when(row.shift.closedAt)}`
+                            : ''}
                       </span>
                       <span className="block small muted">
-                        Hapja {money(row.shift.openingCents)} · hyrje {money(row.cashInCents)} · dalje {money(row.cashOutCents)}
+                        Hapja {money(row.shift.openingCents)} · hyrje {money(row.cashInCents)} ·
+                        dalje {money(row.cashOutCents)}
                       </span>
                     </span>
-                    <strong className={row.shift.differenceCents && row.shift.differenceCents < 0 ? 'text-danger' : undefined}>
+                    <strong
+                      className={
+                        row.shift.differenceCents && row.shift.differenceCents < 0
+                          ? 'text-danger'
+                          : undefined
+                      }
+                    >
                       {row.shift.status === 'open' ? 'E hapur' : money(row.shift.differenceCents)}
                     </strong>
                   </li>
@@ -424,7 +483,8 @@ function ProfitView({ q }: { q: Q<ProfitReport> }) {
             <div className="kv">
               <span>Fitimi bruto</span>
               <strong>
-                {money(r.grossProfitCents)} <span className="small muted">({pct(r.grossMarginBp)})</span>
+                {money(r.grossProfitCents)}{' '}
+                <span className="small muted">({pct(r.grossMarginBp)})</span>
               </strong>
             </div>
             <div className="kv">
@@ -438,7 +498,8 @@ function ProfitView({ q }: { q: Q<ProfitReport> }) {
             <div className="kv">
               <span>Fitimi neto</span>
               <strong className={cx(r.netProfitCents < 0 && 'text-danger')}>
-                {money(r.netProfitCents)} <span className="small muted">({pct(r.netMarginBp)})</span>
+                {money(r.netProfitCents)}{' '}
+                <span className="small muted">({pct(r.netMarginBp)})</span>
               </strong>
             </div>
           </Section>
@@ -462,9 +523,12 @@ function ProfitView({ q }: { q: Q<ProfitReport> }) {
             </div>
           </Section>
 
-          {(r.checks.productsWithoutCost > 0 || r.checks.saleLinesWithoutCost > 0 || r.checks.lossesWithoutCost > 0) && (
+          {(r.checks.productsWithoutCost > 0 ||
+            r.checks.saleLinesWithoutCost > 0 ||
+            r.checks.lossesWithoutCost > 0) && (
             <p className="notice notice--warn small">
-              Disa produkte nuk kanë kosto, prandaj raporti mund të jetë i paplotë. Plotësojeni në kompjuter.
+              Disa produkte nuk kanë kosto, prandaj raporti mund të jetë i paplotë. Plotësojeni në
+              kompjuter.
             </p>
           )}
         </>
@@ -474,7 +538,17 @@ function ProfitView({ q }: { q: Q<ProfitReport> }) {
 }
 
 /** CSV downloads for the chosen period. The file has the same numbers as the report on screen. */
-function ExportRow({ from, to, disabled, canProfit }: { from: string; to: string; disabled: boolean; canProfit: boolean }) {
+function ExportRow({
+  from,
+  to,
+  disabled,
+  canProfit,
+}: {
+  from: string;
+  to: string;
+  disabled: boolean;
+  canProfit: boolean;
+}) {
   const notify = useNotify();
   const [busy, setBusy] = useState<string | null>(null);
   const items: { kind: string; label: string }[] = [
@@ -485,7 +559,10 @@ function ExportRow({ from, to, disabled, canProfit }: { from: string; to: string
   const run = async (kind: string) => {
     setBusy(kind);
     try {
-      await downloadFile(`/reports/export?${new URLSearchParams({ kind, from, to }).toString()}`, `${kind}-${from}-${to}.csv`);
+      await downloadFile(
+        `/reports/export?${new URLSearchParams({ kind, from, to }).toString()}`,
+        `${kind}-${from}-${to}.csv`,
+      );
     } catch (err) {
       notify(errorText(err), 'err');
     } finally {
@@ -495,7 +572,13 @@ function ExportRow({ from, to, disabled, canProfit }: { from: string; to: string
   return (
     <div className="chips" role="group" aria-label="Shkarko CSV">
       {items.map((i) => (
-        <button key={i.kind} type="button" className="chip" disabled={disabled || busy !== null} onClick={() => void run(i.kind)}>
+        <button
+          key={i.kind}
+          type="button"
+          className="chip"
+          disabled={disabled || busy !== null}
+          onClick={() => void run(i.kind)}
+        >
           {busy === i.kind ? '…' : `CSV · ${i.label}`}
         </button>
       ))}
@@ -506,7 +589,11 @@ function ExportRow({ from, to, disabled, canProfit }: { from: string; to: string
 const shortDay = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 /** 24-hour clock, as used in Albania and Kosovo. */
 const clock = (iso: string) =>
-  new Date(iso).toLocaleTimeString('sq-AL', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  new Date(iso).toLocaleTimeString('sq-AL', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
 
 /** One page: turnover, profit, expenses and the drawer, then the detail and the day-by-day figures. */
 function SummaryView({ q }: { q: Q<ReportSummary> }) {
@@ -515,11 +602,16 @@ function SummaryView({ q }: { q: Q<ReportSummary> }) {
     <Wait q={q} what={t('Përmbledhja')}>
       {(r) => {
         const max = Math.max(1, ...r.daily.map((d) => d.turnoverCents));
-        const gaps = r.checks.productsWithoutCost + r.checks.saleLinesWithoutCost + r.checks.lossesWithoutCost;
+        const gaps =
+          r.checks.productsWithoutCost + r.checks.saleLinesWithoutCost + r.checks.lossesWithoutCost;
         return (
           <>
             <div className="grid-2">
-              <Stat label={t('Qarkullimi (me TVSH)')} value={money(r.turnoverCents)} sub={`${r.salesCount} ${t('shitje')}`} />
+              <Stat
+                label={t('Qarkullimi (me TVSH)')}
+                value={money(r.turnoverCents)}
+                sub={`${r.salesCount} ${t('shitje')}`}
+              />
               <Stat
                 label={t('Fitimi neto')}
                 value={money(r.netProfitCents)}
@@ -535,19 +627,52 @@ function SummaryView({ q }: { q: Q<ReportSummary> }) {
               />
             </div>
             {gaps > 0 && (
-              <Notice tone="warn">{t('Disa të dhëna mungojnë (kosto ose humbje pa çmim). Fitimi mund të jetë i pasaktë.')}</Notice>
+              <Notice tone="warn">
+                {t(
+                  'Disa të dhëna mungojnë (kosto ose humbje pa çmim). Fitimi mund të jetë i pasaktë.',
+                )}
+              </Notice>
             )}
             <Section title={t('Detajet')}>
               <ul className="kv-list">
-                <li className="kv"><span>{t('Vlera pa TVSH')}</span><strong>{money(r.revenueCents)}</strong></li>
-                <li className="kv"><span>{t('TVSH')}</span><strong>{money(r.vatCents)}</strong></li>
-                <li className="kv"><span>{t('Kostoja e mallit')}</span><strong>{money(r.costOfSalesCents)}</strong></li>
-                <li className="kv"><span>{t('Fitimi bruto')}</span><strong>{money(r.grossProfitCents)} · {pct(r.grossMarginBp)}</strong></li>
-                <li className="kv"><span>{t('Humbje stoku')}</span><strong>{money(r.stockLossCents)}</strong></li>
-                <li className="kv"><span>{t('Kthime')}</span><strong>{money(r.refundedCents)}</strong></li>
-                <li className="kv"><span>{t('Mesatarja e shitjes')}</span><strong>{money(r.averageSaleCents)}</strong></li>
-                <li className="kv"><span>{t('Arka: hyrje')}</span><strong>{money(r.cash.inCents)}</strong></li>
-                <li className="kv"><span>{t('Arka: dalje')}</span><strong>{money(r.cash.outCents)}</strong></li>
+                <li className="kv">
+                  <span>{t('Vlera pa TVSH')}</span>
+                  <strong>{money(r.revenueCents)}</strong>
+                </li>
+                <li className="kv">
+                  <span>{t('TVSH')}</span>
+                  <strong>{money(r.vatCents)}</strong>
+                </li>
+                <li className="kv">
+                  <span>{t('Kostoja e mallit')}</span>
+                  <strong>{money(r.costOfSalesCents)}</strong>
+                </li>
+                <li className="kv">
+                  <span>{t('Fitimi bruto')}</span>
+                  <strong>
+                    {money(r.grossProfitCents)} · {pct(r.grossMarginBp)}
+                  </strong>
+                </li>
+                <li className="kv">
+                  <span>{t('Humbje stoku')}</span>
+                  <strong>{money(r.stockLossCents)}</strong>
+                </li>
+                <li className="kv">
+                  <span>{t('Kthime')}</span>
+                  <strong>{money(r.refundedCents)}</strong>
+                </li>
+                <li className="kv">
+                  <span>{t('Mesatarja e shitjes')}</span>
+                  <strong>{money(r.averageSaleCents)}</strong>
+                </li>
+                <li className="kv">
+                  <span>{t('Arka: hyrje')}</span>
+                  <strong>{money(r.cash.inCents)}</strong>
+                </li>
+                <li className="kv">
+                  <span>{t('Arka: dalje')}</span>
+                  <strong>{money(r.cash.outCents)}</strong>
+                </li>
               </ul>
             </Section>
             <Section title={t('Sipas ditës')}>
@@ -557,10 +682,15 @@ function SummaryView({ q }: { q: Q<ReportSummary> }) {
                 <ul className="list">
                   {r.daily.map((d) => (
                     <li key={d.date} className="bar-row">
-                      <span>{shortDay(d.date)} · {d.salesCount}</span>
+                      <span>
+                        {shortDay(d.date)} · {d.salesCount}
+                      </span>
                       <strong>{money(d.turnoverCents)}</strong>
                       <span className="bar-row__track" aria-hidden="true">
-                        <span className="bar-row__fill" style={{ width: `${(d.turnoverCents / max) * 100}%` }} />
+                        <span
+                          className="bar-row__fill"
+                          style={{ width: `${(d.turnoverCents / max) * 100}%` }}
+                        />
                       </span>
                     </li>
                   ))}
@@ -594,7 +724,9 @@ function StaffView({ q }: { q: Q<StaffReport> }) {
               ))}
             </div>
           )}
-          {r.staff.length === 0 && <Empty>{t('Nuk ka aktivitet të punonjësve në këtë periudhë.')}</Empty>}
+          {r.staff.length === 0 && (
+            <Empty>{t('Nuk ka aktivitet të punonjësve në këtë periudhë.')}</Empty>
+          )}
           {r.staff.map((p) => (
             <div key={p.userId} className="card stack-sm">
               <div className="row row--between">
@@ -604,8 +736,16 @@ function StaffView({ q }: { q: Q<StaffReport> }) {
                 </span>
               </div>
               <div className="grid-2">
-                <Stat label={t('Orët e punës')} value={duration(p.workedMinutes * 60)} sub={`${p.shiftsCount} ${t('turne')}`} />
-                <Stat label={t('Shitje')} value={money(p.salesCents)} sub={`${p.salesCount} ${t('shitje')}`} />
+                <Stat
+                  label={t('Orët e punës')}
+                  value={duration(p.workedMinutes * 60)}
+                  sub={`${p.shiftsCount} ${t('turne')}`}
+                />
+                <Stat
+                  label={t('Shitje')}
+                  value={money(p.salesCents)}
+                  sub={`${p.salesCount} ${t('shitje')}`}
+                />
                 <Stat
                   label={t('Diferenca e arkës')}
                   value={money(p.cashDifferenceCents)}

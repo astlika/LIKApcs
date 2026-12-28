@@ -359,4 +359,34 @@ describe('per-PC looks, wallpapers and layout presets', () => {
     // pc2 has its own look (widgetStyle 'pill'), so the house theme shows through.
     expect(last?.widgetTheme).toBe('amber');
   });
+  it('stores the keyboard policy per PC, validates it, and pushes only to that PC', async () => {
+    const received = attachFakePc(pc1.id);
+    const other = attachFakePc(pc2.id);
+    const policy = {
+      rules: [
+        { code: 'KeyM', blockAt: 1700000600000 },
+        { code: 'Escape', blockAt: 1700000000000 },
+      ],
+    };
+    expect((await call('GET', `/stations/${pc1.id}/keyboard`)).body).toEqual({ rules: [] });
+    expect((await call('PUT', `/stations/${pc1.id}/keyboard`, policy)).status).toBe(200);
+    expect((await call('GET', `/stations/${pc1.id}/keyboard`)).body).toEqual(policy);
+    expect((await call('GET', `/stations/${pc2.id}/keyboard`)).body).toEqual({ rules: [] });
+    expect(received).toContainEqual({ type: 'server.keyboard', policy });
+    expect(other.filter((m) => m.type === 'server.keyboard')).toHaveLength(0);
+    expect(
+      (await call('PUT', `/stations/${pc1.id}/keyboard`, { rules: [{ code: 'bad', blockAt: 0 }] }))
+        .status,
+    ).toBe(400);
+    expect((await call('GET', `/stations/${randomUUID()}/keyboard`)).status).toBe(404);
+    expect(
+      (
+        await ctx.app.inject({
+          method: 'PUT',
+          url: `/api/v1/stations/${pc1.id}/keyboard`,
+          payload: policy,
+        })
+      ).statusCode,
+    ).toBe(401);
+  });
 });

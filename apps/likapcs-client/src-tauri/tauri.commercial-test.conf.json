@@ -1,0 +1,6 @@
+{
+  "productName": "LIKApcs Client Commercial Test",
+  "identifier": "com.likapcs.commercialtest.client",
+  "bundle": { "createUpdaterArtifacts": false },
+  "plugins": { "updater": { "endpoints": [] } }
+}

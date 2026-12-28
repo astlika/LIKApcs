@@ -4,6 +4,7 @@
  * whose role holds `live.view`.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { WebSocket } from 'ws';
 import type {
   CashShiftDetail,
   CustomerSummary,
@@ -162,7 +163,7 @@ describe('live tracking', () => {
     const hub = new RealtimeHub();
     const make = (perms: string[]) => {
       const send = vi.fn();
-      const socket = { readyState: 1, OPEN: 1, send } as unknown as import('ws').WebSocket;
+      const socket = { readyState: 1, OPEN: 1, send } as unknown as WebSocket;
       hub.attachAdmin({
         socket,
         userId: 'u',
@@ -180,6 +181,10 @@ describe('live tracking', () => {
     expect(withLive).toHaveBeenCalledTimes(1);
     expect(withoutLive).not.toHaveBeenCalled();
     const sent = JSON.parse(withLive.mock.calls[0]![0] as string);
-    expect(sent).toMatchObject({ type: 'server.event', event: 'live.sale', payload: { saleId: 'x' } });
+    expect(sent).toMatchObject({
+      type: 'server.event',
+      event: 'live.sale',
+      payload: { saleId: 'x' },
+    });
   });
 });

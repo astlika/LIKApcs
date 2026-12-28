@@ -1,6 +1,18 @@
 import { z } from 'zod';
+import {
+  memberCardDesignSchema,
+  DEFAULT_PHYSICAL_CARD,
+  DEFAULT_PHONE_CARD,
+} from './member-card-design.js';
 import type { ClientDisplayConfig } from './protocol.js';
 import { validateEndTasks } from './end-tasks.js';
+import {
+  VOICE_CUSTOM_MAX,
+  VOICE_FILE_PATTERN,
+  VOICE_LANGUAGES,
+  VOICE_SLOT_PATTERN,
+  voiceFileUrl,
+} from './voice.js';
 
 /**
  * Application settings stored in the `settings` table (one row per key, JSON value).
@@ -59,6 +71,10 @@ export const CLIENT_WIDGET_STYLES = [
   'glass',
   'neon',
   'ticket',
+  'quiet-detail',
+  'quiet-line',
+  'quiet-clock',
+  'quiet-strip',
 ] as const;
 export const CLIENT_LOCK_TITLES = ['brand', 'station'] as const;
 /** `menu` (0.10.0) = menu board: many products per page as name · dotted line · price. */
@@ -100,8 +116,83 @@ export function adsGridSize(grid: ClientAdsGrid): { cols: number; rows: number }
 export const LANGUAGES = ['en', 'sq'] as const;
 export type Language = (typeof LANGUAGES)[number];
 
+/** Staff-only debt reminder presentation. Customer IDs never appear in public settings. */
+export const debtReminderSchema = z.object({
+  stations: z.boolean(),
+  pos: z.boolean(),
+  scope: z.enum(['all', 'selected', 'except']),
+  customerIds: z
+    .array(z.string().uuid())
+    .max(500)
+    .refine((ids) => new Set(ids).size === ids.length, 'Duplicate customer'),
+  order: z.enum(['due', 'due_latest', 'amount', 'amount_low', 'name', 'name_desc', 'manual']),
+  daysBefore: z.number().int().min(0).max(365),
+  showOverdue: z.boolean(),
+  showName: z.boolean(),
+  showAmount: z.boolean(),
+  showDue: z.boolean(),
+  motion: z.boolean(),
+  speed: z.number().int().min(10).max(180),
+  fontSize: z.number().int().min(12).max(24),
+  color: z.enum(['auto', 'blue', 'neutral', 'custom']),
+  cash: z.boolean().optional(),
+  direction: z.enum(['right', 'left']).default('right'),
+  pauseOnHover: z.boolean().default(true),
+  showDate: z.boolean().default(false),
+  showCode: z.boolean().default(false),
+  showCount: z.boolean().default(false),
+  debtFilter: z.enum(['all', 'overdue', 'today', 'upcoming']).default('all'),
+  minDebtCents: z.number().int().min(0).max(100_000_000).default(0),
+  maxItems: z.number().int().min(0).max(500).default(0),
+  unlimitedDays: z.boolean().default(false),
+  maxOverdueDays: z.number().int().min(0).max(3650).default(0),
+  refreshSeconds: z.number().int().min(10).max(300).default(15),
+  style: z.enum(['subtle', 'outline', 'transparent']).default('outline'),
+  textWeight: z.enum(['normal', 'bold']).default('bold'),
+  customColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .default('#2563eb'),
+  separator: z.enum(['dot', 'line', 'space']).default('dot'),
+});
+export type DebtReminderSettings = z.infer<typeof debtReminderSchema>;
+export const DEFAULT_DEBT_REMINDER: DebtReminderSettings = {
+  stations: false,
+  pos: false,
+  scope: 'all',
+  customerIds: [],
+  order: 'due',
+  daysBefore: 30,
+  showOverdue: true,
+  showName: true,
+  showAmount: true,
+  showDue: true,
+  motion: true,
+  speed: 45,
+  fontSize: 14,
+  color: 'auto',
+  direction: 'right',
+  pauseOnHover: true,
+  showDate: false,
+  showCode: false,
+  showCount: false,
+  debtFilter: 'all',
+  minDebtCents: 0,
+  maxItems: 0,
+  unlimitedDays: false,
+  maxOverdueDays: 0,
+  refreshSeconds: 15,
+  style: 'outline',
+  textWeight: 'bold',
+  customColor: '#2563eb',
+  separator: 'dot',
+};
+
 export const SETTING_SCHEMAS = {
+  'debt.reminder': debtReminderSchema,
   'business.name': z.string().min(1).max(120),
+  'membership.card_physical_design': memberCardDesignSchema,
+  'membership.card_phone_design': memberCardDesignSchema,
   // Extra addresses of this server typed by staff (e.g. Tailscale IPv4/IPv6 or MagicDNS names).
   // Shown in Backups › Server and network; not public.
   'network.remote_addresses': z.array(z.string().min(1).max(253)).max(20),
@@ -199,6 +290,11 @@ export const SETTING_SCHEMAS = {
   'client.widget_size': z.enum(CLIENT_WIDGET_SIZES),
   /** Countdown widget: which corner of the screen. */
   'client.widget_position': z.enum(CLIENT_WIDGET_POSITIONS),
+  /** Normalized location within the available work area, or null to use a preset corner. */
+  'client.widget_custom_position': z
+    .object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) })
+    .strict()
+    .nullable(),
   /** `minimal` = one line like "PC1 · 23 min"; `detailed` = timer, ends-at, paid / owed. */
   'client.widget_style': z.enum(CLIENT_WIDGET_STYLES),
   'client.widget_theme': z.enum(CLIENT_WIDGET_THEMES),
@@ -208,9 +304,71 @@ export const SETTING_SCHEMAS = {
   'client.widget_hide_in_games': z.boolean(),
   /** The Windows keys do nothing while a Steam game runs in front (so a press cannot close it). */
   'client.block_win_in_games': z.boolean(),
+  /** 0.35.0: spoken time warnings on the PC ("Edhe 5 minuta"), see voice.ts. */
+  'client.voice_enabled': z.boolean(),
+  'client.voice_language': z.enum(VOICE_LANGUAGES),
+  /** 0–100; 0 is silence. */
+  'client.voice_volume': z.number().int().min(0).max(100),
+  /** A short attention chime before the voice. */
+  'client.voice_chime': z.boolean(),
+  /** slot (`5`, `1`, `up` …) → the owner's own recording; written by the upload routes. */
+  'client.voice_custom': z
+    .record(
+      z.string().regex(VOICE_SLOT_PATTERN),
+      z.object({ file: z.string().regex(VOICE_FILE_PATTERN), name: z.string().max(120) }),
+    )
+    .refine((v) => Object.keys(v).length <= VOICE_CUSTOM_MAX, {
+      message: `At most ${VOICE_CUSTOM_MAX} recordings`,
+    }),
   /** Lock screen title: the brand ("LIKApcs") or the station code ("PC 01"). */
   'client.lock_title': z.enum(CLIENT_LOCK_TITLES),
   /** Lock-screen slideshow of in-stock products with photos. */
+  'client.session_ad': z
+    .object({
+      enabled: z.boolean(),
+      size: z.enum(['small', 'normal', 'large']),
+      seconds: z.number().int().min(3).max(120),
+      background: z.enum(['transparent', 'dark']),
+      showName: z.boolean(),
+      showPrice: z.boolean(),
+      width: z.number().int().min(140).max(480).default(200),
+      imageHeight: z.number().int().min(50).max(320).default(115),
+      imageWidth: z.number().int().min(40).max(100).default(85),
+      imageShape: z.enum(['square', 'rectangle']).default('rectangle'),
+      imageFit: z.enum(['contain', 'cover']).default('contain'),
+      nameSize: z.number().int().min(10).max(26).default(14),
+      priceSize: z.number().int().min(12).max(36).default(22),
+      oldPriceSize: z.number().int().min(10).max(26).default(14),
+      discountSize: z.number().int().min(10).max(26).default(14),
+      alignment: z.enum(['left', 'center', 'right']).default('center'),
+      position: z
+        .enum([
+          'top-left',
+          'top-center',
+          'top-right',
+          'center-left',
+          'center-right',
+          'bottom-left',
+          'bottom-center',
+          'bottom-right',
+        ])
+        .default('center-right'),
+      showOldPrice: z.boolean().default(true),
+      showDiscount: z.boolean().default(true),
+      textColor: z
+        .string()
+        .regex(/^#[0-9a-fA-F]{6}$/)
+        .default('#ffffff'),
+      priceColor: z
+        .string()
+        .regex(/^#[0-9a-fA-F]{6}$/)
+        .default('#ffffff'),
+      discountColor: z
+        .string()
+        .regex(/^#[0-9a-fA-F]{6}$/)
+        .default('#ffdc55'),
+    })
+    .strict(),
   'client.ads_enabled': z.boolean(),
   /** `card` one product at a time; `full` edge-to-edge photo; `grid` a classic box of several. */
   'client.ads_layout': z.enum(CLIENT_ADS_LAYOUTS),
@@ -256,6 +414,10 @@ export const SETTING_SCHEMAS = {
   'pos.auto_finish_seconds': z.number().int().min(0).max(60),
   /** Offer card as a payment method. Off: every payment choice in the app is cash only. */
   'pos.card_payments': z.boolean(),
+  'pos.quick_products': z
+    .array(z.string().uuid())
+    .max(12)
+    .refine((ids) => new Set(ids).size === ids.length, 'Duplicate product'),
   /** Offer "pay later" (customer debt with a due date) in POS and session bills. */
   /** Pre-filled due date for a new debt: today + this many days. */
   'pos.credit_default_days': z.number().int().min(0).max(365),
@@ -267,6 +429,11 @@ export const SETTING_SCHEMAS = {
   'pos.time_items': z.boolean(),
   /** Off by default: pay-later sales can be split into installments. */
   'pos.installments': z.boolean(),
+  /**
+   * 0.36.0: the internet packages on the quick bar at the bottom of the POS and of the Stations
+   * page (product ids, at most `INTERNET_BAR_MAX`). Empty = the first packages by themselves.
+   */
+  'pos.internet_bar': z.array(z.string().uuid()).max(4),
 
   /** Default payment term for invoices (0 = due on issue). */
   'printing.invoice_due_days': z.number().int().min(0).max(365),
@@ -300,6 +467,8 @@ export type SettingsMap = { [K in SettingKey]: z.infer<(typeof SETTING_SCHEMAS)[
 
 export const SETTING_DEFAULTS: SettingsMap = {
   'business.name': 'LIKApcs Gaming Station',
+  'membership.card_physical_design': DEFAULT_PHYSICAL_CARD,
+  'membership.card_phone_design': DEFAULT_PHONE_CARD,
   'network.remote_addresses': [],
   'business.legal_name': '',
   'business.address': '',
@@ -350,12 +519,44 @@ export const SETTING_DEFAULTS: SettingsMap = {
 
   'client.widget_size': 'normal',
   'client.widget_position': 'top-right',
+  'client.widget_custom_position': null,
   'client.widget_style': 'detailed',
   'client.widget_theme': 'indigo',
   'client.widget_show_payment': true,
+  // 0.35.3: on again, as up to 0.34.0. A widget left on the screen cost games in exclusive
+  // fullscreen their screen (they minimized); the voice says the time during a game.
   'client.widget_hide_in_games': true,
   'client.block_win_in_games': true,
+  'client.voice_enabled': true,
+  'client.voice_language': 'sq',
+  'client.voice_volume': 100,
+  'client.voice_chime': true,
+  'client.voice_custom': {},
   'client.lock_title': 'brand',
+  'client.session_ad': {
+    enabled: false,
+    size: 'normal',
+    seconds: 12,
+    background: 'transparent',
+    showName: true,
+    showPrice: true,
+    width: 200,
+    imageHeight: 115,
+    imageWidth: 85,
+    imageShape: 'rectangle',
+    imageFit: 'contain',
+    nameSize: 14,
+    priceSize: 22,
+    oldPriceSize: 14,
+    discountSize: 14,
+    alignment: 'center',
+    position: 'center-right',
+    showOldPrice: true,
+    showDiscount: true,
+    textColor: '#ffffff',
+    priceColor: '#ffffff',
+    discountColor: '#ffdc55',
+  },
   'client.ads_enabled': false,
   'client.ads_layout': 'card',
   'client.ads_transition': 'slide-left',
@@ -383,11 +584,14 @@ export const SETTING_DEFAULTS: SettingsMap = {
   'pos.auto_print_receipt': false,
   'pos.auto_finish_seconds': 5,
   'pos.card_payments': false,
+  'pos.quick_products': [],
   'pos.credit_default_days': 7,
+  'debt.reminder': DEFAULT_DEBT_REMINDER,
   'pos.hide_out_of_stock': true,
   'pos.off_inventory_items': true,
   'pos.time_items': false,
   'pos.installments': true,
+  'pos.internet_bar': [],
 
   'printing.invoice_due_days': 0,
   'printing.invoice_bank_details': '',
@@ -413,12 +617,15 @@ export const SETTING_KEYS = Object.keys(SETTING_SCHEMAS) as SettingKey[];
 /** Keys readable without authentication (login screen branding, client welcome screen). */
 export const PUBLIC_SETTING_KEYS: readonly SettingKey[] = [
   'business.name',
+  'membership.card_physical_design',
+  'membership.card_phone_design',
   'locale.default_language',
   'locale.currency',
   'locale.timezone',
   'stations.client_welcome_message',
   // Which payment methods the app offers; every cashier needs it before any sale exists.
   'pos.card_payments',
+  'pos.quick_products',
   'pos.credit_default_days',
   // Orders from the PCs: the bell pre-selects the settlement; every station operator needs it.
   'orders.enabled',
@@ -430,12 +637,14 @@ export const PUBLIC_SETTING_KEYS: readonly SettingKey[] = [
   // Client screen: the Admin previews them; the client receives them through its own channel.
   'client.widget_size',
   'client.widget_position',
+  'client.widget_custom_position',
   'client.widget_style',
   'client.widget_theme',
   'client.widget_show_payment',
   'client.widget_hide_in_games',
   'client.block_win_in_games',
   'client.lock_title',
+  'client.session_ad',
   'client.ads_enabled',
   'client.ads_layout',
   'client.ads_transition',
@@ -501,12 +710,19 @@ export const CLIENT_DISPLAY_SETTING_KEYS: readonly SettingKey[] = [
   'client.ads_promo_countdown',
   'client.widget_size',
   'client.widget_position',
+  'client.widget_custom_position',
   'client.widget_style',
   'client.widget_theme',
   'client.widget_show_payment',
   'client.widget_hide_in_games',
   'client.block_win_in_games',
+  'client.voice_enabled',
+  'client.voice_language',
+  'client.voice_volume',
+  'client.voice_chime',
+  'client.voice_custom',
   'client.lock_title',
+  'client.session_ad',
   'client.ads_enabled',
   'client.ads_layout',
   'client.ads_transition',
@@ -537,6 +753,7 @@ export function clientDisplayFromSettings(settings: SettingsMap): ClientDisplayC
   return {
     widgetSize: settings['client.widget_size'],
     widgetPosition: settings['client.widget_position'],
+    widgetCustomPosition: settings['client.widget_custom_position'] ?? null,
     widgetStyle: settings['client.widget_style'],
     widgetTheme: settings['client.widget_theme'],
     wallpaperUrl: null,
@@ -544,6 +761,18 @@ export function clientDisplayFromSettings(settings: SettingsMap): ClientDisplayC
     widgetShowPayment: settings['client.widget_show_payment'],
     widgetHideInGames: settings['client.widget_hide_in_games'],
     blockWinInGames: settings['client.block_win_in_games'],
+    voice: {
+      enabled: settings['client.voice_enabled'],
+      language: settings['client.voice_language'],
+      volume: settings['client.voice_volume'],
+      chime: settings['client.voice_chime'],
+      custom: Object.fromEntries(
+        Object.entries(settings['client.voice_custom']).map(([slot, clip]) => [
+          slot,
+          voiceFileUrl(clip.file),
+        ]),
+      ),
+    },
     lockTitle: settings['client.lock_title'],
     currency: settings['locale.currency'],
     staffLoginUsername: settings['client.staff_login_username'],
@@ -555,6 +784,7 @@ export function clientDisplayFromSettings(settings: SettingsMap): ClientDisplayC
     ordersNote: settings['orders.allow_note'],
     ordersLocked: settings['orders.enabled'] && settings['orders.locked_screen'],
     wallet: settings['wallet.enabled'],
+    sessionAd: settings['client.session_ad'],
     ads: {
       enabled: settings['client.ads_enabled'],
       layout: settings['client.ads_layout'],

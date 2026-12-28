@@ -1,3 +1,4 @@
+import { DebtReminder } from '../components/debts/DebtReminder';
 /**
  * Cash register ("Arka"): the open shift with its live drawer total, pay-in / pay-out,
  * closing with a counted amount (difference shown before confirming), the movement ledger and
@@ -5,10 +6,12 @@
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import { ArrowDownToLine, ArrowUpFromLine, Lock, LockOpen, Printer, Wallet } from 'lucide-react';
 import {
   PERMISSIONS,
   parseMoneyInput,
+  type DebtsOverview,
   type CashMovementSummary,
   type CashMovementType,
   type CashShiftDetail,
@@ -23,7 +26,10 @@ import { useAuth } from '../state/auth';
 import { useAppSettings } from '../state/app-settings';
 import { useToast } from '../state/toast';
 import { useShiftGuard } from '../state/shift-guard';
+import { useAwaitingPayment } from '../components/sessions/AwaitingPayment';
+import { awaitingAmountCents } from '../lib/pay-all';
 import {
+  Alert,
   Badge,
   Button,
   Card,
@@ -64,12 +70,13 @@ const MOVEMENT_TONE: Record<
 };
 
 export function CashPage() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const fmt = useFormat();
   const { can } = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
   const shiftGuard = useShiftGuard();
+  const navigate = useNavigate();
   const [movementDialog, setMovementDialog] = useState<'deposit' | 'withdrawal' | null>(null);
   const [closing, setClosing] = useState(false);
   const [historyStatus, setHistoryStatus] = useState<'' | 'open' | 'closed'>('');
@@ -103,6 +110,14 @@ export function CashPage() {
     void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
   };
 
+  // These are current outstanding balances, not amounts earned or created in this shift.
+  const waiting = useAwaitingPayment(can(PERMISSIONS.STATIONS_VIEW));
+  const debtOverview = useQuery({
+    queryKey: ['debts', 'overview'],
+    queryFn: () => api<DebtsOverview>('/debts/overview'),
+    enabled: can(PERMISSIONS.CUSTOMERS_VIEW),
+    refetchInterval: 30_000,
+  });
   const current = status.data?.current ?? null;
   const warnCents = status.data?.differenceWarningCents ?? 500;
   const canOpenClose = can(PERMISSIONS.CASH_OPEN_CLOSE);
@@ -110,6 +125,7 @@ export function CashPage() {
 
   return (
     <>
+      <DebtReminder page="cash" />
       <PageHeader
         title={t('cash.title')}
         subtitle={
@@ -182,7 +198,57 @@ export function CashPage() {
               value={`+${fmt.money(current.totals.depositsCents)} / −${fmt.money(current.totals.withdrawalsCents)}`}
             />
           </div>
-          <div className="grid grid--2" style={{ alignItems: 'start' }}>
+          <Card
+            title={language === 'sq' ? 'Përmbledhje për arkëtarin' : 'Cashier overview'}
+            subtitle={
+              language === 'sq'
+                ? 'Shumat e papaguara janë gjendja aktuale, jo domosdoshmërisht të krijuara në këtë ndërrim.'
+                : 'Outstanding amounts are current balances, not necessarily created during this shift.'
+            }
+          >
+            <div className="grid grid--stats">
+              {can(PERMISSIONS.STATIONS_VIEW) && waiting.isSuccess && (
+                <StatTile
+                  label={
+                    language === 'sq' ? 'Fatura PC që presin pagesë' : 'PC bills awaiting payment'
+                  }
+                  value={
+                    waiting.data.total > waiting.data.items.length
+                      ? `${waiting.data.total}`
+                      : fmt.money(
+                          waiting.data.items.reduce(
+                            (sum, session) => sum + awaitingAmountCents(session),
+                            0,
+                          ),
+                        )
+                  }
+                  sub={
+                    waiting.data.total > waiting.data.items.length
+                      ? language === 'sq'
+                        ? 'Më shumë se 50 fatura; hap PC-të për listën.'
+                        : 'More than 50 bills; open stations for the list.'
+                      : language === 'sq'
+                        ? `${waiting.data.total} fatura të përfunduara`
+                        : `${waiting.data.total} ended bills`
+                  }
+                  onClick={() => navigate('/stations')}
+                />
+              )}
+              {can(PERMISSIONS.CUSTOMERS_VIEW) && debtOverview.isSuccess && (
+                <StatTile
+                  label={language === 'sq' ? 'Borxhet e hapura' : 'Open customer debts'}
+                  value={fmt.money(debtOverview.data.openCents)}
+                  sub={
+                    language === 'sq'
+                      ? `${debtOverview.data.overdueCount} me afat të kaluar`
+                      : `${debtOverview.data.overdueCount} overdue`
+                  }
+                  onClick={() => navigate('/debts')}
+                />
+              )}
+            </div>
+          </Card>
+          <div className="grid grid--2" style={{ alignItems: 'start', marginTop: 16 }}>
             <ShiftLedger shift={current} />
             <ShiftBreakdown shift={current} />
           </div>
@@ -622,10 +688,17 @@ function CloseShiftDialog({
   const { t } = useI18n();
   const fmt = useFormat();
   const toast = useToast();
+  const { can } = useAuth();
+  const navigate = useNavigate();
   const [counted, setCounted] = useState('');
   const [notes, setNotes] = useState('');
   const cents = counted.trim() ? parseMoneyInput(counted) : null;
   const expected = shift.totals.expectedCashCents;
+  // 0.36.0: PC bills that still wait are named before the drawer is closed — they are money
+  // that has not reached it yet.
+  const waiting = useAwaitingPayment(can(PERMISSIONS.STATIONS_VIEW));
+  const openBills = waiting.data?.items ?? [];
+  const openBillsCents = openBills.reduce((acc, s) => acc + awaitingAmountCents(s), 0);
   const difference = cents === null ? null : cents - expected;
   const mutation = useMutation({
     mutationFn: () =>
@@ -666,6 +739,26 @@ function CloseShiftDialog({
           if (cents !== null && !mutation.isPending) mutation.mutate();
         }}
       >
+        {openBills.length > 0 && (
+          <Alert tone="warning">
+            <strong data-testid="close-open-bills">
+              {t('cash.openBills', { n: openBills.length, amount: fmt.money(openBillsCents) })}
+            </strong>
+            <div style={{ fontSize: 12, marginTop: 2 }}>{t('cash.openBillsHint')}</div>
+            <div style={{ marginTop: 6 }}>
+              <Button
+                size="sm"
+                type="button"
+                onClick={() => {
+                  onClose();
+                  navigate('/stations');
+                }}
+              >
+                {t('cash.openBillsGo')}
+              </Button>
+            </div>
+          </Alert>
+        )}
         <div className="row row--between">
           <span className="muted">{t('cash.expectedCash')}</span>
           <strong className="num">{fmt.money(expected)}</strong>

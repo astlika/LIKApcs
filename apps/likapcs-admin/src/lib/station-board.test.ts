@@ -69,7 +69,10 @@ describe('boardStateOf: the priority of the states', () => {
   });
 
   it('shows a waiting payment; an idle PC is never "debt" (0.33.4)', () => {
-    const awaiting = pc({ awaitingPayment: { count: 1, amountCents: 450 }, debt: { cents: 900, customerName: 'X' } });
+    const awaiting = pc({
+      awaitingPayment: { count: 1, amountCents: 450 },
+      debt: { cents: 900, customerName: 'X' },
+    });
     expect(boardStateOf(awaiting, null)).toBe('awaiting');
     // Even if an older server still sent a debt for an idle PC, the card stays free.
     expect(boardStateOf(pc({ debt: { cents: 350, customerName: 'Besnik' } }), null)).toBe('free');
@@ -79,7 +82,9 @@ describe('boardStateOf: the priority of the states', () => {
     const reservation = { reservationId: 'r', customerName: 'Ardit' };
     expect(boardStateOf(pc({ reservation }), null)).toBe('free');
     expect(boardStateOf(pc({ status: 'offline', reservation }), null)).toBe('offline');
-    expect(boardStateOf(pc({ status: 'occupied', activeSession: session(), reservation }), null)).toBe('active');
+    expect(
+      boardStateOf(pc({ status: 'occupied', activeSession: session(), reservation }), null),
+    ).toBe('active');
   });
 
   it('reads a disabled PC as disabled, and a free one as free', () => {
@@ -90,7 +95,11 @@ describe('boardStateOf: the priority of the states', () => {
 
 describe('describeStation', () => {
   it('names the PC after the session: the typed name first, then the customer, and nothing when idle', () => {
-    const typed = describeStation(pc({ status: 'occupied', activeSession: session({ pcLabel: 'Turneu 1' }) }), 0, 0);
+    const typed = describeStation(
+      pc({ status: 'occupied', activeSession: session({ pcLabel: 'Turneu 1' }) }),
+      0,
+      0,
+    );
     expect(typed.pcName).toBe('Turneu 1');
     const customer = describeStation(pc({ status: 'occupied', activeSession: session() }), 0, 0);
     expect(customer.pcName).toBe('Besa');
@@ -132,7 +141,11 @@ describe('describeStation', () => {
     expect(idle.customerName).toBeNull();
     expect(idle.debtCustomerName).toBeNull();
     const walkIn = describeStation(
-      pc({ status: 'occupied', activeSession: { ...session(), customerName: null, pcLabel: null }, reservation }),
+      pc({
+        status: 'occupied',
+        activeSession: { ...session(), customerName: null, pcLabel: null },
+        reservation,
+      }),
       0,
       Date.parse('2026-10-09T18:00:01.000Z'),
     );
@@ -164,7 +177,12 @@ describe('boardStats', () => {
       pc({ id: 'd', debt: { cents: 100, customerName: 'X' } }),
       pc({ id: 'e', reservation: { reservationId: 'r' } }),
       pc({ id: 'f', status: 'offline' }),
-      pc({ id: 'g', status: 'occupied', activeSession: session(), debt: { cents: 250, customerName: 'Besa' } }),
+      pc({
+        id: 'g',
+        status: 'occupied',
+        activeSession: session(),
+        debt: { cents: 250, customerName: 'Besa' },
+      }),
     ];
     const stats = boardStats(stations, {
       revenue: { totalCents: 4200, productSalesCents: 0, gamingCents: 0, refundsCents: 0 },
@@ -212,7 +230,12 @@ describe('groupByStart and the short line', () => {
       Date.parse('2026-10-09T15:00:00.000Z'),
       Date.parse('2026-10-09T15:00:00.000Z'),
     );
-    expect(shortLineParts(running, labels, money)).toEqual(['Active', '1h34m', 'Coca Cola', '4.50€']);
+    expect(shortLineParts(running, labels, money)).toEqual([
+      'Active',
+      '1h34m',
+      'Coca Cola',
+      '4.50€',
+    ]);
 
     const awaiting = describeStation(pc({ awaitingPayment: { count: 1, amountCents: 350 } }), 0, 0);
     expect(shortLineParts(awaiting, labels, money)).toEqual(['Awaiting', '3.50€']);

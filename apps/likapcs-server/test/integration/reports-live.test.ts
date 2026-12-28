@@ -5,7 +5,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { CashShiftDetail, LoginResponse, ProductSummary } from '@likapcs/shared';
 import { PROTOCOL_VERSION } from '@likapcs/shared';
-import { authHeader, createTestContext, openSocket, runSetup, type TestContext } from '../helpers.js';
+import {
+  authHeader,
+  createTestContext,
+  openSocket,
+  runSetup,
+  type TestContext,
+} from '../helpers.js';
 
 describe('live reports event', () => {
   let ctx: TestContext;
@@ -48,7 +54,9 @@ describe('live reports event', () => {
       expect(welcome.type).toBe('server.welcome');
 
       // A read: nothing for the reports to refresh.
-      expect((await call('GET', '/reports/summary?from=2000-01-01&to=2000-01-01')).statusCode).toBe(200);
+      expect((await call('GET', '/reports/summary?from=2000-01-01&to=2000-01-01')).statusCode).toBe(
+        200,
+      );
 
       const sale = await call('POST', '/sales', {
         items: [{ productId: cola.id, quantityMilli: 1000 }],

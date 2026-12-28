@@ -22,12 +22,18 @@ The agent installed on every customer gaming PC (Windows; Linux/macOS only for d
   on the PC.
 - Updates are downloaded from GitHub Releases and verified with the ed25519 public key compiled into
   the app before installation.
+- **This PC's admin (0.42.1).** A name and password checked on the PC itself (`src/lib/admin-login.ts`:
+  salted PBKDF2 hash in the secret store, five wrong tries shut it for five minutes) open the
+  connection settings from the lock screen without any server, so a PC whose server is gone can be
+  taken off it (“Forget pairing”) and moved. It never unlocks the PC, starts time or closes the
+  client. Every PC starts with the same pair until the owner changes it on that PC; the details and
+  the way back for a forgotten one are in `docs/network-protocol.md` (server pinning).
 
 ## Development
 
 ```bash
 pnpm --filter @likapcs/client dev         # browser mode on http://localhost:1421 against a server on :4700
-pnpm --filter @likapcs/client test        # protocol unit tests
+pnpm --filter @likapcs/client test        # unit tests: protocol, the agent's pairing (mocked network), admin sign-in
 pnpm --filter @likapcs/client tauri dev   # native window (needs Rust)
 ```
 

@@ -3,6 +3,7 @@ import { ImageIcon, Link2, Trash2, Upload } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { fileUrl } from '../../lib/api';
 import { isSupportedImage, prepareProductImage } from '../../lib/images';
+import { removePlainBackground } from '../../lib/remove-background';
 import { Button, Input } from '../ui/primitives';
 
 /** What the dialog should do with the picture when the product is saved. */
@@ -33,6 +34,10 @@ export function ProductImageField({
   const [linkOpen, setLinkOpen] = useState(pending?.kind === 'link');
   const [link, setLink] = useState(pending?.kind === 'link' ? pending.url : '');
   const [error, setError] = useState<string | null>(null);
+  const [cutout, setCutout] = useState<string | null>(null);
+  const [cutoutError, setCutoutError] = useState<string | null>(null);
+  const [cutoutBusy, setCutoutBusy] = useState(false);
+  const generation = useRef(0);
 
   // Release object URLs of previews we no longer show.
   const lastPreview = useRef<string | null>(null);
@@ -57,6 +62,58 @@ export function ProductImageField({
         : pending?.kind === 'link'
           ? pending.url
           : fileUrl(currentUrl);
+
+  useEffect(() => {
+    generation.current += 1;
+    setCutout(null);
+    setCutoutError(null);
+    setCutoutBusy(false);
+    return () => {
+      generation.current += 1;
+    };
+  }, [preview]);
+  useEffect(
+    () => () => {
+      if (cutout) URL.revokeObjectURL(cutout);
+    },
+    [cutout],
+  );
+
+  // An intentionally simple, local edge-colour tool, not AI. The original is never changed.
+  const makeCutout = async () => {
+    if (!preview) return;
+    const job = ++generation.current;
+    setCutoutBusy(true);
+    setCutoutError(null);
+    try {
+      const response = await fetch(preview);
+      if (!response.ok) throw new Error('image');
+      const blob = await response.blob();
+      if (blob.size > 12 * 1024 * 1024 || blob.type === 'image/gif') throw new Error('image');
+      const bitmap = await createImageBitmap(blob);
+      const scale = Math.min(1, 1000 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        bitmap.close();
+        throw new Error('image');
+      }
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      data.data.set(removePlainBackground(data.data, canvas.width, canvas.height));
+      ctx.putImageData(data, 0, 0);
+      const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!png) throw new Error('image');
+      if (generation.current === job) setCutout(URL.createObjectURL(png));
+    } catch {
+      if (generation.current === job) setCutoutError(t('products.backgroundError'));
+    } finally {
+      if (generation.current === job) setCutoutBusy(false);
+    }
+  };
 
   const pickFile = async (file: File | undefined) => {
     setError(null);
@@ -107,6 +164,11 @@ export function ProductImageField({
           <Button size="sm" disabled={disabled} onClick={() => setLinkOpen((v) => !v)}>
             <Link2 size={14} /> {t('products.imageFromLink')}
           </Button>
+          {preview && (
+            <Button size="sm" disabled={disabled || cutoutBusy} onClick={() => void makeCutout()}>
+              {t('products.backgroundTry')}
+            </Button>
+          )}
           {(preview || currentUrl) && pending?.kind !== 'remove' && (
             <Button
               size="sm"
@@ -122,6 +184,36 @@ export function ProductImageField({
             </Button>
           )}
         </div>
+        {cutout && (
+          <div className="stack" style={{ gap: 6 }}>
+            <div className="faint" style={{ fontSize: 12 }}>
+              {t('products.backgroundHint')}
+            </div>
+            <img
+              src={cutout}
+              alt={t('products.backgroundPreview')}
+              style={{
+                maxWidth: 150,
+                maxHeight: 130,
+                objectFit: 'contain',
+                background: 'repeating-conic-gradient(#ccc 0% 25%, #fff 0% 50%) 0 0 / 16px 16px',
+              }}
+            />
+            <div className="row" style={{ gap: 8 }}>
+              <a className="btn btn--sm" href={cutout} download="product-transparent.png">
+                {t('products.backgroundDownload')}
+              </a>
+              <Button size="sm" onClick={() => setCutout(null)}>
+                {t('common.close')}
+              </Button>
+            </div>
+          </div>
+        )}
+        {cutoutError && (
+          <div className="text-danger" style={{ fontSize: 12 }}>
+            {cutoutError}
+          </div>
+        )}
         {linkOpen && (
           <div className="row" style={{ gap: 8 }}>
             <Input
@@ -162,17 +254,22 @@ export function ProductImageField({
   );
 }
 
-/** Small rounded thumbnail used in lists; falls back to a neutral placeholder. */
+/**
+ * Small rounded thumbnail used in lists; falls back to a neutral placeholder.
+ * `thumb` (0.37.0): the small copy of the picture, shown instead of the full one when it exists.
+ */
 export function ProductThumb({
   url,
+  thumb,
   size = 36,
   name,
 }: {
   url: string | null;
+  thumb?: string | null;
   size?: number;
   name?: string;
 }) {
-  const src = fileUrl(url);
+  const src = fileUrl(thumb ?? url);
   return (
     <span
       className="product-thumb"
@@ -180,7 +277,11 @@ export function ProductThumb({
       role={src ? 'img' : undefined}
       aria-label={src ? name : undefined}
     >
-      {src ? <img src={src} alt="" loading="lazy" /> : <ImageIcon size={Math.round(size * 0.45)} />}
+      {src ? (
+        <img src={src} alt="" loading="lazy" decoding="async" />
+      ) : (
+        <ImageIcon size={Math.round(size * 0.45)} />
+      )}
     </span>
   );
 }

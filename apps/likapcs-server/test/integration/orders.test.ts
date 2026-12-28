@@ -301,6 +301,54 @@ describe('orders from the PC + customer pause / resume', () => {
     await call(owner.token, 'PATCH', '/settings', { 'orders.locked_screen': true });
   });
 
+  it('a scheduled product discount is shown on the PC and the order keeps its agreed price', async () => {
+    const created = await call<{ id: string }>(owner.token, 'POST', '/discounts', {
+      productId: chips.id,
+      priceCents: 75,
+      allowOnCredit: false,
+      startsAt: new Date(Date.now() - 60_000).toISOString(),
+      endsAt: new Date(Date.now() + 600_000).toISOString(),
+    });
+    expect(created.status).toBe(201);
+    expect((await menu()).body.items.find((item) => item.productId === chips.id)).toMatchObject({
+      priceCents: 75,
+      oldPriceCents: 100,
+    });
+    const stale = await order({
+      items: [{ productId: chips.id, quantity: 1, expectedPriceCents: 100 }],
+    });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error?.code).toBe('price_changed');
+    const sessionId = (await stationNow()).activeSession!.id;
+    const staleDesk = await call(owner.token, 'POST', `/sessions/${sessionId}/orders`, {
+      items: [{ productId: chips.id, quantity: 1, expectedPriceCents: 100 }],
+    });
+    expect(staleDesk.status).toBe(409);
+    const sent = await order({
+      items: [{ productId: chips.id, quantity: 1, expectedPriceCents: 75 }],
+    });
+    expect(sent.status).toBe(201);
+    expect(sent.body.totalCents).toBe(75);
+    const snapshot = await ctx.pool.query<{ regular: string; promo: string; allowed: boolean }>(
+      `SELECT regular_unit_price_cents::text AS regular, unit_price_cents::text AS promo,
+              promo_allow_on_credit AS allowed FROM station_order_items WHERE order_id = $1`,
+      [sent.body.id],
+    );
+    expect(snapshot.rows).toEqual([{ regular: '100', promo: '75', allowed: false }]);
+    expect((await call(owner.token, 'POST', `/discounts/${created.body.id}/stop`)).status).toBe(
+      204,
+    );
+    expect((await menu()).body.items.find((item) => item.productId === chips.id)?.priceCents).toBe(
+      100,
+    );
+    const pending = await call<StationOrder>(owner.token, 'GET', `/orders/${sent.body.id}`);
+    expect(pending.body.totalCents).toBe(75);
+    expect(
+      (await call(owner.token, 'POST', `/orders/${sent.body.id}/reject`, { reason: 'test' }))
+        .status,
+    ).toBe(200);
+  });
+
   // ─── Order → reject ───────────────────────────────────────────────────────────
 
   it('an order is snapshotted, shown to the Admin at once and can be rejected with a reason', async () => {
@@ -438,6 +486,7 @@ describe('orders from the PC + customer pause / resume', () => {
       'accepted',
       'paid',
       'rejected',
+      'rejected', // The discount snapshot test rejected its order too.
     ]);
   });
 
@@ -540,7 +589,17 @@ describe('orders from the PC + customer pause / resume', () => {
     const sent = await order({ items: [{ productId: cola.id, quantity: 3 }] });
     expect(sent.status).toBe(201);
     expect(sent.body.totalCents).toBe(450); // promo is off now
+    // 0.40.0: sent from the PC five minutes ago, accepted by the desk two minutes ago, paid now.
+    expect(sent.body.fromDevice).toBe(true);
+    await ctx.pool.query(
+      `UPDATE station_orders SET requested_at = now() - interval '5 minutes' WHERE id = $1`,
+      [sent.body.id],
+    );
     await call(owner.token, 'POST', `/orders/${sent.body.id}/accept`, { settlement: 'on_bill' });
+    await ctx.pool.query(
+      `UPDATE station_orders SET decided_at = now() - interval '2 minutes' WHERE id = $1`,
+      [sent.body.id],
+    );
     const sessionId = started.body.session.id;
     const short = await call<Err>(owner.token, 'POST', `/sessions/${sessionId}/end`, {
       payments: [{ method: 'cash', amountCents: 400 }],
@@ -558,6 +617,13 @@ describe('orders from the PC + customer pause / resume', () => {
     expect(settled.body.status).toBe('billed');
     const sale = await call<SaleDetail>(owner.token, 'GET', `/sales/${settled.body.saleId}`);
     expect(sale.body.items.map((i) => [i.productId, i.quantityMilli])).toEqual([[cola.id, 3000]]);
+    // 0.40.0: the line of the receipt carries the moment the desk accepted the order (when the
+    // product was brought) — not when the customer sent it, and not when the bill was paid.
+    expect(settled.body.fromDevice).toBe(true);
+    expect(sale.body.items[0]!.addedAt).toBe(settled.body.decidedAt);
+    const decided = Date.parse(settled.body.decidedAt!);
+    expect(decided - Date.parse(settled.body.requestedAt)).toBeGreaterThan(170_000);
+    expect(Date.parse(sale.body.completedAt!) - decided).toBeGreaterThan(110_000);
     expect(
       (await call<ProductSummary>(owner.token, 'GET', `/products/${cola.id}`)).body.stockMilli,
     ).toBe(6_000);

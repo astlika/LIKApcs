@@ -1,6 +1,8 @@
+import type { KeyboardPolicy } from './keyboard-control.js';
 import { z } from 'zod';
 import type { PricingTerms } from './billing.js';
 import type { ClientCustomerInfo } from './dto.js';
+import type { ClientVoiceConfig } from './voice.js';
 import type {
   AdTheme,
   ClientAdsCaption,
@@ -154,7 +156,11 @@ export type TasksEndedPayload = z.infer<typeof tasksEndedPayloadSchema>;
 /**
  * The PC's own answer to "can the customer see the countdown?" (0.17.1). `ok` = the widget window
  * is visible, on-screen and not covered by an exclusive-fullscreen app; `detail` says what is
- * wrong otherwise, so the desk sees the cause without walking to the PC.
+ * wrong otherwise, so the desk sees the cause without walking to the PC. Causes the desk names
+ * (0.35.1): `hidden-for-game` (the owner's "hide in games" setting hid it) and
+ * `fullscreen-app:<title>` (a game in Direct3D fullscreen may cover it); with `ok`,
+ * `over-game:<title>` says the widget lies on a borderless game. 0.35.4: `off-screen:<title>` —
+ * the widget is still outside the game's screen after the PC has put it in its corner there.
  */
 export const widgetReportPayloadSchema = z.object({
   ok: z.boolean(),
@@ -264,6 +270,10 @@ export const STATION_COMMANDS = [
   'wol.configure',
   /** End Task (0.17.0): close the owner-listed programs (`payload.exes`), never the client itself. */
   'tasks.end',
+  /** Set the default Windows output endpoint volume (0–100). */
+  'volume.set',
+  /** Fixed Steam app ID for Counter-Strike 2; no arbitrary executable or arguments. */
+  'game.cs2',
   /** 0.18.0: gifted minutes — the widget throws a party-popper celebration (`payload.minutes`). */
   'celebrate',
 ] as const;
@@ -281,6 +291,8 @@ export interface ServerWelcomeToClient {
   welcomeMessage: string;
   businessName: string;
   /** null when no session is active; the client must be locked in that case … */
+  /** Per-PC physical keyboard policy, present on 0.43+ servers. */
+  keyboardPolicy?: KeyboardPolicy;
   session: null | {
     id: string;
     status: 'active' | 'paused';
@@ -346,6 +358,8 @@ export interface ClientSessionBilling {
 export interface ClientDisplayConfig {
   widgetSize: ClientWidgetSize;
   widgetPosition: ClientWidgetPosition;
+  /** Position as fractions of the available space; absent/null uses the corner. */
+  widgetCustomPosition?: { x: number; y: number } | null;
   widgetStyle: ClientWidgetStyle;
   /** 0.20.0: the widget's colour theme (a per-PC override applies). */
   widgetTheme: ClientWidgetTheme;
@@ -358,6 +372,11 @@ export interface ClientDisplayConfig {
   widgetHideInGames: boolean;
   /** The Windows keys are blocked while a Steam game runs in front. */
   blockWinInGames: boolean;
+  /**
+   * 0.35.0: spoken time warnings ("Edhe 5 minuta"). Absent from a server older than 0.35.0: the
+   * PC then says nothing.
+   */
+  voice?: ClientVoiceConfig;
   lockTitle: ClientLockTitle;
   currency: string;
   /** Pre-filled username of the staff login that a left click on the locked screen opens. */
@@ -375,6 +394,40 @@ export interface ClientDisplayConfig {
   ordersLocked: boolean;
   /** 0.11.0: the prepaid balance is in use — the PC shows the customer's balance (even 0.00). */
   wallet: boolean;
+  /** Optional small click-through promotion during an active session. */
+  sessionAd?: {
+    enabled: boolean;
+    size: 'small' | 'normal' | 'large';
+    seconds: number;
+    background: 'transparent' | 'dark';
+    showName: boolean;
+    showPrice: boolean;
+    /** Optional for compatibility with older servers; updated clients use sensible defaults. */
+    width?: number;
+    imageHeight?: number;
+    imageWidth?: number;
+    imageShape?: 'square' | 'rectangle';
+    imageFit?: 'contain' | 'cover';
+    nameSize?: number;
+    priceSize?: number;
+    oldPriceSize?: number;
+    discountSize?: number;
+    alignment?: 'left' | 'center' | 'right';
+    position?:
+      | 'top-left'
+      | 'top-center'
+      | 'top-right'
+      | 'center-left'
+      | 'center-right'
+      | 'bottom-left'
+      | 'bottom-center'
+      | 'bottom-right';
+    showOldPrice?: boolean;
+    showDiscount?: boolean;
+    textColor?: string;
+    priceColor?: string;
+    discountColor?: string;
+  };
   ads: {
     enabled: boolean;
     layout: ClientAdsLayout;
@@ -553,11 +606,17 @@ export interface ServerInput {
   event: RemoteInputEvent;
 }
 
+export interface ServerKeyboardPolicy {
+  type: 'server.keyboard';
+  policy: KeyboardPolicy;
+}
+
 export type ServerToClientMessage =
   | ServerWelcomeToClient
   | ServerHeartbeatAck
   | ServerCommand
   | ServerDisplay
+  | ServerKeyboardPolicy
   | ServerRequestUpdate
   | ServerOrderUpdate
   | ServerCustomerUpdate

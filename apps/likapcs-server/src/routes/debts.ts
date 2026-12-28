@@ -11,6 +11,7 @@ import { z } from 'zod';
 import {
   PERMISSIONS,
   debtListQuerySchema,
+  debtReminderSchema,
   debtPaymentSchema,
   debtRescheduleSchema,
   debtWriteOffSchema,
@@ -49,11 +50,19 @@ export const debtRoutes: FastifyPluginAsync = async (app) => {
   app.get('/debts', view, async (request) =>
     services.debts.list(debtListQuerySchema.parse(request.query)),
   );
+  app.get('/debts/reminder-settings', view, async () =>
+    debtReminderSchema.parse(await services.settings.get('debt.reminder')),
+  );
   app.get('/debts/overview', view, async () => services.debts.overview());
   /** 0.18.0: one row per customer for the grouped debts page. */
   app.get('/debts/by-customer', view, async (request) => {
-    const { q } = z.object({ q: z.string().trim().max(120).optional() }).parse(request.query);
-    return services.debts.byCustomer(q);
+    const { q, filter } = z
+      .object({
+        q: z.string().trim().max(120).optional(),
+        filter: z.enum(['open', 'overdue', 'due_today', 'rescheduled']).default('open'),
+      })
+      .parse(request.query);
+    return services.debts.byCustomer(q, filter);
   });
   app.get('/debts/:id', view, async (request) => {
     const debt = await services.debts.get(idParams.parse(request.params).id);

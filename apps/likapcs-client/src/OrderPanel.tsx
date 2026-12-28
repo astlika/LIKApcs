@@ -16,6 +16,7 @@ import { billTotalCents, ordersOnBillCents } from './lib/widget';
 const ORDER_ERRORS: Partial<Record<CustomerActionError, Key>> = {
   orders_disabled: 'errOrdersDisabled',
   out_of_stock: 'errOutOfStock',
+  price_changed: 'errPriceChanged',
   no_session: 'orderNoSession',
   rate_limited: 'errRateLimited',
   network: 'errNetwork',
@@ -113,13 +114,17 @@ export function OrderPanel({ snap, onClose }: { snap: AgentSnapshot; onClose: ()
     setBusy(true);
     setError(null);
     const res = await agent.placeOrder({
-      items: lines.map((l) => ({ productId: l.item.productId, quantity: l.qty })),
+      items: lines.map((l) => ({
+        productId: l.item.productId,
+        quantity: l.qty,
+        expectedPriceCents: l.item.priceCents,
+      })),
       ...(menu?.allowNote && note.trim() ? { note: note.trim() } : {}),
     });
     setBusy(false);
     if (!res.ok) {
       setError(ORDER_ERRORS[res.error] ?? 'errGeneric');
-      if (res.error === 'out_of_stock') void load();
+      if (res.error === 'out_of_stock' || res.error === 'price_changed') void load();
       return;
     }
     setCart({});

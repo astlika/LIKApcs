@@ -20,7 +20,9 @@ export function PcAlerts({ enabled }: { enabled: boolean }) {
 
   useEffect(() => {
     if (!enabled || !data) return;
-    const offlineNow = new Set(data.filter((s) => s.isEnabled && s.status === 'offline').map((s) => s.id));
+    const offlineNow = new Set(
+      data.filter((s) => s.isEnabled && s.status === 'offline').map((s) => s.id),
+    );
     if (wasOffline.current) {
       for (const s of data) {
         if (s.isEnabled && offlineNow.has(s.id) && !wasOffline.current.has(s.id)) {

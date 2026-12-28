@@ -1,4 +1,8 @@
-import { userPreferencesSchema, type UserPreferences, type UserPreferencesPatch } from '@likapcs/shared';
+import {
+  userPreferencesSchema,
+  type UserPreferences,
+  type UserPreferencesPatch,
+} from '@likapcs/shared';
 import type { DbPool } from '../db/pool.js';
 
 /** Display preferences saved on the account (the same username gets the same settings everywhere). */

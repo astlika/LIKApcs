@@ -6,7 +6,18 @@ import { METHOD_LABEL } from '../labels';
 import { useLive } from '../useLive';
 import { useNotify } from '../notify';
 import { useOnline } from '../useOnline';
-import { Btn, Choices, EuroInput, Field, Loading, Notice, QueryError, Sheet, Stat, cx } from '../components/ui';
+import {
+  Btn,
+  Choices,
+  EuroInput,
+  Field,
+  Loading,
+  Notice,
+  QueryError,
+  Sheet,
+  Stat,
+  cx,
+} from '../components/ui';
 
 interface DebtsOverview {
   openCents: number;
@@ -23,7 +34,9 @@ export function Debts({ canCollect }: { canCollect: boolean }) {
   const [search, setSearch] = useState('');
   const overview = useLive(['debts', 'overview'], () => api<DebtsOverview>('/debts/overview'));
   const groups = useLive(['debts', 'groups', search.trim()], () =>
-    api<DebtCustomerGroup[]>(`/debts/by-customer${search.trim() ? `?q=${encodeURIComponent(search.trim())}` : ''}`),
+    api<DebtCustomerGroup[]>(
+      `/debts/by-customer${search.trim() ? `?q=${encodeURIComponent(search.trim())}` : ''}`,
+    ),
   );
   const [selected, setSelected] = useState<DebtCustomerGroup | null>(null);
 
@@ -47,14 +60,23 @@ export function Debts({ canCollect }: { canCollect: boolean }) {
 
       {overview.data && (
         <div className="grid-3">
-          <Stat label="Të hapura" value={money(overview.data.openCents)} sub={`${overview.data.openCount} fatura`} />
+          <Stat
+            label="Të hapura"
+            value={money(overview.data.openCents)}
+            sub={`${overview.data.openCount} fatura`}
+          />
           <Stat
             label="Të vonuara"
             tone={overview.data.overdueCents > 0 ? 'danger' : undefined}
             value={money(overview.data.overdueCents)}
             sub={`${overview.data.overdueCount} fatura`}
           />
-          <Stat label="Sot" tone={overview.data.dueTodayCents > 0 ? 'warn' : undefined} value={money(overview.data.dueTodayCents)} sub="për t’u paguar" />
+          <Stat
+            label="Sot"
+            tone={overview.data.dueTodayCents > 0 ? 'warn' : undefined}
+            value={money(overview.data.dueTodayCents)}
+            sub="për t’u paguar"
+          />
         </div>
       )}
 
@@ -68,9 +90,13 @@ export function Debts({ canCollect }: { canCollect: boolean }) {
       />
 
       {groups.isLoading && <Loading />}
-      {groups.error && <QueryError message="Borxhet nuk u ngarkuan." onRetry={() => void groups.refetch()} />}
+      {groups.error && (
+        <QueryError message="Borxhet nuk u ngarkuan." onRetry={() => void groups.refetch()} />
+      )}
       {groups.data && rows.length === 0 && (
-        <p className="empty">{search.trim() ? 'Asnjë klient me borxh për këtë kërkim.' : 'Nuk ka borxhe të hapura.'}</p>
+        <p className="empty">
+          {search.trim() ? 'Asnjë klient me borxh për këtë kërkim.' : 'Nuk ka borxhe të hapura.'}
+        </p>
       )}
 
       <ul className="list">
@@ -97,22 +123,28 @@ export function Debts({ canCollect }: { canCollect: boolean }) {
       </ul>
 
       {selected && (
-        <DebtSheet
-          group={selected}
-          canCollect={canCollect}
-          onClose={() => setSelected(null)}
-        />
+        <DebtSheet group={selected} canCollect={canCollect} onClose={() => setSelected(null)} />
       )}
     </div>
   );
 }
 
-function DebtSheet({ group, canCollect, onClose }: { group: DebtCustomerGroup; canCollect: boolean; onClose: () => void }) {
+function DebtSheet({
+  group,
+  canCollect,
+  onClose,
+}: {
+  group: DebtCustomerGroup;
+  canCollect: boolean;
+  onClose: () => void;
+}) {
   const today = todayIso();
   const debts = useQuery({
     queryKey: ['phone', 'debts', 'customer', group.customerId],
     queryFn: () =>
-      api<Paginated<DebtSummary>>(`/debts?${new URLSearchParams({ filter: 'open', customerId: group.customerId, pageSize: '100' }).toString()}`),
+      api<Paginated<DebtSummary>>(
+        `/debts?${new URLSearchParams({ filter: 'open', customerId: group.customerId, pageSize: '100' }).toString()}`,
+      ),
   });
 
   const total = group.totalCents;
@@ -219,7 +251,12 @@ function PayDebt({ group, onDone }: { group: DebtCustomerGroup; onDone: () => vo
         ]}
       />
       {mode === 'part' && (
-        <EuroInput label={`Shuma e pagesës (max ${money(total)})`} value={partText} onChange={setPartText} autoFocus />
+        <EuroInput
+          label={`Shuma e pagesës (max ${money(total)})`}
+          value={partText}
+          onChange={setPartText}
+          autoFocus
+        />
       )}
       <Choices
         label="Metoda"
@@ -248,11 +285,19 @@ function PayDebt({ group, onDone }: { group: DebtCustomerGroup; onDone: () => vo
         </div>
       )}
       {short && <Notice tone="warn">Paraja e marrë është më pak se shuma.</Notice>}
-      {mode === 'part' && partCents !== null && partCents > total && <Notice tone="warn">Shuma është më e madhe se borxhi.</Notice>}
+      {mode === 'part' && partCents !== null && partCents > total && (
+        <Notice tone="warn">Shuma është më e madhe se borxhi.</Notice>
+      )}
       <Notice tone="info">Pagesa zbatohet fillimisht te faturat më të vjetra.</Notice>
-      {!online && <Notice tone="danger">Pa lidhje me serverin. Pagesa nuk mund të regjistrohet tani.</Notice>}
+      {!online && (
+        <Notice tone="danger">Pa lidhje me serverin. Pagesa nuk mund të regjistrohet tani.</Notice>
+      )}
       {pay.isError && <Notice tone="danger">{errorText(pay.error)}</Notice>}
-      <Btn block onClick={() => pay.mutate()} disabled={!online || pay.isPending || !amountOk || short}>
+      <Btn
+        block
+        onClick={() => pay.mutate()}
+        disabled={!online || pay.isPending || !amountOk || short}
+      >
         {pay.isPending ? 'Duke regjistruar…' : `Arkëto ${money(amountOk ? amount : null)}`}
       </Btn>
     </div>

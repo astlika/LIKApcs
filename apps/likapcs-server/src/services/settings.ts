@@ -42,6 +42,18 @@ export class SettingsService {
     for (const row of result.rows) {
       if (row.key in SETTING_DEFAULTS) merged[row.key] = row.value;
     }
+    // Older installations saved this object before the layout controls existed. Fill only
+    // missing fields and keep their selected size; never reset a previously saved setting.
+    const oldAd = merged['client.session_ad'];
+    if (oldAd && typeof oldAd === 'object' && !Array.isArray(oldAd)) {
+      const old = oldAd as Record<string, unknown>;
+      const legacyWidth = old.size === 'small' ? 140 : old.size === 'large' ? 270 : 200;
+      merged['client.session_ad'] = {
+        ...SETTING_DEFAULTS['client.session_ad'],
+        width: legacyWidth,
+        ...old,
+      };
+    }
     const map = merged as SettingsMap;
     if (db === this.pool) this.cache = map;
     return map;

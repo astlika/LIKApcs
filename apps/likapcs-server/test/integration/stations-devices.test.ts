@@ -456,6 +456,29 @@ describe('stations, device registration and realtime presence', () => {
       'station.command.power.restart',
     ]);
 
+    // Volume travels through the same authenticated command path, with an actual device ack.
+    const invalidVolume = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/v1/stations/${station1.id}/command`,
+      headers: authHeader(owner.token),
+      payload: { command: 'volume.set', level: 101 },
+    });
+    expect(invalidVolume.statusCode).toBe(400);
+    const volumePromise = ctx.app.inject({
+      method: 'POST',
+      url: `/api/v1/stations/${station1.id}/command`,
+      headers: authHeader(owner.token),
+      payload: { command: 'volume.set', level: 35 },
+    });
+    const volumeCommand = await client.next();
+    expect(volumeCommand).toMatchObject({
+      type: 'server.command',
+      command: 'volume.set',
+      payload: { level: 35 },
+    });
+    client.send({ type: 'client.ack', commandId: volumeCommand.commandId, ok: true });
+    expect((await volumePromise).json()).toMatchObject({ command: 'volume.set', ok: true });
+
     // Disconnect → station offline, admins notified
     client.socket.close();
     const offlineEvent = await admin.next();

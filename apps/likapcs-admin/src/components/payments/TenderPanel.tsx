@@ -47,6 +47,8 @@ export function dueDateFromToday(days: number, now = new Date()): string {
 
 export interface TenderInput {
   totalCents: number;
+  /** Alternative total if this payment actually creates customer debt. */
+  creditTotalCents?: number;
   /** Customer attached to the sale / session (required for "pay later"). */
   customer: CustomerSummary | null;
   /** The mode the dialog opens in (0.20.8: "Add to debt" opens on pay later). */
@@ -114,7 +116,8 @@ export function walletCoverCents(customer: CustomerSummary | null, totalCents: n
 }
 
 export function useTender({
-  totalCents,
+  totalCents: regularTotalCents,
+  creditTotalCents,
   customer,
   initialMode = 'cash',
   allowCredit = true,
@@ -131,8 +134,13 @@ export function useTender({
   // Pre-filled with the exact amount (selected on focus, so typing replaces it): an exact cash
   // sale is Enter → Enter. Opened on pay later the cash stays empty: the whole sale goes on the tab.
   const [cashText, setCashText] = useState(() =>
-    initialMode === 'credit' ? '' : (totalCents / 100).toFixed(2),
+    initialMode === 'credit' ? '' : (regularTotalCents / 100).toFixed(2),
   );
+  const enteredCash = cashText.trim() ? parseMoneyInput(cashText) : 0;
+  const totalCents =
+    mode === 'credit' && enteredCash !== null && enteredCash < regularTotalCents
+      ? (creditTotalCents ?? regularTotalCents)
+      : regularTotalCents;
   const [cardText, setCardText] = useState('');
   const [walletText, setWalletText] = useState('');
   const [reference, setReference] = useState('');

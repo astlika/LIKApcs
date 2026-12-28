@@ -10,16 +10,7 @@
 import { isQuiet } from './quiet';
 
 export type SoundKind =
-  | 'scan'
-  | 'sale'
-  | 'pc'
-  | 'call'
-  | 'reservation'
-  | 'staff'
-  | 'debt'
-  | 'stock'
-  | 'time'
-  | 'error';
+  'scan' | 'sale' | 'pc' | 'call' | 'reservation' | 'staff' | 'debt' | 'stock' | 'time' | 'error';
 
 /** [frequency Hz, start s, length s] per note. */
 export const SOUND_NOTES: Record<SoundKind, [number, number, number][]> = {
@@ -68,7 +59,8 @@ let ctx: AudioContext | null = null;
 function context(): AudioContext | null {
   if (ctx) return ctx;
   const Ctor =
-    window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    window.AudioContext ??
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Ctor) return null;
   ctx = new Ctor();
   return ctx;

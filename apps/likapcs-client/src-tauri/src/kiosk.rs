@@ -18,8 +18,46 @@
 //! Nothing here is active during a paid session: the keyboard belongs to the customer then.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
+use std::sync::atomic::AtomicU8;
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
+static KEYBOARD_ACTIVE: AtomicBool = AtomicBool::new(false);
+// 0 = up, 1 = swallowed down, 2 = forwarded down. A deadline must never swallow
+// the key-up of a key that was pressed before it became blocked (that would leave it stuck).
+#[cfg(windows)]
+static KEYBOARD_DOWN: [AtomicU8; 512] = [const { AtomicU8::new(0) }; 512];
+static BLOCKED_KEYS: std::sync::Mutex<Vec<(u16, u64)>> = std::sync::Mutex::new(Vec::new());
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyboardRule {
+    pub scan: u16,
+    pub block_at: u64,
+}
+
+/// Atomically replace the per-PC physical-key rules. Empty removes all restrictions.
+pub fn set_keyboard_rules(rules: Vec<KeyboardRule>) -> Result<(), String> {
+    if rules.len() > 150 || rules.iter().any(|r| r.scan == 0 || r.scan > 511) {
+        return Err("Invalid keyboard policy".into());
+    }
+    let mut data = BLOCKED_KEYS.lock().map_err(|_| "Keyboard policy lock failed")?;
+    *data = rules.into_iter().map(|r| (r.scan, r.block_at)).collect();
+    Ok(())
+}
+
+pub fn set_keyboard_active(active: bool) {
+    KEYBOARD_ACTIVE.store(active, Ordering::SeqCst);
+}
+
+#[cfg(windows)]
+fn keyboard_blocked(scan: u16) -> bool {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|t| t.as_millis() as u64).unwrap_or(0);
+    BLOCKED_KEYS.lock().map(|rules| rules.iter().any(|(key, at)| *key == scan && now >= *at)).unwrap_or(false)
+}
+
 /// Owner setting: the Windows keys do nothing while a Steam game runs in front (default on).
 static BLOCK_WIN_IN_GAMES: AtomicBool = AtomicBool::new(true);
 /// True while the foreground window belongs to a game installed under `steamapps\common`.
@@ -47,8 +85,8 @@ pub fn arm_boot() {
     std::thread::spawn(|| policy::startup_no_delay());
 }
 
-/// Installs the keyboard hook. Must be called from the thread that runs the UI message loop —
-/// low-level hooks are delivered to the installing thread.
+/// Installs the keyboard hook on a dedicated message-loop thread, keeping the hook responsive
+/// even while the Tauri UI thread is busy.
 pub fn install() {
     imp::install();
     #[cfg(windows)]
@@ -199,7 +237,7 @@ mod policy {
 
 #[cfg(windows)]
 mod imp {
-    use super::ENABLED;
+    use super::{ENABLED, KEYBOARD_ACTIVE, KEYBOARD_DOWN, keyboard_blocked};
     use super::{BLOCK_WIN_IN_GAMES, GAME_IN_FRONT};
     use std::sync::atomic::Ordering;
     use windows_sys::Win32::Foundation::CloseHandle;
@@ -212,8 +250,9 @@ mod imp {
         GetAsyncKeyState, VK_APPS, VK_CONTROL, VK_ESCAPE, VK_F4, VK_LWIN, VK_RWIN, VK_TAB,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetForegroundWindow, GetWindowThreadProcessId, SetWindowsHookExW,
-        HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, WH_KEYBOARD_LL,
+        CallNextHookEx, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, SetWindowsHookExW,
+        UnhookWindowsHookEx, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_EXTENDED, MSG, WH_KEYBOARD_LL,
+        WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
 
     fn key_down(vk: u16) -> bool {
@@ -254,7 +293,8 @@ mod imp {
         let locked = ENABLED.load(Ordering::Relaxed);
         let game_guard =
             BLOCK_WIN_IN_GAMES.load(Ordering::Relaxed) && GAME_IN_FRONT.load(Ordering::Relaxed);
-        if code == HC_ACTION as i32 && lparam != 0 && (locked || game_guard) {
+        let key_policy = KEYBOARD_ACTIVE.load(Ordering::Relaxed);
+        if code == HC_ACTION as i32 && lparam != 0 {
             // SAFETY: for HC_ACTION the system guarantees lparam points at a KBDLLHOOKSTRUCT.
             let info = &*(lparam as *const KBDLLHOOKSTRUCT);
             let vk = info.vkCode as u16;
@@ -270,7 +310,25 @@ mod imp {
                     || (alt && (vk == VK_TAB || vk == VK_ESCAPE || vk == VK_F4))
                     || (ctrl && vk == VK_ESCAPE));
             let game_block = game_guard && is_win;
-            if locked_block || game_block {
+            // Scan codes refer to the physical key regardless of keyboard language. Do not use
+            // the policy while the lock screen or the paused screen is displayed.
+            let scan = (info.scanCode as u16) | if (info.flags & LLKHF_EXTENDED) != 0 { 0x100 } else { 0 };
+            let custom_block = if let Some(state) = KEYBOARD_DOWN.get(scan as usize) {
+                match wparam as u32 {
+                    WM_KEYDOWN | WM_SYSKEYDOWN => {
+                        let previous = state.load(Ordering::Relaxed);
+                        if previous != 0 { previous == 1 }
+                        else if key_policy && !locked {
+                            let block = keyboard_blocked(scan);
+                            state.store(if block { 1 } else { 2 }, Ordering::Relaxed);
+                            block
+                        } else { false }
+                    }
+                    WM_KEYUP | WM_SYSKEYUP => state.swap(0, Ordering::Relaxed) == 1,
+                    _ => false,
+                }
+            } else { false };
+            if locked_block || game_block || custom_block {
                 return 1;
             }
         }
@@ -278,14 +336,27 @@ mod imp {
     }
 
     pub fn install() {
-        // SAFETY: standard global low-level hook registration; the callback lives for the whole
-        // process and only reads an atomic plus the struct the system hands it.
-        unsafe {
-            let module = GetModuleHandleW(std::ptr::null());
-            let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), module, 0);
-            if hook.is_null() {
-                eprintln!("kiosk: low-level keyboard hook could not be installed");
+        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            // The installing thread must pump messages for WH_KEYBOARD_LL. Keeping it separate
+            // from the UI prevents slow window operations from stalling keyboard processing.
+            unsafe {
+                let module = GetModuleHandleW(std::ptr::null());
+                let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), module, 0);
+                if hook.is_null() {
+                    eprintln!("kiosk: low-level keyboard hook could not be installed");
+                    let _ = ready_tx.send(false);
+                    return;
+                }
+                let _ = ready_tx.send(true);
+                let mut message: MSG = std::mem::zeroed();
+                while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {}
+                UnhookWindowsHookEx(hook);
+                eprintln!("kiosk: keyboard hook message loop stopped");
             }
+        });
+        if ready_rx.recv_timeout(std::time::Duration::from_secs(2)) != Ok(true) {
+            eprintln!("kiosk: keyboard hook did not become ready");
         }
     }
 }
