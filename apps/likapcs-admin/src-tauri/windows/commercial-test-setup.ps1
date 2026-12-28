@@ -10,6 +10,8 @@ $form.Size = New-Object System.Drawing.Size(650, 470)
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.MinimizeBox = $false
+$form.TopMost = $true
+$form.Add_Shown({ $form.Activate() })
 function Add-Label([string]$text, [int]$top) {
   $label = New-Object System.Windows.Forms.Label
   $label.Text = $text; $label.Left = 20; $label.Top = $top; $label.Width = 590; $label.Height = 20

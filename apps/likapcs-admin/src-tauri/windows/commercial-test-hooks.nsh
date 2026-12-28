@@ -9,9 +9,13 @@ Page custom CommercialSetupPage
 Function CommercialSetupPage
   InitPluginsDir
   File /oname=$PLUGINSDIR\likapcs-commercial-setup.ps1 "${COMMERCIAL_HOOK_DIR}\commercial-test-setup.ps1"
-  nsExec::ExecToStack 'powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\likapcs-commercial-setup.ps1"'
-  Pop $0
-  Pop $1
+  ; nsExec hides child process windows on some Windows setups, so use ExecWait for this GUI.
+  ClearErrors
+  ExecWait 'powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\likapcs-commercial-setup.ps1"' $0
+  ${If} ${Errors}
+    MessageBox MB_ICONSTOP "Could not start the setup window."
+    Quit
+  ${EndIf}
   ${If} $0 != 0
     MessageBox MB_ICONEXCLAMATION "Commercial setup was cancelled or failed. Installation will stop."
     Quit
