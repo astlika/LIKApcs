@@ -5,6 +5,8 @@ on:
     branches: ['arena/0a78101b-likapcs']
     paths:
       - '.github/workflows/commercial-test-build.yml'
+      - 'apps/likapcs-admin/src-tauri/windows/commercial-test-*'
+      - 'apps/likapcs-server/src/commercial/installer-config.ts'
 permissions:
   contents: read
 jobs:
@@ -29,6 +31,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @likapcs/server typecheck
       - run: pnpm --filter @likapcs/admin typecheck
+      - name: Test installer configuration mapping
+        run: pnpm --filter @likapcs/server exec node --import tsx --test test/unit/installer-config.test.mjs
+      - name: Test Windows user encryption round trip
+        shell: pwsh
+        run: |
+          $encrypted = ConvertTo-SecureString "test-only-value" -AsPlainText -Force | ConvertFrom-SecureString
+          $secure = ConvertTo-SecureString $encrypted
+          $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+          try { if ([Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) -ne "test-only-value") { throw "DPAPI roundtrip failed" } }
+          finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
       - name: Stage isolated test runtime
         shell: pwsh
         run: ./scripts/stage-runtime.ps1

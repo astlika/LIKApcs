@@ -1,6 +1,17 @@
 {
   "productName": "LIKApcs Commercial Test",
   "identifier": "com.likapcs.commercialtest.admin",
-  "bundle": { "createUpdaterArtifacts": false },
-  "plugins": { "updater": { "endpoints": [] } }
+  "bundle": {
+    "createUpdaterArtifacts": false,
+    "windows": {
+      "nsis": {
+        "installerHooks": "./windows/commercial-test-hooks.nsh"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": []
+    }
+  }
 }

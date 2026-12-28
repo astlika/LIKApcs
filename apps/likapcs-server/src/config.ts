@@ -2,6 +2,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { config as loadDotenv } from 'dotenv';
+import { loadInstallerCommercialConfig } from './commercial/installer-config.js';
 import { z } from 'zod';
 import { DEFAULT_DISCOVERY_PORT, findPostgresBinDir, resolveDataDir } from './embedded/paths.js';
 
@@ -128,6 +129,7 @@ function appDirFrom(configured: string | undefined, name: string): string | null
 }
 
 export function loadConfig(overrides: Partial<Record<string, string>> = {}): ServerConfig {
+  loadInstallerCommercialConfig();
   loadDotenv({ path: path.resolve(process.cwd(), '.env') });
   const parsed = envSchema.safeParse({ ...process.env, ...overrides });
   if (!parsed.success) {
