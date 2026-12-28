@@ -628,7 +628,15 @@ export function AppShell() {
         </header>
         <main className={`content ${location.pathname === '/pos' ? 'content--flush' : ''}`}>
           {commercialStatus.data?.enabled && !commercialStatus.data.authorized && (
-            <div role="alert" style={{ padding: '12px 16px', background: '#7f1d1d', color: '#fff', fontWeight: 700 }}>
+            <div
+              role="alert"
+              style={{
+                padding: '12px 16px',
+                background: '#7f1d1d',
+                color: '#fff',
+                fontWeight: 700,
+              }}
+            >
               Internet Connection Required
             </div>
           )}

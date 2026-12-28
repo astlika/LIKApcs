@@ -26,7 +26,6 @@ test('rejects negative inputs and floating-point values', () => {
   assert.throws(() => usageAmountNanoEuro(1n, 0.001), TypeError);
 });
 
-
 test('parses configurable euro rates exactly without a default', () => {
   assert.equal(parseEuroRateMicroEuro('0.01'), 10_000n);
   assert.equal(parseEuroRateMicroEuro('0.001'), 1_000n);
@@ -36,7 +35,17 @@ test('parses configurable euro rates exactly without a default', () => {
   assert.equal(usageAmountNanoEuro(5000n, parseEuroRateMicroEuro('0.01')), 50_000_000n);
 });
 test('rejects imprecise, malformed, negative or excessively large rate input', () => {
-  for (const rate of ['', '0.0000001', '-0.01', '1e-2', '01', '.01', '1.', ' 0.01', '1000000000000']) {
+  for (const rate of [
+    '',
+    '0.0000001',
+    '-0.01',
+    '1e-2',
+    '01',
+    '.01',
+    '1.',
+    ' 0.01',
+    '1000000000000',
+  ]) {
     assert.throws(() => parseEuroRateMicroEuro(rate), RangeError, rate);
   }
   assert.throws(() => parseEuroRateMicroEuro(0.01), TypeError);

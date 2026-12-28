@@ -15,7 +15,12 @@ export class ManagementRuntime {
   #timer: ReturnType<typeof setInterval> | null = null;
   #stopped = false;
 
-  constructor(verify: LicenseVerifier, toleranceMs = 45_000, monotonicClock?: () => number, wallClock: () => number = Date.now) {
+  constructor(
+    verify: LicenseVerifier,
+    toleranceMs = 45_000,
+    monotonicClock?: () => number,
+    wallClock: () => number = Date.now,
+  ) {
     this.#verify = verify;
     this.#gate = new OnlineAuthorizationGate(toleranceMs, monotonicClock);
     this.#wallClock = wallClock;
@@ -23,12 +28,17 @@ export class ManagementRuntime {
   status(): { enabled: true; authorized: boolean } {
     try {
       const now = this.#wallClock();
-      if (!Number.isFinite(now) || (this.#expiresAt !== null && now >= this.#expiresAt)) this.#gate.invalidate();
+      if (!Number.isFinite(now) || (this.#expiresAt !== null && now >= this.#expiresAt))
+        this.#gate.invalidate();
       return { enabled: true, authorized: this.#gate.isAuthorized() };
-    } catch { this.#gate.invalidate(); return { enabled: true, authorized: false }; }
+    } catch {
+      this.#gate.invalidate();
+      return { enabled: true, authorized: false };
+    }
   }
   assertAuthorized(): void {
-    if (!this.status().authorized) throw new AppError(503, 'internet_connection_required', 'Internet Connection Required');
+    if (!this.status().authorized)
+      throw new AppError(503, 'internet_connection_required', 'Internet Connection Required');
   }
   async refresh(): Promise<void> {
     if (this.#busy || this.#stopped) return;
@@ -38,19 +48,33 @@ export class ManagementRuntime {
       if (this.#stopped) return;
       const expiry = result.expiresAt === null ? null : Date.parse(result.expiresAt);
       const now = this.#wallClock();
-      if (!Number.isFinite(now) || (expiry !== null && (!Number.isFinite(expiry) || expiry <= now))) {
-        this.#gate.invalidate(); return;
+      if (
+        !Number.isFinite(now) ||
+        (expiry !== null && (!Number.isFinite(expiry) || expiry <= now))
+      ) {
+        this.#gate.invalidate();
+        return;
       }
       this.#expiresAt = expiry;
       this.#gate.recordVerifiedAuthorization();
     } catch (error) {
       // Only transport failures receive the short tolerance. Invalid or revoked credentials
       // and signature failures are closed immediately. Never log credential-bearing bodies.
-      if (!(error instanceof Error) || error.message !== 'Management request failed') this.#gate.invalidate();
-    } finally { this.#busy = false; }
+      if (!(error instanceof Error) || error.message !== 'Management request failed')
+        this.#gate.invalidate();
+    } finally {
+      this.#busy = false;
+    }
   }
   start(intervalMs = 15_000): void {
-    if (this.#timer || this.#stopped || !Number.isSafeInteger(intervalMs) || intervalMs < 1000 || intervalMs > 30_000) throw new Error('Invalid runtime start');
+    if (
+      this.#timer ||
+      this.#stopped ||
+      !Number.isSafeInteger(intervalMs) ||
+      intervalMs < 1000 ||
+      intervalMs > 30_000
+    )
+      throw new Error('Invalid runtime start');
     void this.refresh();
     this.#timer = setInterval(() => void this.refresh(), intervalMs);
     this.#timer.unref?.();

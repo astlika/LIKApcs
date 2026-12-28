@@ -3,7 +3,11 @@ export interface UsageOutboxDatabase {
   query(text: string, values?: unknown[]): Promise<{ rows: Array<Record<string, unknown>> }>;
 }
 export interface UsageEventSender {
-  submitEvent(event: { eventId: string; eventType: 'PRODUCT_UNIT' | 'GAMING_SESSION'; quantity: number }): Promise<unknown>;
+  submitEvent(event: {
+    eventId: string;
+    eventType: 'PRODUCT_UNIT' | 'GAMING_SESSION';
+    quantity: number;
+  }): Promise<unknown>;
 }
 
 /**
@@ -11,11 +15,17 @@ export interface UsageEventSender {
  * same row; central idempotence on eventId is required. Never wrap the HTTP call in the
  * source business transaction. A network error leaves the event pending with the same ID.
  */
-export async function drainUsageOutbox(db: UsageOutboxDatabase, sender: UsageEventSender, limit = 50): Promise<{ delivered: number; failed: number }> {
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new RangeError('Invalid batch size');
+export async function drainUsageOutbox(
+  db: UsageOutboxDatabase,
+  sender: UsageEventSender,
+  limit = 50,
+): Promise<{ delivered: number; failed: number }> {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
+    throw new RangeError('Invalid batch size');
   const pending = await db.query(
     `SELECT event_id::text, event_type, quantity::text FROM commercial_usage_outbox
-     WHERE delivered_at IS NULL AND next_attempt_at <= now() ORDER BY occurred_at, event_id LIMIT $1`, [limit],
+     WHERE delivered_at IS NULL AND next_attempt_at <= now() ORDER BY occurred_at, event_id LIMIT $1`,
+    [limit],
   );
   let delivered = 0;
   let failed = 0;
@@ -23,8 +33,13 @@ export async function drainUsageOutbox(db: UsageOutboxDatabase, sender: UsageEve
     const id = row.event_id;
     const type = row.event_type;
     const quantity = Number(row.quantity);
-    if (typeof id !== 'string' || (type !== 'PRODUCT_UNIT' && type !== 'GAMING_SESSION') ||
-        !Number.isSafeInteger(quantity) || quantity < 1 || (type === 'GAMING_SESSION' && quantity !== 1)) {
+    if (
+      typeof id !== 'string' ||
+      (type !== 'PRODUCT_UNIT' && type !== 'GAMING_SESSION') ||
+      !Number.isSafeInteger(quantity) ||
+      quantity < 1 ||
+      (type === 'GAMING_SESSION' && quantity !== 1)
+    ) {
       throw new Error('Invalid persisted usage event');
     }
     try {
@@ -32,14 +47,18 @@ export async function drainUsageOutbox(db: UsageOutboxDatabase, sender: UsageEve
     } catch {
       await db.query(
         `UPDATE commercial_usage_outbox SET attempt_count = attempt_count + 1,
-          next_attempt_at = now() + interval '15 seconds' WHERE event_id = $1 AND delivered_at IS NULL`, [id],
+          next_attempt_at = now() + interval '15 seconds' WHERE event_id = $1 AND delivered_at IS NULL`,
+        [id],
       );
       failed++;
       continue;
     }
     // If marking succeeds but the server returned a duplicate, this is still an acknowledgement.
     // If this update fails, retry later with the same event ID, never a newly generated one.
-    await db.query('UPDATE commercial_usage_outbox SET delivered_at = now() WHERE event_id = $1 AND delivered_at IS NULL', [id]);
+    await db.query(
+      'UPDATE commercial_usage_outbox SET delivered_at = now() WHERE event_id = $1 AND delivered_at IS NULL',
+      [id],
+    );
     delivered++;
   }
   return { delivered, failed };

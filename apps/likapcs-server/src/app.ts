@@ -201,12 +201,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   // Commercial operation is explicit opt-in; construction fails if trust/config is incomplete.
-  const commercialClient = process.env.LIKAAPPS_COMMERCIAL_ENABLED === 'true'
-    ? new ManagementClient(configFromEnvironment(process.env))
-    : null;
+  const commercialClient =
+    process.env.LIKAAPPS_COMMERCIAL_ENABLED === 'true'
+      ? new ManagementClient(configFromEnvironment(process.env))
+      : null;
   const commercial = commercialClient ? new ManagementRuntime(commercialClient) : null;
   const commercialWorkerEnabled = process.env.LIKAAPPS_WORKER_ENABLED === 'true';
-  if (commercialWorkerEnabled && !commercial) throw new Error('Commercial worker requires commercial mode');
+  if (commercialWorkerEnabled && !commercial)
+    throw new Error('Commercial worker requires commercial mode');
   const hub = new RealtimeHub();
   const settings = new SettingsService(pool);
   const users = new UsersService(pool, settings, hub);
@@ -543,7 +545,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         commercialWorkerBusy = true;
         void drainUsageOutbox(pool, commercialClient)
           .catch(() => app.log.warn('Commercial outbox drain failed'))
-          .finally(() => { commercialWorkerBusy = false; });
+          .finally(() => {
+            commercialWorkerBusy = false;
+          });
       }, 15_000);
       commercialWorkerTimer.unref();
     }

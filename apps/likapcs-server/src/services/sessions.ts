@@ -76,7 +76,11 @@ import {
 import { millsToCents, multiplyMillsByQuantity } from '@likapcs/shared';
 import type { DbClient, DbPool, Queryable } from '../db/pool.js';
 import { withTransaction } from '../db/pool.js';
-import { captureCompletedSale, captureNewSession, commercialCaptureEnabled } from '../commercial/capture-usage.js';
+import {
+  captureCompletedSale,
+  captureNewSession,
+  commercialCaptureEnabled,
+} from '../commercial/capture-usage.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../errors.js';
 import type { RealtimeHub } from '../realtime/hub.js';
 import { recordAudit, type AuditActor } from './audit.js';
@@ -460,7 +464,9 @@ const WARNING_LATE_MINUTES = 0.5;
 
 export class SessionsService {
   private commercialGuard: (() => void) | null = null;
-  useCommercialGuard(guard: () => void): void { this.commercialGuard = guard; }
+  useCommercialGuard(guard: () => void): void {
+    this.commercialGuard = guard;
+  }
   /** Stations whose device dropped while a session was live: stationId → disconnect time. */
   private readonly offlineSince = new Map<string, number>();
   private readonly warned = new Set<string>();

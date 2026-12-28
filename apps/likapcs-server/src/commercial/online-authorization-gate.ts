@@ -21,7 +21,11 @@ export class OnlineAuthorizationGate {
 
   #now(): number {
     const now = this.#clock();
-    if (!Number.isFinite(now) || now < 0 || (this.#lastObservedAt !== null && now < this.#lastObservedAt)) {
+    if (
+      !Number.isFinite(now) ||
+      now < 0 ||
+      (this.#lastObservedAt !== null && now < this.#lastObservedAt)
+    ) {
       this.#lastVerifiedAt = null;
       this.#invalidated = true;
       throw new Error('Invalid monotonic clock');
@@ -44,8 +48,11 @@ export class OnlineAuthorizationGate {
 
   isAuthorized(): boolean {
     const now = this.#now();
-    return !this.#invalidated && this.#lastVerifiedAt !== null &&
-      now - this.#lastVerifiedAt <= this.#toleranceMs;
+    return (
+      !this.#invalidated &&
+      this.#lastVerifiedAt !== null &&
+      now - this.#lastVerifiedAt <= this.#toleranceMs
+    );
   }
 
   assertAuthorized(): void {

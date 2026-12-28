@@ -275,7 +275,9 @@ function assertOfflineRules(input: CreateSaleRequest): void {
 
 export class SalesService {
   private commercialGuard: (() => void) | null = null;
-  useCommercialGuard(guard: () => void): void { this.commercialGuard = guard; }
+  useCommercialGuard(guard: () => void): void {
+    this.commercialGuard = guard;
+  }
   constructor(
     private readonly pool: DbPool,
     private readonly settings: SettingsService,
