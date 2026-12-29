@@ -17,6 +17,12 @@
   --sidebar-w: 236px;
   --sidebar-w-collapsed: 68px;
   --topbar-h: 56px;
+  /* Resolution tier metrics — the base tier targets 1920×1080. The compact tier
+     (≤1366px wide or ≤800px tall, e.g. 1366×768) overrides these tokens in the
+     “Resolution tiers” section at the end of this file. 2K/4K tiers are planned. */
+  --font-base: 14px;
+  --content-pad: 22px 24px 40px;
+  --content-gap: 18px;
 }
 
 :root,
@@ -94,7 +100,7 @@ body,
 body {
   margin: 0;
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: var(--font-base);
   line-height: 1.45;
   color: var(--text);
   background: var(--bg-app);
@@ -429,10 +435,10 @@ textarea {
   position: relative; /* absolutely positioned descendants scroll with the page, never the window */
   flex: 1;
   overflow-y: auto;
-  padding: 22px 24px 40px;
+  padding: var(--content-pad);
 }
 .content > * + * {
-  margin-top: 18px;
+  margin-top: var(--content-gap);
 }
 .page-header {
   display: flex;
@@ -9037,4 +9043,181 @@ button.ads-album .ads-album__meta {
 }
 .keyboard-editor__rule input {
   width: 92px;
+}
+
+/* ─── Resolution tiers ─────────────────────────────────────────────────────────
+   LIKApcs Admin is a maximized desktop (Tauri/WebView) window, so CSS viewport
+   units match the monitor resolution.
+
+   • Base tier (no media query) — 1920×1080 desktops. This is the design's native
+     canvas: 236px sidebar, 56px top bar, 14px base type, 22–24px content gutters.
+     Deliberately unchanged — it already renders as intended at 1080p.
+   • Compact tier (below) — 1366×768 laptops (and similarly short/narrow windows):
+     narrower sidebar, shorter top bar, smaller type and denser spacing so dense
+     tables, POS and station screens stay fully usable on low-resolution displays.
+     It triggers on width ≤1366px OR height ≤800px, so both 1366×768 and short
+     1366×… windows adapt.
+   • 2K (2560×1440) and 4K (3840×2160) tiers are planned for a later update and
+     will extend this same token-based pattern.
+   ──────────────────────────────────────────────────────────────────────────── */
+@media (max-width: 1366px), (max-height: 800px) {
+  :root {
+    --sidebar-w: 200px;
+    --sidebar-w-collapsed: 60px;
+    --topbar-h: 46px;
+    --font-base: 13px;
+    --content-pad: 14px 16px 26px;
+    --content-gap: 12px;
+  }
+
+  /* Shell & navigation */
+  .sidebar__brand {
+    padding: 0 12px;
+    gap: 8px;
+  }
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+    border-radius: 8px;
+    font-size: 12px;
+  }
+  .brand-name {
+    font-size: 13.5px;
+  }
+  .sidebar__nav {
+    padding: 8px 6px;
+    gap: 1px;
+  }
+  .nav-section {
+    padding: 9px 8px 3px;
+    font-size: 9.5px;
+  }
+  .nav-item {
+    height: 33px;
+    gap: 8px;
+    padding: 0 8px;
+  }
+  .sidebar__footer {
+    padding: 8px;
+  }
+  .topbar {
+    padding: 0 14px;
+    gap: 8px;
+  }
+  .topbar__title {
+    font-size: 13px;
+  }
+
+  /* Buttons & form controls */
+  .btn {
+    height: 32px;
+    padding: 0 11px;
+    font-size: 12px;
+    gap: 6px;
+  }
+  .btn--sm {
+    height: 27px;
+    padding: 0 9px;
+    font-size: 11.5px;
+  }
+  .btn--lg {
+    height: 37px;
+    padding: 0 14px;
+    font-size: 12.5px;
+  }
+  .btn--icon {
+    width: 32px;
+  }
+  .btn--icon.btn--sm {
+    width: 27px;
+  }
+  .input,
+  .select,
+  .textarea {
+    height: 34px;
+    padding: 0 10px;
+  }
+  .textarea {
+    height: auto;
+    min-height: 64px;
+    padding: 8px 10px;
+  }
+  .field__label {
+    font-size: 11.5px;
+  }
+
+  /* Content rhythm, cards & stats */
+  .grid {
+    gap: 10px;
+  }
+  .page-header {
+    gap: 10px;
+  }
+  .page-header h1 {
+    font-size: 17px;
+  }
+  .page-header__sub {
+    font-size: 12px;
+  }
+  .card__header {
+    padding: 10px 14px;
+  }
+  .card__title {
+    font-size: 13px;
+  }
+  .card__body {
+    padding: 14px;
+  }
+  .stat {
+    padding: 12px 13px;
+    gap: 6px;
+  }
+  .stat__label {
+    font-size: 10.5px;
+  }
+  .stat__value {
+    font-size: 20px;
+  }
+  .stat__sub {
+    font-size: 11px;
+  }
+
+  /* Tables & pagination */
+  .table {
+    font-size: 12px;
+  }
+  .table th {
+    padding: 7px 10px;
+    font-size: 10px;
+  }
+  .table td {
+    padding: 7px 10px;
+  }
+  .pagination {
+    padding: 8px 12px;
+    font-size: 11.5px;
+  }
+
+  /* Large display numerals */
+  .station__timer,
+  .session-timer__value {
+    font-size: 18px;
+  }
+  .pos__grand {
+    font-size: 18px;
+  }
+  .pos-done__change strong {
+    font-size: 26px;
+  }
+
+  .pos__pay {
+    height: 44px;
+    font-size: 15px;
+  }
+
+  /* Forms */
+  .form-grid {
+    gap: 10px;
+  }
 }

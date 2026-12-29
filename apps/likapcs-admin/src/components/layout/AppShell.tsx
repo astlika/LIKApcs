@@ -95,7 +95,13 @@ export function AppShell() {
   const { user, can, logout } = useAuth();
   const { theme, setTheme } = useTheme();
   const location = useLocation();
-  const [collapsed, setCollapsed] = useState(() => storage.get('sidebarCollapsed') === '1');
+  // Respect an explicit user preference; otherwise start the sidebar collapsed on
+  // compact laptop resolutions (e.g. 1366×768) to give dense tables/screens more room.
+  const [collapsed, setCollapsed] = useState(() => {
+    const saved = storage.get('sidebarCollapsed');
+    if (saved !== null) return saved === '1';
+    return typeof window !== 'undefined' && window.innerWidth <= 1366;
+  });
   // On a phone-width window the sidebar is an icon rail, so the page keeps its width (0.33.0).
   const narrow = useNarrow(760);
   const [menuOpen, setMenuOpen] = useState(false);
