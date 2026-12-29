@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-29
+
+### Added
+
+- **Resolution tiers for the Admin app.** The maximized desktop window now adapts to the monitor it runs on, starting with the two most common laptop/desktop sizes.
+  - **Compact tier (1366×768 and similarly short screens)** via `@media (max-width: 1366px), (max-height: 800px)`: sidebar 236→200 px (collapsed 68→60 px), top bar 56→46 px, base type 14→13 px, tighter content gutters and vertical rhythm, denser buttons, inputs, tables, pagination, cards, stats, navigation and page headers, and slightly smaller POS pay button. Dense tables, POS and station screens stay fully usable on low-resolution displays.
+  - **Base tier (1920×1080)** is the design's native canvas and renders as before; its metrics are now explicit tokens (`--font-base`, `--content-pad`, `--content-gap`), alongside the existing `--sidebar-w` / `--topbar-h` tokens. Layout-only change — no API or behavior changes across the 22 screens.
+  - On compact screens the sidebar starts **collapsed** (icon rail) when the user has not set an explicit preference; an existing preference is always respected.
+  - 2K (2560×1440) and 4K (3840×2160) tiers are planned for a later update.
 ## [0.42.18] - 2026-11-11
 
 ### Changed
