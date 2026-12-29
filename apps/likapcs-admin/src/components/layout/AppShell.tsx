@@ -88,7 +88,13 @@ export function AppShell() {
   const { user, can, logout } = useAuth();
   const { theme, setTheme } = useTheme();
   const location = useLocation();
-  const [collapsed, setCollapsed] = useState(() => storage.get('sidebarCollapsed') === '1');
+  // Respect an explicit user preference; otherwise start the sidebar collapsed on
+  // compact laptop resolutions (e.g. 1366×768) to give dense tables/screens more room.
+  const [collapsed, setCollapsed] = useState(() => {
+    const saved = storage.get('sidebarCollapsed');
+    if (saved !== null) return saved === '1';
+    return typeof window !== 'undefined' && window.innerWidth <= 1366;
+  });
   const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
