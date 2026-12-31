@@ -100,6 +100,7 @@ export class ReportsService {
       byCategory,
       gaming,
       byStation,
+      byGroup,
       expenses,
       expByCat,
       byEmployee,
@@ -186,6 +187,23 @@ export class ReportsService {
             WHERE g.billed_at IS NOT NULL AND ${inRange('g.billed_at')}
             GROUP BY g.station_id, st.code, st.name, st.number ORDER BY st.number`,
       ),
+      q<{
+        group_id: string | null;
+        name: string | null;
+        color: string | null;
+        n: string;
+        minutes: string;
+        amount: string;
+      }>(
+        `SELECT st.group_id, gr.name, gr.color, count(*)::text AS n,
+                  (COALESCE(SUM(g.billable_seconds), 0) / 60)::bigint::text AS minutes,
+                  COALESCE(SUM(g.final_price_cents), 0)::bigint::text AS amount
+             FROM gaming_sessions g JOIN stations st ON st.id = g.station_id
+             LEFT JOIN station_groups gr ON gr.id = st.group_id
+            WHERE g.billed_at IS NOT NULL AND ${inRange('g.billed_at')}
+            GROUP BY st.group_id, gr.name, gr.color, gr.sort_order
+            ORDER BY gr.sort_order NULLS LAST, count(*) DESC`,
+      ),
       qDate<{ n: string; total: string }>(
         `SELECT count(*)::text AS n, COALESCE(SUM(e.amount_cents), 0)::bigint::text AS total
              FROM expenses e WHERE e.voided_at IS NULL AND e.expense_date >= $1::date AND e.expense_date <= $2::date`,
@@ -254,6 +272,14 @@ export class ReportsService {
           stationId: r.station_id,
           code: r.code,
           name: r.name,
+          sessions: Number(r.n),
+          minutes: Number(r.minutes),
+          amountCents: Number(r.amount),
+        })),
+        byGroup: byGroup.rows.map((r) => ({
+          groupId: r.group_id ?? null,
+          name: r.name ?? 'No group',
+          color: r.color ?? '#94a3b8',
           sessions: Number(r.n),
           minutes: Number(r.minutes),
           amountCents: Number(r.amount),

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   billableSeconds,
   chargeableMinutes,
+  isValidPriceLadder,
   localClock,
   priceForSeconds,
   quotePrepaidMinutes,
@@ -170,6 +171,43 @@ describe('pricing rule selection', () => {
     ).toBe(false);
     expect(selectPricingRule([], 'st-1', localClock(Date.now(), tz))).toBeNull();
   });
+
+  it('prefers station rules over group rules, group rules over global, then priority', () => {
+    const vipStation = { ...vipStationRule(), stationId: 'st-vip' };
+    const groupRule = { ...baseRule('grp'), groupId: 'grp-vip', priority: 50 };
+    const globalRule = baseRule('global');
+    const friday15 = localClock('2026-10-09T13:00:00Z', tz);
+    // A group rule beats the global one, for a station in that group only.
+    expect(selectPricingRule([globalRule, groupRule], 'st-1', friday15, 'grp-vip')?.id).toBe('grp');
+    expect(selectPricingRule([globalRule, groupRule], 'st-1', friday15, 'grp-other')?.id).toBe(
+      'global',
+    );
+    // A station rule beats the group rule.
+    expect(selectPricingRule([groupRule, vipStation], 'st-vip', friday15, 'grp-vip')?.id).toBe(
+      'vip',
+    );
+    // A station in no group ignores group rules entirely.
+    expect(selectPricingRule([groupRule], 'st-1', friday15, null)?.id).toBeUndefined();
+    // Order of definition breaks ties within the same specificity.
+    const earlier = { ...baseRule('earlier'), priority: 0 };
+    const later = { ...baseRule('later'), priority: 0 };
+    expect(selectPricingRule([earlier, later], 'st-1', friday15, null)?.id).toBe('later');
+
+    function baseRule(id: string): PricingRuleLike {
+      return {
+        ...allDay,
+        id,
+        stationId: null,
+      };
+    }
+    function vipStationRule(): PricingRuleLike {
+      return {
+        ...allDay,
+        id: 'vip',
+        stationId: null,
+      };
+    }
+  });
 });
 
 describe('free minutes (0.36.0)', () => {
@@ -248,5 +286,68 @@ describe('unpaidTimeDueCents (0.36.0)', () => {
     expect(
       unpaidTimeDueCents({ ...bill, unpaidCents: 0, unpaidSeconds: 0, usedSeconds: 7200 }),
     ).toBe(0);
+  });
+});
+
+describe('price ladder (0.44.0)', () => {
+  const ladder: PricingTerms = {
+    ...perMinute,
+    rateCentsPerHour: 120, // 1.20 €/h past the last breakpoint
+    tiers: [
+      { upToMinutes: 6, priceCents: 10 },
+      { upToMinutes: 15, priceCents: 25 },
+      { upToMinutes: 30, priceCents: 45 },
+      { upToMinutes: 60, priceCents: 80 },
+    ],
+  };
+
+  it('validates ladders', () => {
+    expect(isValidPriceLadder(ladder.tiers!)).toBe(true);
+    expect(isValidPriceLadder([])).toBe(false);
+    expect(
+      isValidPriceLadder([
+        { upToMinutes: 6, priceCents: 10 },
+        { upToMinutes: 6, priceCents: 12 },
+      ]),
+    ).toBe(false);
+    expect(
+      isValidPriceLadder([
+        { upToMinutes: 6, priceCents: 10 },
+        { upToMinutes: 15, priceCents: 5 },
+      ]),
+    ).toBe(false);
+  });
+
+  it('charges the breakpoint covering the elapsed minutes', () => {
+    expect(priceForSeconds(1, ladder)).toBe(10); // up to 6 min → 0.10
+    expect(priceForSeconds(6 * 60, ladder)).toBe(10);
+    expect(priceForSeconds(6 * 60 + 1, ladder)).toBe(25); // 6 min 1 s → next kile
+    expect(priceForSeconds(15 * 60, ladder)).toBe(25);
+    expect(priceForSeconds(30 * 60, ladder)).toBe(45);
+    expect(priceForSeconds(60 * 60, ladder)).toBe(80);
+  });
+
+  it('past the last breakpoint, adds the hourly rate on top of its total', () => {
+    // 61 min → 80 + 1 minute at 1.20 €/h (2c) = 82
+    expect(priceForSeconds(61 * 60, ladder)).toBe(82);
+    // 90 min → 80 + 30 minutes at 1.20 €/h (60c) = 140
+    expect(priceForSeconds(90 * 60, ladder)).toBe(140);
+  });
+
+  it('respects the minimum charge and the billing increment', () => {
+    const withMinimum: PricingTerms = { ...ladder, minimumChargeCents: 15 };
+    expect(priceForSeconds(1, withMinimum)).toBe(15);
+    const increment: PricingTerms = { ...ladder, billingIncrementMinutes: 5 };
+    // 7 minutes -> charged as 10 (blocks of 5) -> kile 10 -> 25c
+    expect(priceForSeconds(7 * 60, increment)).toBe(25);
+  });
+
+  it('free minutes still come first, and prepaid quotes use the table', () => {
+    const withFree: PricingTerms = { ...ladder, freeMinutes: 3 };
+    expect(priceForSeconds(3 * 60, withFree)).toBe(0);
+    expect(priceForSeconds(4 * 60, withFree)).toBe(10);
+    // A prepaid quote for 15 minutes at a ladder PC is the table value, not rate*15/60.
+    expect(quotePrepaidMinutes(15, ladder)).toBe(25);
+    expect(quotePrepaidMinutes(61, ladder)).toBe(82);
   });
 });

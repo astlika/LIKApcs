@@ -75,6 +75,8 @@ import { importRoutes } from './routes/imports.js';
 import { authRoutes } from './routes/auth.js';
 import { settingsRoutes } from './routes/settings.js';
 import { stationRoutes } from './routes/stations.js';
+import { stationGroupRoutes } from './routes/station-groups.js';
+import { StationGroupsService } from './services/station-groups.js';
 import { reservationRoutes } from './routes/reservations.js';
 import { looksRoutes } from './routes/looks.js';
 import { voiceRoutes } from './routes/voice.js';
@@ -126,6 +128,7 @@ export interface Services {
   auth: AuthService;
   userPreferences: UserPreferencesService;
   stations: StationsService;
+  stationGroups: StationGroupsService;
   looks: LooksService;
   voice: VoiceService;
   devices: DevicesService;
@@ -203,6 +206,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const auth = new AuthService(pool, users, settings, config.sessionHours, config.rememberDays);
   const userPreferences = new UserPreferencesService(pool);
   const stations = new StationsService(pool, hub);
+  const stationGroups = new StationGroupsService(pool, hub, stations);
   const devices = new DevicesService(pool, hub, stations);
   // 0.32.0: PC reservations (holds on PCs, released by the sweep below).
   const reservations = new ReservationsService(pool, hub, settings, stations);
@@ -347,6 +351,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     auth,
     userPreferences,
     stations,
+    stationGroups,
     devices,
     audit,
     search,
@@ -442,6 +447,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       await api.register(userRoutes);
       await api.register(settingsRoutes);
       await api.register(stationRoutes);
+      await api.register(stationGroupRoutes);
       await api.register(looksRoutes);
       await api.register(voiceRoutes);
       await api.register(lanUpdateRoutes);

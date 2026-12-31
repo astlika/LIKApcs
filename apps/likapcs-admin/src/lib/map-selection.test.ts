@@ -9,16 +9,32 @@ import {
   unionIds,
 } from './map-selection';
 
-const s = (id: string, zone: string | null = null) => ({ id, zone });
+const g = (id: string, name: string, color: string, sortOrder = 0) => ({
+  id,
+  name,
+  color,
+  sortOrder,
+});
+const s = (id: string, group: ReturnType<typeof g> | null = null) => ({ id, group });
 
 describe('mapOrder', () => {
-  it('keeps the server order when zones are not grouped', () => {
-    const list = [s('a', 'VIP'), s('b'), s('c', 'Hall')];
-    expect(mapOrder(list, false)).toEqual([list]);
+  it('keeps the server order when groups are not used', () => {
+    const list = [s('a', g('1', 'VIP', '#f00')), s('b'), s('c', g('2', 'Hall', '#0f0'))];
+    expect(mapOrder(list, false)).toEqual([
+      { key: '__all', name: null, color: null, sortOrder: 0, items: list },
+    ]);
   });
-  it('groups by zone alphabetically with no-zone last', () => {
-    const list = [s('a', 'VIP'), s('b'), s('c', 'Hall'), s('d', ' VIP ')];
-    expect(mapOrder(list, true).map((g) => g.map((x) => x.id))).toEqual([['c'], ['a', 'd'], ['b']]);
+  it('groups by the managed group, the ungrouped last, in sort order then name', () => {
+    const vip = g('1', 'VIP', '#f00', 10);
+    const hall = g('2', 'Hall', '#0f0', 5);
+    const list = [s('a', vip), s('b'), s('c', hall), s('d', vip)];
+    expect(mapOrder(list, true).map((x) => x.items.map((y) => y.id))).toEqual([
+      ['c'],
+      ['a', 'd'],
+      ['b'],
+    ]);
+    expect(mapOrder(list, true).map((x) => x.name)).toEqual(['Hall', 'VIP', null]);
+    expect(mapOrder(list, true).map((x) => x.color)).toEqual(['#0f0', '#f00', null]);
   });
 });
 

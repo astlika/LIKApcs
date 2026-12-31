@@ -16,6 +16,7 @@ import {
   type UpdatePricingRuleInput,
 } from '@likapcs/shared';
 import type { DbPool, Queryable } from '../db/pool.js';
+import { withTransaction } from '../db/pool.js';
 import { badRequest, notFound } from '../errors.js';
 import { recordAudit, type AuditActor } from './audit.js';
 import type { SettingsService } from './settings.js';
@@ -25,6 +26,10 @@ interface RuleRow {
   name: string;
   station_id: string | null;
   station_code: string | null;
+  group_id: string | null;
+  group_name: string | null;
+  rate_mode: 'flat' | 'ladder';
+  tiers: { up_to_minutes: number; price_cents: number }[] | null;
   days_of_week: number[];
   start_time: string | null;
   end_time: string | null;
@@ -50,6 +55,8 @@ interface PackageRow {
   duration_minutes: number;
   price_cents: string | number;
   station_ids: string[] | null;
+  group_id: string | null;
+  group_name: string | null;
   days_of_week: number[];
   start_time: string | null;
   end_time: string | null;
@@ -63,21 +70,28 @@ interface PackageRow {
 }
 
 const RULE_SELECT = `
-  SELECT r.id, r.name, r.station_id, s.code AS station_code, r.days_of_week,
+  SELECT r.id, r.name, r.station_id, s.code AS station_code, r.group_id, g.name AS group_name,
+         r.rate_mode,
+         (SELECT COALESCE(json_agg(json_build_object('up_to_minutes', t.up_to_minutes, 'price_cents', t.price_cents)
+                                   ORDER BY t.up_to_minutes), '[]'::json)
+            FROM pricing_tiers t WHERE t.rule_id = r.id) AS tiers,
+         r.days_of_week,
          to_char(r.start_time, 'HH24:MI') AS start_time, to_char(r.end_time, 'HH24:MI') AS end_time,
          r.rate_cents_per_hour, r.billing_increment_minutes, r.minimum_charge_cents, r.minimum_minutes,
          r.free_minutes, r.rounding_mode, r.rounding_increment_cents, r.is_happy_hour, r.priority, r.is_active,
          to_char(r.valid_from, 'YYYY-MM-DD') AS valid_from, to_char(r.valid_to, 'YYYY-MM-DD') AS valid_to,
          r.created_at, r.updated_at
     FROM pricing_rules r
-    LEFT JOIN stations s ON s.id = r.station_id`;
+    LEFT JOIN stations s ON s.id = r.station_id
+    LEFT JOIN station_groups g ON g.id = r.group_id`;
 
 const PACKAGE_SELECT = `
-  SELECT p.id, p.name, p.duration_minutes, p.price_cents, p.station_ids, p.days_of_week,
+  SELECT p.id, p.name, p.duration_minutes, p.price_cents, p.station_ids, p.group_id, g.name AS group_name, p.days_of_week,
          to_char(p.start_time, 'HH24:MI') AS start_time, to_char(p.end_time, 'HH24:MI') AS end_time,
          p.is_promotional, to_char(p.valid_from, 'YYYY-MM-DD') AS valid_from,
          to_char(p.valid_to, 'YYYY-MM-DD') AS valid_to, p.is_active, p.sort_order, p.created_at, p.updated_at
-    FROM gaming_packages p`;
+    FROM gaming_packages p
+    LEFT JOIN station_groups g ON g.id = p.group_id`;
 
 function mapRule(row: RuleRow): PricingRuleSummary {
   return {
@@ -85,6 +99,13 @@ function mapRule(row: RuleRow): PricingRuleSummary {
     name: row.name,
     stationId: row.station_id,
     stationCode: row.station_code,
+    groupId: row.group_id,
+    groupName: row.group_name,
+    rateMode: row.rate_mode ?? 'flat',
+    tiers: (row.tiers ?? []).map((t) => ({
+      upToMinutes: Number(t.up_to_minutes),
+      priceCents: Number(t.price_cents),
+    })),
     daysOfWeek: row.days_of_week,
     startTime: row.start_time,
     endTime: row.end_time,
@@ -112,6 +133,8 @@ function mapPackage(row: PackageRow): GamingPackageSummary {
     durationMinutes: row.duration_minutes,
     priceCents: Number(row.price_cents),
     stationIds: row.station_ids,
+    groupId: row.group_id,
+    groupName: row.group_name,
     daysOfWeek: row.days_of_week,
     startTime: row.start_time,
     endTime: row.end_time,
@@ -152,33 +175,40 @@ export class PricingService {
   }
 
   async createRule(input: PricingRuleInput, actor: AuditActor): Promise<PricingRuleSummary> {
-    const inserted = await this.pool.query<{ id: string }>(
-      `INSERT INTO pricing_rules (name, station_id, days_of_week, start_time, end_time, rate_cents_per_hour,
-         billing_increment_minutes, minimum_charge_cents, minimum_minutes, rounding_mode,
-         rounding_increment_cents, is_happy_hour, priority, is_active, valid_from, valid_to, created_by,
-         free_minutes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
-      [
-        input.name,
-        input.stationId,
-        input.daysOfWeek,
-        input.startTime,
-        input.endTime,
-        input.rateCentsPerHour,
-        input.billingIncrementMinutes,
-        input.minimumChargeCents,
-        input.minimumMinutes,
-        input.roundingMode,
-        input.roundingIncrementCents,
-        input.isHappyHour,
-        input.priority,
-        input.isActive,
-        input.validFrom,
-        input.validTo,
-        actor.userId ?? null,
-        input.freeMinutes ?? 0,
-      ],
-    );
+    const inserted = await withTransaction(this.pool, async (client) => {
+      const ins = await client.query<{ id: string }>(
+        `INSERT INTO pricing_rules (name, station_id, group_id, rate_mode, days_of_week, start_time, end_time,
+           rate_cents_per_hour, billing_increment_minutes, minimum_charge_cents, minimum_minutes, rounding_mode,
+           rounding_increment_cents, is_happy_hour, priority, is_active, valid_from, valid_to, created_by,
+           free_minutes)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`,
+        [
+          input.name,
+          input.stationId,
+          input.groupId ?? null,
+          input.rateMode ?? 'flat',
+          input.daysOfWeek,
+          input.startTime,
+          input.endTime,
+          input.rateCentsPerHour,
+          input.billingIncrementMinutes,
+          input.minimumChargeCents,
+          input.minimumMinutes,
+          input.roundingMode,
+          input.roundingIncrementCents,
+          input.isHappyHour,
+          input.priority,
+          input.isActive,
+          input.validFrom,
+          input.validTo,
+          actor.userId ?? null,
+          input.freeMinutes ?? 0,
+        ],
+      );
+      const id = ins.rows[0]!.id;
+      await this.replaceTiers(client, id, input.tiers ?? []);
+      return ins;
+    });
     const rule = await this.getRule(inserted.rows[0]!.id);
     await recordAudit(this.pool, actor, {
       action: 'pricing.rule.create',
@@ -199,33 +229,39 @@ export class PricingService {
     if ((next.startTime === null) !== (next.endTime === null)) {
       throw badRequest('startTime and endTime must be given together');
     }
-    await this.pool.query(
-      `UPDATE pricing_rules SET name=$2, station_id=$3, days_of_week=$4, start_time=$5, end_time=$6,
-         rate_cents_per_hour=$7, billing_increment_minutes=$8, minimum_charge_cents=$9, minimum_minutes=$10,
-         rounding_mode=$11, rounding_increment_cents=$12, is_happy_hour=$13, priority=$14, is_active=$15,
-         valid_from=$16, valid_to=$17, free_minutes=$18
-       WHERE id = $1`,
-      [
-        id,
-        next.name,
-        next.stationId,
-        next.daysOfWeek,
-        next.startTime,
-        next.endTime,
-        next.rateCentsPerHour,
-        next.billingIncrementMinutes,
-        next.minimumChargeCents,
-        next.minimumMinutes,
-        next.roundingMode,
-        next.roundingIncrementCents,
-        next.isHappyHour,
-        next.priority,
-        next.isActive,
-        next.validFrom,
-        next.validTo,
-        next.freeMinutes ?? 0,
-      ],
-    );
+    await withTransaction(this.pool, async (client) => {
+      await client.query(
+        `UPDATE pricing_rules SET name=$2, station_id=$3, group_id=$4, rate_mode=$5, days_of_week=$6,
+           start_time=$7, end_time=$8,
+           rate_cents_per_hour=$9, billing_increment_minutes=$10, minimum_charge_cents=$11, minimum_minutes=$12,
+           rounding_mode=$13, rounding_increment_cents=$14, is_happy_hour=$15, priority=$16, is_active=$17,
+           valid_from=$18, valid_to=$19, free_minutes=$20
+         WHERE id = $1`,
+        [
+          id,
+          next.name,
+          next.stationId,
+          next.groupId ?? null,
+          next.rateMode ?? 'flat',
+          next.daysOfWeek,
+          next.startTime,
+          next.endTime,
+          next.rateCentsPerHour,
+          next.billingIncrementMinutes,
+          next.minimumChargeCents,
+          next.minimumMinutes,
+          next.roundingMode,
+          next.roundingIncrementCents,
+          next.isHappyHour,
+          next.priority,
+          next.isActive,
+          next.validFrom,
+          next.validTo,
+          next.freeMinutes ?? 0,
+        ],
+      );
+      await this.replaceTiers(client, id, next.tiers ?? []);
+    });
     await recordAudit(this.pool, actor, {
       action: 'pricing.rule.update',
       entityType: 'pricing_rule',
@@ -255,6 +291,31 @@ export class PricingService {
     });
   }
 
+  /** 0.44.0: the ladder of a rule. The table is always replaced wholesale, atomically with the rule. */
+  private async replaceTiers(
+    client: Queryable,
+    ruleId: string,
+    tiers: { upToMinutes: number; priceCents: number }[],
+  ): Promise<void> {
+    await client.query('DELETE FROM pricing_tiers WHERE rule_id = $1', [ruleId]);
+    const sorted = [...tiers].sort((a, b) => a.upToMinutes - b.upToMinutes);
+    for (const tier of sorted) {
+      await client.query(
+        'INSERT INTO pricing_tiers (rule_id, up_to_minutes, price_cents) VALUES ($1, $2, $3)',
+        [ruleId, tier.upToMinutes, tier.priceCents],
+      );
+    }
+  }
+
+  /** The group of a station (null: no group, or unknown PC). */
+  private async groupOfStation(stationId: string, db: Queryable): Promise<string | null> {
+    const r = await db.query<{ group_id: string | null }>(
+      'SELECT group_id FROM stations WHERE id = $1',
+      [stationId],
+    );
+    return r.rows[0]?.group_id ?? null;
+  }
+
   /** Terms in force for a station at `at`. Falls back to a zero rate when no rule matches. */
   async resolveTerms(
     stationId: string,
@@ -262,13 +323,15 @@ export class PricingService {
     db: Queryable = this.pool,
   ): Promise<ResolvedTerms> {
     const rules = await this.listRules(db);
+    const groupId = await this.groupOfStation(stationId, db);
     const timeZone = await this.settings.get('locale.timezone');
     const clock = localClock(at, safeTimeZone(timeZone));
     const candidates: (PricingRuleLike & { summary: PricingRuleSummary })[] = rules.map((r) => ({
       ...r,
+      tiers: r.rateMode === 'ladder' ? r.tiers : undefined,
       summary: r,
     }));
-    const rule = selectPricingRule(candidates, stationId, clock);
+    const rule = selectPricingRule(candidates, stationId, clock, groupId);
     if (!rule) {
       return {
         rule: null,
@@ -306,17 +369,20 @@ export class PricingService {
     at: Date = new Date(),
   ): Promise<GamingPackageSummary[]> {
     const all = await this.listPackages();
+    const groupId = await this.groupOfStation(stationId, this.pool);
     const clock = localClock(at, safeTimeZone(await this.settings.get('locale.timezone')));
-    return all.filter((p) => this.packageAvailable(p, stationId, clock));
+    return all.filter((p) => this.packageAvailable(p, stationId, clock, groupId));
   }
 
   packageAvailable(
     p: GamingPackageSummary,
     stationId: string,
     clock: ReturnType<typeof localClock>,
+    groupId: string | null = null,
   ): boolean {
     if (!p.isActive) return false;
     if (p.stationIds && !p.stationIds.includes(stationId)) return false;
+    if (p.groupId && p.groupId !== groupId) return false;
     const like: PricingRuleLike = {
       id: p.id,
       stationId: null,
@@ -339,14 +405,15 @@ export class PricingService {
 
   async createPackage(input: GamingPackageInput, actor: AuditActor): Promise<GamingPackageSummary> {
     const inserted = await this.pool.query<{ id: string }>(
-      `INSERT INTO gaming_packages (name, duration_minutes, price_cents, station_ids, days_of_week, start_time,
+      `INSERT INTO gaming_packages (name, duration_minutes, price_cents, station_ids, group_id, days_of_week, start_time,
          end_time, is_promotional, valid_from, valid_to, is_active, sort_order, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
       [
         input.name,
         input.durationMinutes,
         input.priceCents,
         input.stationIds,
+        input.groupId ?? null,
         input.daysOfWeek,
         input.startTime,
         input.endTime,
@@ -376,8 +443,8 @@ export class PricingService {
     const current = await this.getPackage(id);
     const next = { ...current, ...patch };
     await this.pool.query(
-      `UPDATE gaming_packages SET name=$2, duration_minutes=$3, price_cents=$4, station_ids=$5, days_of_week=$6,
-         start_time=$7, end_time=$8, is_promotional=$9, valid_from=$10, valid_to=$11, is_active=$12, sort_order=$13
+      `UPDATE gaming_packages SET name=$2, duration_minutes=$3, price_cents=$4, station_ids=$5, group_id=$6, days_of_week=$7,
+         start_time=$8, end_time=$9, is_promotional=$10, valid_from=$11, valid_to=$12, is_active=$13, sort_order=$14
        WHERE id = $1`,
       [
         id,
@@ -385,6 +452,7 @@ export class PricingService {
         next.durationMinutes,
         next.priceCents,
         next.stationIds,
+        next.groupId ?? null,
         next.daysOfWeek,
         next.startTime,
         next.endTime,

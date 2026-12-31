@@ -279,6 +279,7 @@ export function endPayAmountCents(
 
 export function termsFromRow(row: SessionRow): PricingTerms {
   const t = row.billing_terms ?? {};
+  const tiers = Array.isArray(t.tiers) ? t.tiers : [];
   return {
     rateCentsPerHour: Number(t.rateCentsPerHour ?? row.rate_cents_per_hour ?? 0),
     billingIncrementMinutes: Number(t.billingIncrementMinutes ?? 1),
@@ -287,6 +288,14 @@ export function termsFromRow(row: SessionRow): PricingTerms {
     roundingMode: t.roundingMode ?? 'up',
     roundingIncrementCents: Number(t.roundingIncrementCents ?? 1),
     freeMinutes: Number(t.freeMinutes ?? 0),
+    ...(tiers.length > 0
+      ? {
+          tiers: (tiers as { upToMinutes: unknown; priceCents: unknown }[]).map((tier) => ({
+            upToMinutes: Number(tier.upToMinutes),
+            priceCents: Number(tier.priceCents),
+          })),
+        }
+      : {}),
   };
 }
 

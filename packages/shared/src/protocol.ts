@@ -627,6 +627,8 @@ export type ServerToClientMessage =
 // ─── Server → Admin ────────────────────────────────────────────────────────────
 export const ADMIN_EVENTS = [
   'station.changed',
+  /** 0.44.0: a group was created, renamed, recolored or removed (payload: StationGroupSummary[]). */
+  'station.groups.changed',
   'device.registered',
   'device.changed',
   'session.changed',

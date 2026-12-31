@@ -75,6 +75,10 @@ export function useAdminSocket(enabled: boolean): LiveStatus {
             case 'device.changed':
               refresh(['devices'], ['stations'], ['dashboard']);
               break;
+            case 'station.groups.changed':
+              // 0.44.0: a group was created / renamed / removed — the map and the filters follow.
+              refresh(['station-groups'], ['stations'], ['dashboard']);
+              break;
             case 'system.restored':
               // A backup was restored on the server: every cached view is stale.
               queue.clear();

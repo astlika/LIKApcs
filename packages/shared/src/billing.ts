@@ -28,6 +28,40 @@ export interface PricingTerms {
    * number of minutes that is bought: see `priceForSeconds` and `quotePrepaidMinutes`.
    */
   freeMinutes?: number;
+  /**
+   * 0.44.0 (ladder mode): cumulative price points, ascending by `upToMinutes`. The price for a
+   * given number of chargeable minutes is the first breakpoint that covers it (the TOTAL bill at
+   * that kile). Past the last breakpoint the rule's hourly rate is added per extra minute on top
+   * of its total. Absent/empty = flat per-hour pricing.
+   */
+  tiers?: PriceLadderTier[];
+}
+
+export interface PriceLadderTier {
+  upToMinutes: number;
+  priceCents: number;
+}
+
+/** Validate a ladder: ascending, unique breakpoints, monotonic prices, bounded sizes. */
+export function isValidPriceLadder(tiers: readonly PriceLadderTier[]): boolean {
+  if (!Array.isArray(tiers) || tiers.length === 0 || tiers.length > 24) return false;
+  let prevMinutes = 0;
+  let prevCents = -1;
+  for (const t of tiers) {
+    if (
+      !Number.isInteger(t.upToMinutes) ||
+      !Number.isInteger(t.priceCents) ||
+      t.upToMinutes <= prevMinutes ||
+      t.upToMinutes > 24 * 60 ||
+      t.priceCents < 0 ||
+      t.priceCents < prevCents
+    ) {
+      return false;
+    }
+    prevMinutes = t.upToMinutes;
+    prevCents = t.priceCents;
+  }
+  return true;
 }
 
 export const DEFAULT_PRICING_TERMS: PricingTerms = {
@@ -99,6 +133,26 @@ export function priceForSeconds(seconds: number, terms: PricingTerms): Cents {
 export function priceForChargeableMinutes(minutes: number, terms: PricingTerms): Cents {
   assertNonNegativeInt(minutes, 'minutes');
   assertNonNegativeInt(terms.rateCentsPerHour, 'rateCentsPerHour');
+  const tiers = Array.isArray(terms.tiers)
+    ? [...terms.tiers].sort((a, b) => a.upToMinutes - b.upToMinutes)
+    : null;
+  if (tiers && tiers.length > 0 && isValidPriceLadder(tiers)) {
+    let coveredMinutes = 0;
+    let coveredPrice = 0;
+    for (const tier of tiers) {
+      if (minutes <= tier.upToMinutes) {
+        return Math.max(tier.priceCents, terms.minimumChargeCents);
+      }
+      coveredMinutes = tier.upToMinutes;
+      coveredPrice = tier.priceCents;
+    }
+    // Past the last breakpoint: the hourly rate is added per extra minute on top of its total.
+    const extra = minutes - coveredMinutes;
+    const raw =
+      coveredPrice + Number(divRound(BigInt(terms.rateCentsPerHour) * BigInt(extra), 60n));
+    const rounded = roundToIncrement(raw, terms.roundingIncrementCents, terms.roundingMode);
+    return Math.max(rounded, terms.minimumChargeCents);
+  }
   const raw = Number(divRound(BigInt(terms.rateCentsPerHour) * BigInt(minutes), 60n));
   const rounded = roundToIncrement(raw, terms.roundingIncrementCents, terms.roundingMode);
   return Math.max(rounded, terms.minimumChargeCents);
@@ -149,6 +203,8 @@ export function unpaidTimeDueCents(input: {
 export interface PricingRuleLike extends PricingTerms {
   id: string;
   stationId: string | null;
+  /** 0.44.0: the group the rule targets (null: every PC). A station rule still wins over it. */
+  groupId?: string | null;
   /** ISO weekdays, 1 = Monday … 7 = Sunday. */
   daysOfWeek: number[];
   /** 'HH:MM' or null for the whole day. */
@@ -243,25 +299,36 @@ export function ruleAppliesAt(rule: PricingRuleLike, clock: LocalClock): boolean
 }
 
 /**
- * Pick the rule for a station at an instant: station-specific rules beat global ones, then the
- * highest priority wins, then the most recently defined (last in the list) — deterministic.
+ * Pick the rule for a station at an instant: station-specific rules beat group rules, group rules
+ * beat global ones, then the highest priority wins, then the most recently defined (last in the
+ * list) — deterministic. `groupId` is the group of `stationId` (null: the station is in no group).
  */
 export function selectPricingRule<R extends PricingRuleLike>(
   rules: readonly R[],
   stationId: string,
   clock: LocalClock,
+  groupId: string | null = null,
 ): R | null {
+  const specificity = (rule: R, gid: string | null) =>
+    rule.stationId !== null && rule.stationId === stationId
+      ? 2
+      : rule.groupId !== null && rule.groupId !== undefined && rule.groupId === gid
+        ? 1
+        : rule.stationId === null && (rule.groupId === null || rule.groupId === undefined)
+          ? 0
+          : -1;
   let best: R | null = null;
   let bestIndex = -1;
   rules.forEach((rule, index) => {
     if (rule.stationId !== null && rule.stationId !== stationId) return;
+    if (rule.groupId !== null && rule.groupId !== undefined && rule.groupId !== groupId) return;
     if (!ruleAppliesAt(rule, clock)) return;
     if (!best) {
       best = rule;
       bestIndex = index;
       return;
     }
-    const specific = (rule.stationId !== null ? 1 : 0) - (best.stationId !== null ? 1 : 0);
+    const specific = specificity(rule, groupId) - specificity(best, groupId);
     if (
       specific > 0 ||
       (specific === 0 && rule.priority > best.priority) ||
@@ -275,6 +342,7 @@ export function selectPricingRule<R extends PricingRuleLike>(
 }
 
 export function termsOf(rule: PricingTerms): PricingTerms {
+  const tiers = Array.isArray(rule.tiers) ? rule.tiers.map((t) => ({ ...t })) : undefined;
   return {
     rateCentsPerHour: rule.rateCentsPerHour,
     billingIncrementMinutes: rule.billingIncrementMinutes,
@@ -283,5 +351,6 @@ export function termsOf(rule: PricingTerms): PricingTerms {
     roundingMode: rule.roundingMode,
     roundingIncrementCents: rule.roundingIncrementCents,
     freeMinutes: freeMinutesOf(rule),
+    ...(tiers && tiers.length > 0 ? { tiers } : {}),
   };
 }

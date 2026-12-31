@@ -11,6 +11,7 @@ import {
   parseMoneyInput,
   type GamingPackageSummary,
   type PricingRuleSummary,
+  type StationGroupSummary,
   type StationSummary,
 } from '@likapcs/shared';
 import { api, ApiError, fieldError } from '../lib/api';
@@ -55,7 +56,12 @@ export function PricingPage() {
     queryKey: ['stations'],
     queryFn: () => api<StationSummary[]>('/stations'),
   });
+  const groups = useQuery({
+    queryKey: ['station-groups'],
+    queryFn: () => api<StationGroupSummary[]>('/station-groups'),
+  });
   const stationList = stations.data ?? [];
+  const groupList = groups.data ?? [];
 
   const [ruleDialog, setRuleDialog] = useState<{ rule: PricingRuleSummary | null } | null>(null);
   const [packageDialog, setPackageDialog] = useState<{ pkg: GamingPackageSummary | null } | null>(
@@ -81,10 +87,18 @@ export function PricingPage() {
       : days.map((d) => td(`pricing.weekdays.${d}`, String(d))).join(' ');
   const windowLabel = (start: string | null, end: string | null) =>
     start && end ? `${start}–${end}` : t('pricing.allDay');
-  const stationNames = (ids: string[] | null) =>
-    ids === null
-      ? t('pricing.allStations')
-      : ids.map((id) => stationList.find((s) => s.id === id)?.code ?? '?').join(', ');
+  const stationNames = (p: GamingPackageSummary) =>
+    p.groupId
+      ? `◉ ${p.groupName ?? groupList.find((g) => g.id === p.groupId)?.name ?? '?'}`
+      : p.stationIds === null
+        ? t('pricing.allStations')
+        : p.stationIds.map((id) => stationList.find((s) => s.id === id)?.code ?? '?').join(', ');
+  const ruleTarget = (r: PricingRuleSummary) =>
+    r.stationId
+      ? (r.stationCode ?? '?')
+      : r.groupId
+        ? `◉ ${r.groupName ?? groupList.find((g) => g.id === r.groupId)?.name ?? '?'}`
+        : t('pricing.allStations');
 
   return (
     <>
@@ -140,7 +154,7 @@ export function PricingPage() {
                     </td>
                     <td className="right num">{p.durationMinutes} min</td>
                     <td className="right num">{fmt.money(p.priceCents)}</td>
-                    <td>{stationNames(p.stationIds)}</td>
+                    <td>{stationNames(p)}</td>
                     <td>{dayLabel(p.daysOfWeek)}</td>
                     <td className="num">{windowLabel(p.startTime, p.endTime)}</td>
                     <td>
@@ -224,12 +238,28 @@ export function PricingPage() {
                           ` · ${r.validFrom ?? '…'} → ${r.validTo ?? '…'}`}
                       </div>
                     </td>
-                    <td>{r.stationCode ?? t('pricing.allStations')}</td>
+                    <td>{ruleTarget(r)}</td>
                     <td>{dayLabel(r.daysOfWeek)}</td>
                     <td className="num">{windowLabel(r.startTime, r.endTime)}</td>
                     <td className="right num">
-                      {fmt.money(r.rateCentsPerHour)}
-                      {t('sessions.perHour')}
+                      {r.rateMode === 'ladder' ? (
+                        <span
+                          title={r.tiers
+                            .map((x) => `${x.upToMinutes}′ → ${fmt.money(x.priceCents)}`)
+                            .join(' · ')}
+                        >
+                          <Badge tone="accent">{t('pricing.ladder')}</Badge>
+                          <div className="faint" style={{ fontSize: 11 }}>
+                            {r.tiers.length > 0 &&
+                              `${fmt.money(r.tiers[0]!.priceCents)} → ${fmt.money(r.tiers[r.tiers.length - 1]!.priceCents)}`}
+                          </div>
+                        </span>
+                      ) : (
+                        <>
+                          {fmt.money(r.rateCentsPerHour)}
+                          {t('sessions.perHour')}
+                        </>
+                      )}
                     </td>
                     <td className="right num">{r.priority}</td>
                     <td>
@@ -269,6 +299,7 @@ export function PricingPage() {
         <RuleDialog
           rule={ruleDialog.rule}
           stations={stationList}
+          groups={groupList}
           onClose={() => setRuleDialog(null)}
           onSaved={() => {
             setRuleDialog(null);
@@ -281,6 +312,7 @@ export function PricingPage() {
         <PackageDialog
           pkg={packageDialog.pkg}
           stations={stationList}
+          groups={groupList}
           onClose={() => setPackageDialog(null)}
           onSaved={() => {
             setPackageDialog(null);
@@ -349,6 +381,9 @@ type Issues = Partial<Record<string, string>>;
 const KNOWN_RULE_FIELDS = [
   'name',
   'stationId',
+  'groupId',
+  'rateMode',
+  'tiers',
   'rateCentsPerHour',
   'billingIncrementMinutes',
   'minimumMinutes',
@@ -369,6 +404,7 @@ const KNOWN_PACKAGE_FIELDS = [
   'durationMinutes',
   'priceCents',
   'stationIds',
+  'groupId',
   'daysOfWeek',
   'startTime',
   'endTime',
@@ -401,9 +437,17 @@ function focusFirstInvalid() {
 }
 
 // ─── Rule dialog ───────────────────────────────────────────────────────────────
+type RuleTarget = 'all' | 'group' | 'station';
+
 interface RuleForm {
   name: string;
+  /** 0.44.0: what the rule prices: every PC, one group, or one PC. */
+  target: RuleTarget;
   stationId: string;
+  groupId: string;
+  /** 0.44.0: flat hourly rate, or the ladder of absolute price points. */
+  rateMode: 'flat' | 'ladder';
+  tiers: { upToMinutes: string; price: string }[];
   daysOfWeek: number[];
   startTime: string;
   endTime: string;
@@ -500,18 +544,32 @@ function packageHasAdvanced(f: PackageForm) {
 function RuleDialog({
   rule,
   stations,
+  groups,
   onClose,
   onSaved,
 }: {
   rule: PricingRuleSummary | null;
   stations: StationSummary[];
+  groups: StationGroupSummary[];
   onClose: () => void;
   onSaved: () => void;
 }) {
   const { t } = useI18n();
   const [form, setForm] = useState<RuleForm>({
     name: rule?.name ?? '',
+    target: rule?.stationId ? 'station' : rule?.groupId ? 'group' : 'all',
     stationId: rule?.stationId ?? '',
+    groupId: rule?.groupId ?? '',
+    rateMode: rule?.rateMode ?? 'flat',
+    tiers: rule?.tiers.map((x) => ({
+      upToMinutes: String(x.upToMinutes),
+      price: centsToInput(x.priceCents),
+    })) ?? [
+      { upToMinutes: '6', price: '0.10' },
+      { upToMinutes: '15', price: '0.25' },
+      { upToMinutes: '30', price: '0.45' },
+      { upToMinutes: '60', price: '0.80' },
+    ],
     daysOfWeek: rule?.daysOfWeek ?? ALL_DAYS,
     startTime: rule?.startTime ?? '',
     endTime: rule?.endTime ?? '',
@@ -534,6 +592,11 @@ function RuleDialog({
   const [attempted, setAttempted] = useState(false);
   const rateCents = parseMoneyInput(form.rate);
   const minimumCents = form.minimumCharge.trim() ? parseMoneyInput(form.minimumCharge) : 0;
+  // The ladder: parse the rows; every minute must ascend, every price must not decrease.
+  const parsedTiers = form.tiers.map((x) => ({
+    upToMinutes: toInt(x.upToMinutes),
+    priceCents: parseMoneyInput(x.price),
+  }));
 
   // Local validation (mirrors the server schema) — shown after the first Save attempt.
   const local: Issues = {};
@@ -557,6 +620,24 @@ function RuleDialog({
   }
   if (form.validFrom && form.validTo && form.validTo < form.validFrom)
     local.validTo = t('pricing.errors.validRange');
+  if (form.target === 'group' && !form.groupId) local.groupId = t('pricing.errors.group');
+  if (form.target === 'station' && !form.stationId) local.stationId = t('pricing.errors.station');
+  if (form.rateMode === 'ladder') {
+    if (parsedTiers.length === 0) local.tiers = t('pricing.errors.tiersEmpty');
+    for (const x of parsedTiers) {
+      if (!Number.isInteger(x.upToMinutes) || x.upToMinutes < 1 || x.upToMinutes > 1440)
+        local.tiers = t('pricing.errors.tiersMinutes');
+      else if (x.priceCents === null || x.priceCents < 0) local.tiers = t('pricing.errors.money');
+    }
+    if (!local.tiers) {
+      for (let i = 1; i < parsedTiers.length; i++) {
+        const prev = parsedTiers[i - 1]!;
+        const cur = parsedTiers[i]!;
+        if (cur.upToMinutes <= prev.upToMinutes || (cur.priceCents ?? 0) < (prev.priceCents ?? 0))
+          local.tiers = t('pricing.errors.tiersOrder');
+      }
+    }
+  }
   const issue = (field: string) =>
     (attempted ? local[field] : undefined) ?? fieldError(error, field);
   // Advanced settings stay folded unless non-default or invalid.
@@ -569,7 +650,16 @@ function RuleDialog({
     mutationFn: () => {
       const body = {
         name: form.name,
-        stationId: form.stationId || null,
+        stationId: form.target === 'station' ? form.stationId || null : null,
+        groupId: form.target === 'group' ? form.groupId || null : null,
+        rateMode: form.rateMode,
+        tiers:
+          form.rateMode === 'ladder'
+            ? parsedTiers.map((x) => ({
+                upToMinutes: x.upToMinutes,
+                priceCents: x.priceCents ?? 0,
+              }))
+            : [],
         daysOfWeek: form.daysOfWeek,
         startTime: form.startTime || null,
         endTime: form.endTime || null,
@@ -655,26 +745,169 @@ function RuleDialog({
             />
           )}
         </Field>
-        <Field label={t('pricing.station')} error={issue('stationId')}>
-          {(id, inv) => (
-            <Select
-              id={id}
-              aria-invalid={inv}
-              value={form.stationId}
-              onChange={(e) => set('stationId', e.target.value)}
-            >
-              <option value="">{t('pricing.allStations')}</option>
-              {stations.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.code} · {s.name}
-                </option>
-              ))}
-            </Select>
+        <Field
+          label={t('pricing.appliesTo')}
+          className="span-2"
+          error={issue('stationId') ?? issue('groupId')}
+        >
+          {() => (
+            <div className="stack" style={{ gap: 8 }}>
+              <div className="chips" role="radiogroup" aria-label={t('pricing.appliesTo')}>
+                {(['all', 'group', 'station'] as const).map((target) => (
+                  <button
+                    key={target}
+                    type="button"
+                    className="chip"
+                    role="radio"
+                    aria-checked={form.target === target}
+                    aria-pressed={form.target === target}
+                    onClick={() => set('target', target)}
+                  >
+                    {t(`pricing.applies.${target}`)}
+                  </button>
+                ))}
+              </div>
+              {form.target === 'group' && (
+                <Select
+                  aria-label={t('pricing.applies.group')}
+                  value={form.groupId}
+                  onChange={(e) => set('groupId', e.target.value)}
+                >
+                  <option value="">{t('pricing.selectGroup')}</option>
+                  {groups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+              {form.target === 'station' && (
+                <Select
+                  aria-label={t('pricing.station')}
+                  value={form.stationId}
+                  onChange={(e) => set('stationId', e.target.value)}
+                >
+                  <option value="">{t('pricing.selectStation')}</option>
+                  {stations.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.code} · {s.name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </div>
           )}
         </Field>
+        <Field label={t('pricing.rateMode')} className="span-2" error={issue('rateMode')}>
+          {() => (
+            <div className="chips" role="radiogroup" aria-label={t('pricing.rateMode')}>
+              {(['flat', 'ladder'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className="chip"
+                  role="radio"
+                  aria-checked={form.rateMode === mode}
+                  aria-pressed={form.rateMode === mode}
+                  onClick={() => set('rateMode', mode)}
+                >
+                  {t(`pricing.rateModes.${mode}`)}
+                </button>
+              ))}
+            </div>
+          )}
+        </Field>
+        {form.rateMode === 'ladder' && (
+          <div className="span-2 ladder" data-testid="ladder-editor">
+            <Field
+              label={t('pricing.ladderTitle')}
+              hint={t('pricing.ladderHint')}
+              error={issue('tiers')}
+            >
+              {() => (
+                <div className="ladder__body">
+                  {form.tiers.map((tier, i) => (
+                    <div className="ladder__row" key={i}>
+                      <span className="faint ladder__upto">{t('pricing.ladderUpTo')}</span>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={1440}
+                        aria-label={t('pricing.ladderMinutes')}
+                        value={tier.upToMinutes}
+                        onChange={(e) =>
+                          set(
+                            'tiers',
+                            form.tiers.map((x, j) =>
+                              j === i ? { ...x, upToMinutes: e.target.value } : x,
+                            ),
+                          )
+                        }
+                      />
+                      <span className="faint">{t('pricing.ladderMinutesSuffix')} →</span>
+                      <Input
+                        inputMode="decimal"
+                        placeholder="0.10"
+                        aria-label={t('pricing.ladderPrice')}
+                        value={tier.price}
+                        onChange={(e) =>
+                          set(
+                            'tiers',
+                            form.tiers.map((x, j) =>
+                              j === i ? { ...x, price: e.target.value } : x,
+                            ),
+                          )
+                        }
+                      />
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={t('pricing.ladderRemove')}
+                        onClick={() =>
+                          set(
+                            'tiers',
+                            form.tiers.filter((_, j) => j !== i),
+                          )
+                        }
+                      >
+                        <Trash2 size={14} />
+                      </Button>
+                    </div>
+                  ))}
+                  <div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => set('tiers', [...form.tiers, { upToMinutes: '', price: '' }])}
+                    >
+                      <Plus size={14} /> {t('pricing.ladderAdd')}
+                    </Button>
+                  </div>
+                  <p className="ladder__preview" data-testid="ladder-preview">
+                    {parsedTiers.every(
+                      (x) =>
+                        Number.isInteger(x.upToMinutes) &&
+                        x.upToMinutes > 0 &&
+                        x.priceCents !== null &&
+                        x.priceCents >= 0,
+                    ) && parsedTiers.length > 0
+                      ? `${parsedTiers
+                          .map((x) => `${x.upToMinutes}′ → ${formatMoney(x.priceCents ?? 0)}`)
+                          .join('  ·  ')}${
+                          rateCents !== null && rateCents > 0
+                            ? `  ·  ${t('pricing.ladderPast', { rate: formatMoney(rateCents) })}`
+                            : ''
+                        }`
+                      : t('pricing.ladderIncomplete')}
+                  </p>
+                </div>
+              )}
+            </Field>
+          </div>
+        )}
         <Field
-          label={t('pricing.rate')}
-          hint={t('pricing.rateHint')}
+          label={form.rateMode === 'ladder' ? t('pricing.rateAfter') : t('pricing.rate')}
+          hint={form.rateMode === 'ladder' ? t('pricing.rateAfterHint') : t('pricing.rateHint')}
           error={issue('rateCentsPerHour')}
         >
           {(id, inv) => (
@@ -879,10 +1112,14 @@ function RuleDialog({
 }
 
 // ─── Package dialog ────────────────────────────────────────────────────────────
+type PackageTarget = 'all' | 'group' | 'stations';
+
 interface PackageForm {
   name: string;
   durationMinutes: string;
   price: string;
+  target: PackageTarget;
+  groupId: string;
   stationIds: string[] | null;
   daysOfWeek: number[];
   startTime: string;
@@ -897,11 +1134,13 @@ interface PackageForm {
 function PackageDialog({
   pkg,
   stations,
+  groups,
   onClose,
   onSaved,
 }: {
   pkg: GamingPackageSummary | null;
   stations: StationSummary[];
+  groups: StationGroupSummary[];
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -910,6 +1149,8 @@ function PackageDialog({
     name: pkg?.name ?? '',
     durationMinutes: String(pkg?.durationMinutes ?? 60),
     price: pkg ? centsToInput(pkg.priceCents) : '',
+    target: pkg?.groupId ? 'group' : pkg?.stationIds?.length ? 'stations' : 'all',
+    groupId: pkg?.groupId ?? '',
     stationIds: pkg?.stationIds ?? null,
     daysOfWeek: pkg?.daysOfWeek ?? ALL_DAYS,
     startTime: pkg?.startTime ?? '',
@@ -933,6 +1174,7 @@ function PackageDialog({
     local.durationMinutes = t('pricing.errors.range', { min: 1, max: 1440 });
   if (!inRange(toInt(form.sortOrder), 0, 1000))
     local.sortOrder = t('pricing.errors.range', { min: 0, max: 1000 });
+  if (form.target === 'group' && !form.groupId) local.groupId = t('pricing.errors.group');
   if (form.daysOfWeek.length === 0) local.daysOfWeek = t('pricing.errors.days');
   if ((form.startTime === '') !== (form.endTime === '')) {
     local[form.startTime === '' ? 'startTime' : 'endTime'] = t('pricing.errors.timeWindow');
@@ -953,7 +1195,11 @@ function PackageDialog({
         name: form.name,
         durationMinutes: toInt(form.durationMinutes),
         priceCents,
-        stationIds: form.stationIds && form.stationIds.length > 0 ? form.stationIds : null,
+        stationIds:
+          form.target === 'stations' && form.stationIds && form.stationIds.length > 0
+            ? form.stationIds
+            : null,
+        groupId: form.target === 'group' ? form.groupId || null : null,
         daysOfWeek: form.daysOfWeek,
         startTime: form.startTime || null,
         endTime: form.endTime || null,
@@ -1069,24 +1315,56 @@ function PackageDialog({
           />
         </div>
         <Field
-          label={t('pricing.stations')}
-          hint={t('pricing.stationsHint')}
+          label={t('pricing.appliesTo')}
           className="span-2"
-          error={issue('stationIds')}
+          error={issue('groupId') ?? issue('stationIds')}
         >
           {() => (
-            <div className="chips">
-              {stations.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  className="chip"
-                  aria-pressed={form.stationIds?.includes(s.id) ?? false}
-                  onClick={() => toggleStation(s.id)}
+            <div className="stack" style={{ gap: 8 }}>
+              <div className="chips" role="radiogroup" aria-label={t('pricing.appliesTo')}>
+                {(['all', 'group', 'stations'] as const).map((target) => (
+                  <button
+                    key={target}
+                    type="button"
+                    className="chip"
+                    role="radio"
+                    aria-checked={form.target === target}
+                    aria-pressed={form.target === target}
+                    onClick={() => set('target', target)}
+                  >
+                    {t(`pricing.applies.${target === 'stations' ? 'stationPlural' : target}`)}
+                  </button>
+                ))}
+              </div>
+              {form.target === 'group' && (
+                <Select
+                  aria-label={t('pricing.applies.group')}
+                  value={form.groupId}
+                  onChange={(e) => set('groupId', e.target.value)}
                 >
-                  {s.code}
-                </button>
-              ))}
+                  <option value="">{t('pricing.selectGroup')}</option>
+                  {groups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+              {form.target === 'stations' && (
+                <div className="chips" aria-label={t('pricing.stations')}>
+                  {stations.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      className="chip"
+                      aria-pressed={form.stationIds?.includes(s.id) ?? false}
+                      onClick={() => toggleStation(s.id)}
+                    >
+                      {s.code}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </Field>

@@ -15,6 +15,7 @@ import {
   type StationLook,
   type StationSummary,
   type UpdateStationRequest,
+  type StationGroupSummary,
   wallpaperPath,
 } from '@likapcs/shared';
 import type { DbPool, Queryable } from '../db/pool.js';
@@ -32,6 +33,14 @@ interface StationRow {
   code: string;
   name: string;
   zone: string | null;
+  group_id: string | null;
+  group_name: string | null;
+  group_color: string | null;
+  group_icon: string | null;
+  group_sort_order: number | null;
+  group_created_at: Date | null;
+  group_updated_at: Date | null;
+  group_station_count: number | null;
   notes: string | null;
   is_enabled: boolean;
   created_at: Date;
@@ -98,6 +107,9 @@ interface StationRow {
 
 const STATION_SELECT = `
   SELECT s.id, s.number, s.code, s.name, s.zone, s.notes, s.is_enabled, s.created_at, s.updated_at,
+         s.group_id, g.name AS group_name, g.color AS group_color, g.icon AS group_icon,
+         g.sort_order AS group_sort_order, g.created_at AS group_created_at, g.updated_at AS group_updated_at,
+         (SELECT COUNT(*)::int FROM stations x WHERE x.group_id = g.id) AS group_station_count,
          s.look, s.wallpaper_file, s.desktop_wallpaper_file,
          d.id AS device_id, d.machine_id AS device_machine_id, d.hostname AS device_hostname,
          d.os_info AS device_os_info, d.app_version AS device_app_version, d.status AS device_status,
@@ -149,6 +161,7 @@ const STATION_SELECT = `
              WHERE o.station_id = s.id AND o.status = 'accepted'
              GROUP BY oi.name ORDER BY amount DESC LIMIT 12) x) AS open_items
     FROM stations s
+    LEFT JOIN station_groups g ON g.id = s.group_id
     LEFT JOIN station_devices d ON d.station_id = s.id AND d.status = 'approved'
     LEFT JOIN gaming_sessions g ON g.station_id = s.id AND g.status IN ('active', 'paused')
     LEFT JOIN customers c ON c.id = g.customer_id
@@ -181,6 +194,21 @@ const STATION_SELECT = `
        ORDER BY g2.ended_at DESC NULLS LAST LIMIT 1
     ) lc ON TRUE`;
 
+/** 0.44.0: the station's managed group, as embedded in summaries and the map. */
+function groupOf(row: StationRow): StationGroupSummary | null {
+  if (!row.group_id || !row.group_name) return null;
+  return {
+    id: row.group_id,
+    name: row.group_name,
+    color: row.group_color ?? '#f59e0b',
+    icon: (row.group_icon ?? 'tag') as StationGroupSummary['icon'],
+    sortOrder: row.group_sort_order ?? 0,
+    stationCount: row.group_station_count ?? 0,
+    createdAt: (row.group_created_at ?? row.created_at).toISOString(),
+    updatedAt: (row.group_updated_at ?? row.updated_at).toISOString(),
+  };
+}
+
 /** Live session summary for the station grid (server clock; the PC only mirrors it). */
 function liveSessionOf(row: StationRow): ActiveSessionSummary | null {
   if (
@@ -207,6 +235,14 @@ function liveSessionOf(row: StationRow): ActiveSessionSummary | null {
     roundingMode: t.roundingMode ?? 'up',
     roundingIncrementCents: Number(t.roundingIncrementCents ?? 1),
     freeMinutes: Number(t.freeMinutes ?? 0),
+    ...(Array.isArray(t.tiers) && t.tiers.length > 0
+      ? {
+          tiers: (t.tiers as { upToMinutes: unknown; priceCents: unknown }[]).map((tier) => ({
+            upToMinutes: Number(tier.upToMinutes),
+            priceCents: Number(tier.priceCents),
+          })),
+        }
+      : {}),
   };
   const reference = row.session_paused_at ? row.session_paused_at.getTime() : now;
   const running =
@@ -325,6 +361,7 @@ export class StationsService {
       code: row.code,
       name: row.name,
       zone: row.zone,
+      group: groupOf(row),
       notes: row.notes,
       isEnabled: row.is_enabled,
       status,
@@ -475,13 +512,14 @@ export class StationsService {
       if (clash.rowCount)
         throw conflict(`Station number ${input.number} already exists`, { field: 'number' });
       const inserted = await client.query<{ id: string }>(
-        `INSERT INTO stations (number, code, name, zone, notes, is_enabled, sort_order)
-         VALUES ($1, $2, $3, $4, $5, $6, $1) RETURNING id`,
+        `INSERT INTO stations (number, code, name, zone, group_id, notes, is_enabled, sort_order)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $1) RETURNING id`,
         [
           input.number,
           stationCodeFor(input.number),
           input.name,
           input.zone ?? null,
+          input.groupId ?? null,
           input.notes ?? null,
           input.isEnabled,
         ],
@@ -520,6 +558,7 @@ export class StationsService {
            code = COALESCE($3, code),
            name = COALESCE($4, name),
            zone = CASE WHEN $5::boolean THEN $6 ELSE zone END,
+           group_id = CASE WHEN $10::boolean THEN $11 ELSE group_id END,
            notes = CASE WHEN $7::boolean THEN $8 ELSE notes END,
            is_enabled = COALESCE($9, is_enabled),
            sort_order = COALESCE($2, sort_order)
@@ -534,6 +573,8 @@ export class StationsService {
           patch.notes !== undefined,
           patch.notes ?? null,
           patch.isEnabled ?? null,
+          patch.groupId !== undefined,
+          patch.groupId ?? null,
         ],
       );
       await recordAudit(client, actor, {

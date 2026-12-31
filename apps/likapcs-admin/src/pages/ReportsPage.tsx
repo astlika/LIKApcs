@@ -405,6 +405,39 @@ export function ReportsPage() {
                   countLabel={t('reports.salesCount')}
                 />
               </Card>
+              <Card title={t('reports.byGroup')}>
+                {r.gaming.byGroup.length === 0 ? (
+                  <p className="muted">{t('common.none')}</p>
+                ) : (
+                  <table className="table table--compact">
+                    <thead>
+                      <tr>
+                        <th>{t('nav.stations')}</th>
+                        <th className="right">{t('reports.sessions')}</th>
+                        <th className="right">{t('sessions.duration')}</th>
+                        <th className="right">{t('receipt.amount')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {r.gaming.byGroup.map((g) => (
+                        <tr key={g.groupId ?? '__none'}>
+                          <td>
+                            <span
+                              aria-hidden
+                              className="pc-map__zone-dot"
+                              style={{ background: g.color, marginRight: 8 }}
+                            />
+                            {g.name}
+                          </td>
+                          <td className="right num">{g.sessions}</td>
+                          <td className="right num">{formatMinutesShort(g.minutes)}</td>
+                          <td className="right num">{fmt.money(g.amountCents)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </Card>
               <Card title={t('reports.byStation')}>
                 {r.gaming.byStation.length === 0 ? (
                   <p className="muted">{t('common.none')}</p>

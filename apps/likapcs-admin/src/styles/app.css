@@ -9276,3 +9276,119 @@ button.ads-album .ads-album__meta {
     gap: 10px;
   }
 }
+
+/* ─── 0.44.0: station groups card ─────────────────────────────── */
+.group-form {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr 0.5fr auto;
+  gap: 12px;
+  align-items: end;
+}
+@media (max-width: 900px) {
+  .group-form {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.group-form__colors {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.group-form__add {
+  display: flex;
+  align-items: end;
+  padding-bottom: 2px;
+}
+.color-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+}
+.color-swatch[data-active] {
+  border-color: var(--text);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.color-swatch--custom {
+  background: conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  border: none;
+}
+.color-swatch--mini {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: none;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+}
+.group-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.group-list__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-raised, var(--bg));
+}
+.group-list__dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  flex: none;
+}
+.group-list__name {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.group-list__count {
+  color: var(--text-muted);
+  font-size: 12px;
+  margin-left: auto;
+}
+.group-list__icon {
+  min-width: 110px;
+}
+.group-delete-note {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--bg-raised, var(--bg));
+}
+
+/* ─── 0.44.0: price ladder editor ─────────────────────────────── */
+.ladder__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ladder__row {
+  display: grid;
+  grid-template-columns: auto 90px auto 110px auto;
+  gap: 8px;
+  align-items: center;
+}
+.ladder__upto {
+  font-size: 12px;
+}
+.ladder__preview {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-hover);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}

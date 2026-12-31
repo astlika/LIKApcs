@@ -54,6 +54,7 @@ import {
   type StationDeviceSummary,
   type StationStatus,
   type StationSummary,
+  type StationGroupSummary,
   type SystemInfoResponse,
 } from '@likapcs/shared';
 import { api, ApiError, fieldError } from '../lib/api';
@@ -141,7 +142,7 @@ interface ConnectionLogEntry {
 interface StationForm {
   number: string;
   name: string;
-  zone: string;
+  groupId: string;
   notes: string;
   isEnabled: boolean;
 }
@@ -149,7 +150,7 @@ interface StationForm {
 const emptyForm = (nextNumber: number): StationForm => ({
   number: String(nextNumber),
   name: `PC ${String(nextNumber).padStart(2, '0')}`,
-  zone: '',
+  groupId: '',
   notes: '',
   isEnabled: true,
 });
@@ -173,6 +174,12 @@ export function StationsPage() {
     queryFn: () => api<StationSummary[]>('/stations', { query: { includeArchived: showArchived } }),
     refetchInterval: 20_000,
   });
+  const groups = useQuery({
+    queryKey: ['station-groups'],
+    queryFn: () => api<StationGroupSummary[]>('/station-groups'),
+    refetchInterval: 60_000,
+  });
+  const groupList = useMemo(() => groups.data ?? [], [groups.data]);
   const [connectOpen, setConnectOpen] = useState(false);
   // 0.32.0: the board: layout (View ▼), the reservations and the badges of a PC.
   const [view, setView] = useBoardView();
@@ -301,7 +308,7 @@ export function StationsPage() {
     moved: boolean;
     raf: number;
   } | null>(null);
-  const [zone, setZone] = useState<string>('');
+  const [groupFilter, setGroupFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter | null>(null);
   const [iconSize, setIconSize] = useState<number>(() => Number(storage.get('mapIconSize') ?? 96));
   const [groupByZone, setGroupByZone] = useState<boolean>(
@@ -382,18 +389,14 @@ export function StationsPage() {
     if (reservation) void arrive(reservation);
     else toast.toast('info', t('reservations.arrivedNone'));
   }, [params, setParams, stations.data, reservations.data, arrive, toast, t]);
-  const zones = useMemo(
-    () => [...new Set(list.map((s) => s.zone?.trim()).filter((z): z is string => !!z))].sort(),
-    [list],
-  );
   const visible = useMemo(
     () =>
       list.filter(
         (s) =>
-          (!zone || (s.zone?.trim() ?? '') === zone) &&
+          (!groupFilter || (s.group?.id ?? '') === groupFilter) &&
           (!statusFilter || bucketOf(s, now) === statusFilter),
       ),
-    [list, zone, statusFilter, now],
+    [list, groupFilter, statusFilter, now],
   );
   const counts = useMemo(() => {
     const enabled = list.filter((s) => s.isEnabled);
@@ -416,7 +419,7 @@ export function StationsPage() {
     [list],
   );
   const detail = list.find((s) => s.id === detailId) ?? null;
-  // Selection pruned to stations that still exist and are visible in the current zone filter.
+  // Selection pruned to stations that still exist and are visible in the current group filter.
   const selectedStations = useMemo(() => {
     const byId = new Map(visible.map((s) => [s.id, s]));
     return selectedIds.map((id) => byId.get(id)).filter((s): s is StationSummary => !!s);
@@ -424,7 +427,10 @@ export function StationsPage() {
   const selectedSet = useMemo(() => new Set(selectedStations.map((s) => s.id)), [selectedStations]);
   const selected = selectedStations.find((s) => s.id === anchorId) ?? selectedStations[0] ?? null;
   const selectedId = selected?.id ?? null;
-  const displayOrder = useMemo(() => mapOrder(visible, groupByZone).flat(), [visible, groupByZone]);
+  const displayOrder = useMemo(
+    () => mapOrder(visible, groupByZone).flatMap((g) => g.items),
+    [visible, groupByZone],
+  );
 
   /** Click on a tile with modifier keys: plain = only this, Ctrl = toggle, Shift = range. */
   const selectTile = useCallback(
@@ -819,21 +825,21 @@ export function StationsPage() {
           {legendPill('offline', counts.offline, t('map.offline'))}
         </div>
         <div className="map-toolbar__spacer" />
-        {zones.length > 0 && (
+        {groupList.length > 0 && (
           <Select
-            value={zone}
-            onChange={(e) => setZone(e.target.value)}
-            aria-label={t('stations.zone')}
+            value={groupFilter}
+            onChange={(e) => setGroupFilter(e.target.value)}
+            aria-label={t('stations.group')}
           >
-            <option value="">{t('map.allZones')}</option>
-            {zones.map((z) => (
-              <option key={z} value={z}>
-                {z}
+            <option value="">{t('map.allGroups')}</option>
+            {groupList.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
               </option>
             ))}
           </Select>
         )}
-        {zones.length > 0 && (
+        {groupList.length > 0 && (
           <Switch checked={groupByZone} onChange={toggleGroup} label={t('map.groupZones')} />
         )}
         <ViewMenu value={view} onChange={setView} />
@@ -954,7 +960,7 @@ export function StationsPage() {
             <>
               <span className="map-actions__code">{selected.code}</span>
               <span className="map-actions__name">
-                {[selected.name !== selected.code ? selected.name : null, selected.zone]
+                {[selected.name !== selected.code ? selected.name : null, selected.group?.name]
                   .filter(Boolean)
                   .join(' · ')}
               </span>
@@ -1229,6 +1235,7 @@ export function StationsPage() {
         onClose={() => setCreateOpen(false)}
         initial={emptyForm(nextNumber)}
         title={t('stations.newStation')}
+        groups={groupList}
         onSubmit={async (values) => {
           const created = await api<StationSummary>('/stations', { method: 'POST', body: values });
           toast.success(t('stations.created', { code: created.code }));
@@ -1278,6 +1285,7 @@ export function StationsPage() {
             setApproveRequestId(null);
           }}
           onChanged={invalidate}
+          groups={groupList}
         />
       )}
       {/* 0.36.0: the internet packages, sold from here without leaving the PCs. */}
@@ -1699,12 +1707,14 @@ function StationFormDialog({
   onClose,
   initial,
   title,
+  groups,
   onSubmit,
 }: {
   open: boolean;
   onClose: () => void;
   initial: StationForm;
   title: string;
+  groups: StationGroupSummary[];
   onSubmit: (values: Record<string, unknown>) => Promise<void>;
 }) {
   const { t } = useI18n();
@@ -1727,7 +1737,7 @@ function StationFormDialog({
       await onSubmit({
         number: Number(form.number),
         name: form.name.trim(),
-        zone: form.zone.trim() || null,
+        groupId: form.groupId || null,
         notes: form.notes.trim() || null,
         isEnabled: form.isEnabled,
       });
@@ -1779,15 +1789,20 @@ function StationFormDialog({
               />
             )}
           </Field>
-          <Field label={t('stations.zone')} optional className="span-2">
+          <Field label={t('stations.group')} optional className="span-2">
             {(id) => (
-              <Input
+              <Select
                 id={id}
-                value={form.zone}
-                onChange={(e) => setForm({ ...form, zone: e.target.value })}
-                placeholder={t('stations.zonePlaceholder')}
-                maxLength={60}
-              />
+                value={form.groupId}
+                onChange={(e) => setForm({ ...form, groupId: e.target.value })}
+              >
+                <option value="">{t('stations.groupNone')}</option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </Select>
             )}
           </Field>
           <Field label={t('common.notes')} optional className="span-2">
@@ -1875,11 +1890,13 @@ function StationDetailDialog({
   onClose,
   onChanged,
   approveRequestId = null,
+  groups,
 }: {
   station: StationSummary;
   onClose: () => void;
   onChanged: () => void;
   approveRequestId?: string | null;
+  groups: StationGroupSummary[];
 }) {
   const { t, td } = useI18n();
   const { can } = useAuth();
@@ -1939,7 +1956,7 @@ function StationDetailDialog({
         // else (device facts, logs, management) lives behind "Advanced".
         size={view === 'standard' ? 'md' : 'lg'}
         title={`${station.code} · ${station.name}`}
-        description={station.zone ?? undefined}
+        description={station.group?.name ?? undefined}
         footer={
           <>
             {canManage && !station.archived && (
@@ -2014,7 +2031,16 @@ function StationDetailDialog({
                     : t('stations.offline')
                   : t('stations.noDevice')}
               </span>
-              {station.zone && <span>{station.zone}</span>}
+              {station.group && (
+                <span className="group-chip">
+                  <span
+                    aria-hidden
+                    className="pc-map__zone-dot"
+                    style={{ background: station.group.color }}
+                  />
+                  {station.group.name}
+                </span>
+              )}
             </div>
             <Card title={t('sessions.title')}>
               <SessionPanel
@@ -2235,10 +2261,11 @@ function StationDetailDialog({
         open={editOpen}
         onClose={() => setEditOpen(false)}
         title={t('stations.editStation')}
+        groups={groups}
         initial={{
           number: String(station.number),
           name: station.name,
-          zone: station.zone ?? '',
+          groupId: station.group?.id ?? '',
           notes: station.notes ?? '',
           isEnabled: station.isEnabled,
         }}

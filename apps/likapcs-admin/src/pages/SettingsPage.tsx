@@ -201,6 +201,7 @@ import { UpdatePanel } from '../components/UpdatePanel';
 import { LocalServerPanel } from '../components/LocalServerPanel';
 import { CustomerDisplayCard } from '../components/settings/CustomerDisplayCard';
 import { SessionAdDesigner } from '../components/settings/SessionAdDesigner';
+import { StationGroupsCard } from '../components/settings/StationGroupsCard';
 
 type TabId =
   | 'business'
@@ -584,6 +585,7 @@ export function SettingsPage() {
         </Card>
       )}
 
+      {tab === 'stations' && <StationGroupsCard />}
       {tab === 'stations' && (
         <Card>
           <div className="form-grid">

@@ -395,6 +395,25 @@
 .pc-map__zone-title:hover {
   color: var(--text);
 }
+/* 0.44.0: the managed group's color on the map (pin dot) and on the PC card line. */
+.pcg__group-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  flex: none;
+}
+.pc-map__zone-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex: none;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.group-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .pc-map__zone-count {
   min-width: 22px;
   padding: 1px 7px;

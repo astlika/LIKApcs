@@ -225,6 +225,14 @@ export function StationTile({
       )}
       <div className="pcg__head">
         <div className="pcg__title">
+          {station.group && (
+            <span
+              aria-hidden
+              className="pcg__group-dot"
+              style={{ background: station.group.color }}
+              title={station.group.name}
+            />
+          )}
           <span className="pcg__code">{station.code}</span>
           {pcNameShown(station, view) && (
             <span className="pcg__name">{pcNameShown(station, view)}</span>
@@ -341,14 +349,7 @@ export function StationMap({
         },
       }
     : undefined;
-  const groups = useMemo(
-    () =>
-      mapOrder(stations, groupByZone).map((items) => ({
-        zone: groupByZone ? (items[0]?.zone?.trim() ?? null) || null : null,
-        items,
-      })),
-    [stations, groupByZone],
-  );
+  const groups = useMemo(() => mapOrder(stations, groupByZone), [stations, groupByZone]);
 
   const handlersFor = (id: string): TileHandlers => ({
     onSelect: (mods) => onSelect(id, mods),
@@ -376,16 +377,23 @@ export function StationMap({
           drag,
         }));
         return (
-          <section key={g.zone ?? '__none'} className="pc-map__zone">
+          <section key={g.key} className="pc-map__zone">
             {groupByZone && groups.length > 1 && (
               <header className="pc-map__zone-head">
                 <button
                   type="button"
                   className="pc-map__zone-title"
-                  title={t('board.zoneSelect')}
+                  title={t('board.groupSelect')}
                   onClick={(e) => onSelectGroup(ids, modifiersOf(e))}
                 >
-                  <span>{g.zone ?? t('stations.zoneNone')}</span>
+                  {g.color && (
+                    <span
+                      aria-hidden
+                      className="pc-map__zone-dot"
+                      style={{ background: g.color }}
+                    />
+                  )}
+                  <span>{g.name ?? t('stations.groupNone')}</span>
                   <span className="pc-map__zone-count num" data-on={picked > 0 || undefined}>
                     {picked > 0 ? `${picked}/${ids.length}` : ids.length}
                   </span>

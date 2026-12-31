@@ -10,21 +10,42 @@ export interface SelectionRect {
   bottom: number;
 }
 
-/** Display order of the map: one array per zone group (sorted by zone, no-zone last). */
-export function mapOrder<T extends { zone?: string | null }>(
-  stations: T[],
-  groupByZone: boolean,
-): T[][] {
-  if (!groupByZone) return [stations];
-  const map = new Map<string | null, T[]>();
+/** One group of PCs on the map: the managed group (null = none) and its PCs. */
+export interface MapGroup<T> {
+  key: string;
+  name: string | null;
+  color: string | null;
+  sortOrder: number;
+  items: T[];
+}
+
+/**
+ * Display order of the map: with grouping on, one array per managed group — sorted by the
+ * group's sort order then name, the ungrouped PCs last. Without grouping, a single array.
+ */
+export function mapOrder<
+  T extends { group?: { id: string; name: string; color: string; sortOrder: number } | null },
+>(stations: T[], groupByZone: boolean): MapGroup<T>[] {
+  if (!groupByZone)
+    return [{ key: '__all', name: null, color: null, sortOrder: 0, items: stations }];
+  const map = new Map<string | null, MapGroup<T>>();
   for (const s of stations) {
-    const key = s.zone?.trim() || null;
-    if (!map.has(key)) map.set(key, []);
-    map.get(key)!.push(s);
+    const g = s.group ?? null;
+    const key = g?.id ?? null;
+    if (!map.has(key)) {
+      map.set(key, {
+        key: key ?? '__none',
+        name: g?.name ?? null,
+        color: g?.color ?? null,
+        sortOrder: g?.sortOrder ?? Number.MAX_SAFE_INTEGER,
+        items: [],
+      });
+    }
+    map.get(key)!.items.push(s);
   }
-  return [...map.entries()]
-    .sort(([a], [b]) => (a ?? '\uffff').localeCompare(b ?? '\uffff'))
-    .map(([, items]) => items);
+  return [...map.values()].sort(
+    (a, b) => a.sortOrder - b.sortOrder || (a.name ?? '\uffff').localeCompare(b.name ?? '\uffff'),
+  );
 }
 
 /** Ids between the anchor and `id` (inclusive, display order); null when either is not shown. */

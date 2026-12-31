@@ -235,6 +235,35 @@ export const updateRolePermissionsSchema = z.object({
 });
 export type UpdateRolePermissionsRequest = z.infer<typeof updateRolePermissionsSchema>;
 
+// ─── Station groups (0.44.0) ───────────────────────────────────────────────────
+/** A managed, price-able grouping of PCs (e.g. "Fixed", "VIP"). The old free-text zone migrated into these. */
+export const STATION_GROUP_ICONS = ['tag', 'vip', 'star', 'lock', 'gamepad'] as const;
+export type StationGroupIcon = (typeof STATION_GROUP_ICONS)[number];
+
+export const stationGroupSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .default('#f59e0b'),
+  icon: z.enum(STATION_GROUP_ICONS).default('tag'),
+  sortOrder: z.number().int().min(0).max(9999).default(0),
+});
+export type StationGroupInput = z.infer<typeof stationGroupSchema>;
+export const updateStationGroupSchema = stationGroupSchema.partial();
+export type UpdateStationGroupRequest = z.infer<typeof updateStationGroupSchema>;
+
+export interface StationGroupSummary {
+  id: string;
+  name: string;
+  color: string;
+  icon: StationGroupIcon;
+  sortOrder: number;
+  stationCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 // ─── Stations & devices ────────────────────────────────────────────────────────
 export const STATION_STATUSES = [
   'disabled',
@@ -253,7 +282,10 @@ export type StationStatus = (typeof STATION_STATUSES)[number];
 export const createStationSchema = z.object({
   number: z.number().int().min(1).max(999),
   name: z.string().trim().min(1).max(60),
+  /** @deprecated 0.44.0 — free-text zone (replaced by `groupId`); still accepted, ignored by the UI. */
   zone: z.string().trim().max(60).nullish(),
+  /** 0.44.0: the managed group this PC belongs to (null: no group). */
+  groupId: z.string().uuid().nullable().optional(),
   notes: z.string().trim().max(500).nullish(),
   isEnabled: z.boolean().default(true),
 });
@@ -313,7 +345,10 @@ export interface StationSummary {
   number: number;
   code: string;
   name: string;
+  /** @deprecated 0.44.0 — free-text zone; use `group` instead. */
   zone: string | null;
+  /** 0.44.0: the managed group of this PC (null: none). */
+  group: StationGroupSummary | null;
   notes: string | null;
   isEnabled: boolean;
   status: StationStatus;
@@ -622,33 +657,61 @@ const clockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM');
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD');
 const weekdays = z.array(z.number().int().min(1).max(7)).min(1).max(7);
 
-export const pricingRuleSchema = z
-  .object({
-    name: z.string().trim().min(1).max(80),
-    stationId: z.string().uuid().nullable().default(null),
-    daysOfWeek: weekdays.default([1, 2, 3, 4, 5, 6, 7]),
-    startTime: clockTime.nullable().default(null),
-    endTime: clockTime.nullable().default(null),
-    rateCentsPerHour: z.number().int().min(0).max(1_000_000),
-    billingIncrementMinutes: z.number().int().min(1).max(120).default(1),
-    minimumChargeCents: z.number().int().min(0).max(1_000_000).default(0),
-    minimumMinutes: z.number().int().min(0).max(600).default(0),
-    /** 0.36.0: a session no longer than this is free; past it the whole time is charged (0 = off). */
-    freeMinutes: z.number().int().min(0).max(60).default(0),
-    roundingMode: z.enum(['up', 'down', 'nearest']).default('up'),
-    roundingIncrementCents: z.number().int().min(1).max(1000).default(1),
-    isHappyHour: z.boolean().default(false),
-    priority: z.number().int().min(-100).max(100).default(0),
-    isActive: z.boolean().default(true),
-    validFrom: isoDate.nullable().default(null),
-    validTo: isoDate.nullable().default(null),
-  })
+/** One rung of the price ladder (0.44.0): the TOTAL bill for up to `upToMinutes` chargeable minutes. */
+export const pricingTierSchema = z.object({
+  upToMinutes: z.number().int().min(1).max(1440),
+  priceCents: z.number().int().min(0).max(100_000_000),
+});
+
+const pricingRuleObject = z.object({
+  name: z.string().trim().min(1).max(80),
+  stationId: z.string().uuid().nullable().default(null),
+  /** 0.44.0: the group this rule targets (null: not a group rule). A PC-specific rule still wins over it. */
+  groupId: z.string().uuid().nullable().default(null),
+  /** 0.44.0: flat per-hour rate, or the ladder defined by `tiers`. */
+  rateMode: z.enum(['flat', 'ladder']).default('flat'),
+  tiers: z.array(pricingTierSchema).max(24).default([]),
+  daysOfWeek: weekdays.default([1, 2, 3, 4, 5, 6, 7]),
+  startTime: clockTime.nullable().default(null),
+  endTime: clockTime.nullable().default(null),
+  rateCentsPerHour: z.number().int().min(0).max(1_000_000),
+  billingIncrementMinutes: z.number().int().min(1).max(120).default(1),
+  minimumChargeCents: z.number().int().min(0).max(1_000_000).default(0),
+  minimumMinutes: z.number().int().min(0).max(600).default(0),
+  /** 0.36.0: a session no longer than this is free; past it the whole time is charged (0 = off). */
+  freeMinutes: z.number().int().min(0).max(60).default(0),
+  roundingMode: z.enum(['up', 'down', 'nearest']).default('up'),
+  roundingIncrementCents: z.number().int().min(1).max(1000).default(1),
+  isHappyHour: z.boolean().default(false),
+  priority: z.number().int().min(-100).max(100).default(0),
+  isActive: z.boolean().default(true),
+  validFrom: isoDate.nullable().default(null),
+  validTo: isoDate.nullable().default(null),
+});
+export const pricingRuleSchema = pricingRuleObject
   .refine((r) => (r.startTime === null) === (r.endTime === null), {
     message: 'startTime and endTime must be given together',
     path: ['endTime'],
-  });
+  })
+  .refine((r) => r.rateMode !== 'ladder' || r.tiers.length > 0, {
+    message: 'a ladder rule needs at least one price point',
+    path: ['tiers'],
+  })
+  .refine(
+    (r) =>
+      r.tiers.every(
+        (t, i) =>
+          i === 0 ||
+          (t.upToMinutes > r.tiers[i - 1]!.upToMinutes &&
+            t.priceCents >= r.tiers[i - 1]!.priceCents),
+      ),
+    {
+      message: 'tiers must ascend in minutes and prices must not decrease',
+      path: ['tiers'],
+    },
+  );
 export type PricingRuleInput = z.infer<typeof pricingRuleSchema>;
-export const updatePricingRuleSchema = pricingRuleSchema.innerType().partial();
+export const updatePricingRuleSchema = pricingRuleObject.partial();
 export type UpdatePricingRuleInput = z.infer<typeof updatePricingRuleSchema>;
 
 export interface PricingRuleSummary {
@@ -656,6 +719,10 @@ export interface PricingRuleSummary {
   name: string;
   stationId: string | null;
   stationCode: string | null;
+  groupId: string | null;
+  groupName: string | null;
+  rateMode: 'flat' | 'ladder';
+  tiers: { upToMinutes: number; priceCents: number }[];
   daysOfWeek: number[];
   startTime: string | null;
   endTime: string | null;
@@ -684,6 +751,8 @@ export const gamingPackageSchema = z.object({
     .max(24 * 60),
   priceCents: z.number().int().min(0).max(1_000_000),
   stationIds: z.array(z.string().uuid()).nullable().default(null),
+  /** 0.44.0: the group this package is sold on (in addition to any explicit PC list). */
+  groupId: z.string().uuid().nullable().default(null),
   daysOfWeek: weekdays.default([1, 2, 3, 4, 5, 6, 7]),
   startTime: clockTime.nullable().default(null),
   endTime: clockTime.nullable().default(null),
@@ -703,6 +772,9 @@ export interface GamingPackageSummary {
   durationMinutes: number;
   priceCents: number;
   stationIds: string[] | null;
+  /** 0.44.0: the group the package is sold on (null: not a group package). */
+  groupId: string | null;
+  groupName: string | null;
   daysOfWeek: number[];
   startTime: string | null;
   endTime: string | null;
@@ -3124,6 +3196,14 @@ export interface SalesReport {
       stationId: string;
       code: string;
       name: string;
+      sessions: number;
+      minutes: number;
+      amountCents: number;
+    }[];
+    byGroup: {
+      groupId: string | null;
+      name: string;
+      color: string;
       sessions: number;
       minutes: number;
       amountCents: number;
