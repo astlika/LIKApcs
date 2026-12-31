@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Fixed
+
+- **The stations board no longer forgets the view you picked.** The View ▼ layout (grid, list, compact, detailed) used to snap back after leaving the page (e.g. to the till) and coming back: the account preference was re-applied from a stale cache on every remount. The account copy is now refreshed when saved, and this PC seeds from it only when it has no stored choice yet.
+- **Everything you set on the stations board now survives a restart.** The status filter, the group filter, “group by group” and showing archived PCs are stored per installation alongside the icon size, so the board opens exactly the way you left it.
+
 ## [0.44.1] - 2026-12-31
 
 ### Fixed

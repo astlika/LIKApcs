@@ -4,7 +4,7 @@
  */
 const PREFIX = 'likapcs.';
 
-type Key =
+export type Key =
   | 'token'
   | 'serverUrl'
   | 'language'
@@ -22,7 +22,13 @@ type Key =
   /** 0.32.0: the Stations layout (grid, list, compact, detailed) for this browser; the account copy is in preferences. */
   | 'stationsView'
   /** 0.41.0: how «Backup file» wrote the file last time on this PC ('json' or 'archive'). */
-  | 'backupFileFormat';
+  | 'backupFileFormat'
+  /** 0.44.2: the stations board group filter (managed group id, or '' for all PCs). */
+  | 'stationsGroupFilter'
+  /** 0.44.2: the stations board status filter ('available' …, or '' for off). */
+  | 'stationsStatusFilter'
+  /** 0.44.2: whether the stations board shows archived PCs ('1' = on). */
+  | 'stationsShowArchived';
 
 export const storage = {
   get(key: Key): string | null {

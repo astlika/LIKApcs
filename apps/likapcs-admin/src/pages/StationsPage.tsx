@@ -83,12 +83,12 @@ import { CardScanRemember } from '../components/memberships/Memberships';
 import { PaySessionsDialog } from '../components/sessions/PaySessionsDialog';
 import { CustomerBillDialog } from '../components/sessions/SessionCustomer';
 import { SessionPaidDialog, type SessionPaid } from '../components/sessions/SessionPaidDialog';
-import { storage } from '../lib/storage';
 import { BoardStatsBar, HoverInfo, ViewMenu } from '../components/stations/BoardHeader';
 import { ReservationsDialog } from '../components/stations/ReservationsDialog';
 import { openReservationCount } from '../lib/reservation-reminders';
 import { BadgesDialog } from '../components/stations/BadgesDialog';
 import { useBoardView } from '../components/stations/useBoardView';
+import { usePersistentState } from '../lib/usePersistentState';
 import { toIsoDate, type DashboardSummary, type ReservationSummary } from '@likapcs/shared';
 import '../styles/stations-board.css';
 import { useFormat } from '../lib/format';
@@ -166,7 +166,12 @@ export function StationsPage() {
   const canPower = can(PERMISSIONS.STATIONS_POWER);
 
   // Archived PCs (0.17.0) leave the floor; the toggle asks the server for them as well.
-  const [showArchived, setShowArchived] = useState(false);
+  const [showArchived, setShowArchived] = usePersistentState<boolean>(
+    'stationsShowArchived',
+    false,
+    (raw) => raw === '1',
+    (v) => (v ? '1' : '0'),
+  );
   // One clock for the whole page (the expiring-soon filter ticks with it).
   const now = useNow();
   const stations = useQuery({
@@ -308,11 +313,37 @@ export function StationsPage() {
     moved: boolean;
     raf: number;
   } | null>(null);
-  const [groupFilter, setGroupFilter] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter | null>(null);
-  const [iconSize, setIconSize] = useState<number>(() => Number(storage.get('mapIconSize') ?? 96));
-  const [groupByZone, setGroupByZone] = useState<boolean>(
-    () => storage.get('mapGroupZones') !== '0',
+  const [groupFilter, setGroupFilter] = usePersistentState<string>(
+    'stationsGroupFilter',
+    '',
+    (raw) => raw,
+    (v) => v,
+  );
+  const [statusFilter, setStatusFilter] = usePersistentState<StatusFilter | null>(
+    'stationsStatusFilter',
+    null,
+    (raw) =>
+      (['available', 'occupied', 'expiring', 'paused', 'maintenance', 'offline'] as const).includes(
+        raw as StatusFilter,
+      )
+        ? (raw as StatusFilter)
+        : null,
+    (v) => v ?? '',
+  );
+  const [iconSize, setIconSize] = usePersistentState<number>(
+    'mapIconSize',
+    96,
+    (raw) => {
+      const n = Number(raw);
+      return Number.isFinite(n) ? Math.min(150, Math.max(64, n)) : 96;
+    },
+    String,
+  );
+  const [groupByZone, setGroupByZone] = usePersistentState<boolean>(
+    'mapGroupZones',
+    true,
+    (raw) => raw !== '0',
+    (v) => (v ? '1' : '0'),
   );
 
   const list = useMemo(() => stations.data ?? [], [stations.data]);
@@ -767,14 +798,8 @@ export function StationsPage() {
     };
   }, [menu]);
 
-  const changeSize = (n: number) => {
-    setIconSize(n);
-    storage.set('mapIconSize', String(n));
-  };
-  const toggleGroup = (v: boolean) => {
-    setGroupByZone(v);
-    storage.set('mapGroupZones', v ? '1' : '0');
-  };
+  const changeSize = (n: number) => setIconSize(Math.min(150, Math.max(64, n)));
+  const toggleGroup = (v: boolean) => setGroupByZone(v);
 
   const legendPill = (key: StatusFilter, count: number, text: string) => (
     <button
