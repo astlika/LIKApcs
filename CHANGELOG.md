@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+## [0.44.1] - 2026-12-31
+
+### Fixed
+
+- **The stations list no longer disappears after 0.44.0.** The station query joined `station_groups` with the same alias (`g`) used for `gaming_sessions`, so PostgreSQL rejected it (`table name "g" specified more than once`) and every screen that lists PCs — the stations board/map, POS, reports and sessions — came back empty. The groups join is now aliased `sg`. The query has been verified against a database migrated through 0075 with PCs both in a group and without one.
+- PCs without a group appear as before (the group join stays a left join; ungrouped PCs render in their own section / filter as “No group”).
+
 ## [0.44.0] - 2026-12-31
 
 ### Added

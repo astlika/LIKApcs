@@ -107,9 +107,9 @@ interface StationRow {
 
 const STATION_SELECT = `
   SELECT s.id, s.number, s.code, s.name, s.zone, s.notes, s.is_enabled, s.created_at, s.updated_at,
-         s.group_id, g.name AS group_name, g.color AS group_color, g.icon AS group_icon,
-         g.sort_order AS group_sort_order, g.created_at AS group_created_at, g.updated_at AS group_updated_at,
-         (SELECT COUNT(*)::int FROM stations x WHERE x.group_id = g.id) AS group_station_count,
+         s.group_id, sg.name AS group_name, sg.color AS group_color, sg.icon AS group_icon,
+         sg.sort_order AS group_sort_order, sg.created_at AS group_created_at, sg.updated_at AS group_updated_at,
+         (SELECT COUNT(*)::int FROM stations x WHERE x.group_id = sg.id) AS group_station_count,
          s.look, s.wallpaper_file, s.desktop_wallpaper_file,
          d.id AS device_id, d.machine_id AS device_machine_id, d.hostname AS device_hostname,
          d.os_info AS device_os_info, d.app_version AS device_app_version, d.status AS device_status,
@@ -161,7 +161,7 @@ const STATION_SELECT = `
              WHERE o.station_id = s.id AND o.status = 'accepted'
              GROUP BY oi.name ORDER BY amount DESC LIMIT 12) x) AS open_items
     FROM stations s
-    LEFT JOIN station_groups g ON g.id = s.group_id
+    LEFT JOIN station_groups sg ON sg.id = s.group_id
     LEFT JOIN station_devices d ON d.station_id = s.id AND d.status = 'approved'
     LEFT JOIN gaming_sessions g ON g.station_id = s.id AND g.status IN ('active', 'paused')
     LEFT JOIN customers c ON c.id = g.customer_id
