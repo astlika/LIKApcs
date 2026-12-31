@@ -6,8 +6,8 @@
  * the zone. Double-click or Enter runs the primary action, right-click opens the action menu.
  * Rubber-band selection lives in the page (it needs the scrolling canvas).
  */
-import { useMemo } from 'react';
-import { Bell, Hourglass } from 'lucide-react';
+import { useMemo, useState, type DragEvent } from 'react';
+import { Banknote, Bell, Hourglass, Play, Plus } from 'lucide-react';
 import type { StationSummary } from '@likapcs/shared';
 import { useFormat } from '../../lib/format';
 import { useI18n } from '../../i18n';
@@ -41,6 +41,22 @@ export interface PcItemProps {
 /** Below this icon size the grid card becomes one line (the slider can make the PCs very small). */
 const LINE_BELOW = 88;
 
+export type QuickAction = 'start' | 'extend' | 'pay';
+
+/** Drag & drop state of one tile (managing it here keeps StationTile free of page state). */
+export interface TileDrag {
+  /** PC being dragged (null: nothing is being dragged). */
+  fromId: string | null;
+  /** PC currently hovered as a drop target (null: none). */
+  overId: string | null;
+  transferFrom: string | null;
+  onStart: (id: string) => void;
+  onEnd: () => void;
+  onOver: (id: string) => void;
+  onLeave: (id: string) => void;
+  onDrop: (id: string) => void;
+}
+
 /** The grid card: the PC code and name, the state, the timer in large figures, the bill line and badges. */
 export function StationTile({
   station,
@@ -48,7 +64,13 @@ export function StationTile({
   selected,
   size,
   handlers,
-}: PcItemProps & { size: number }) {
+  quick,
+  drag,
+}: PcItemProps & {
+  size: number;
+  quick?: (stationId: string, action: QuickAction) => void;
+  drag?: TileDrag;
+}) {
   const { t } = useI18n();
   const fmt = useFormat();
   const now = useNow();
@@ -88,6 +110,49 @@ export function StationTile({
   const timer = hasTime ? timerText(view) : null;
   const lineText = line.join(' • ');
   const hasFoot = view.badges.length > 0 || !!station.pendingRequest || view.dueCents > 0;
+  const live = !!station.activeSession;
+  const anyTransfer = !!drag && (!!drag.fromId || !!drag.transferFrom);
+  const droppable =
+    !!drag &&
+    anyTransfer &&
+    !station.archived &&
+    station.isEnabled &&
+    !!station.device?.online &&
+    !live &&
+    drag.fromId !== station.id &&
+    drag.transferFrom !== station.id;
+  const dragProps: Record<string, unknown> = drag
+    ? {
+        draggable: live && !station.archived,
+        onDragStart: (e: DragEvent<HTMLDivElement>) => {
+          if (!live) return;
+          e.dataTransfer.setData('text/plain', station.id);
+          e.dataTransfer.effectAllowed = 'move';
+          drag.onStart(station.id);
+        },
+        onDragEnd: () => drag.onEnd(),
+        onDragOver: (e: DragEvent<HTMLDivElement>) => {
+          if (!droppable) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          drag.onOver(station.id);
+        },
+        onDragLeave: () => drag.onLeave(station.id),
+        onDrop: (e: DragEvent<HTMLDivElement>) => {
+          e.preventDefault();
+          if (droppable) drag.onDrop(station.id);
+        },
+      }
+    : {};
+  const quickStart =
+    quick &&
+    !live &&
+    !station.archived &&
+    station.isEnabled &&
+    station.status !== 'offline' &&
+    station.status !== 'maintenance';
+  const quickExtend = quick && live;
+  const quickPay = quick && live && view.dueCents > 0;
 
   return (
     <div
@@ -97,11 +162,67 @@ export function StationTile({
       data-state={view.state}
       data-selected={selected || undefined}
       data-archived={station.archived ? 'true' : undefined}
+      data-drag-source={drag?.fromId === station.id || undefined}
+      data-drop-ok={droppable || undefined}
+      data-drop-over={drag?.overId === station.id || undefined}
       aria-selected={selected}
       aria-label={`${station.code} — ${stateLabel}`}
       style={{ width }}
       {...events}
+      {...dragProps}
     >
+      {quick && (quickStart || quickExtend || quickPay) && (
+        <div className="pcg__quick" role="group" aria-label={t('map.quickActions')}>
+          {quickStart && (
+            <button
+              type="button"
+              className="pcg__quick-btn"
+              data-action="start"
+              title={t('map.start')}
+              aria-label={t('map.start')}
+              onClick={(e) => {
+                e.stopPropagation();
+                quick(station.id, 'start');
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              <Play size={13} />
+            </button>
+          )}
+          {quickExtend && (
+            <button
+              type="button"
+              className="pcg__quick-btn"
+              data-action="extend"
+              title={t('map.addTime')}
+              aria-label={t('map.addTime')}
+              onClick={(e) => {
+                e.stopPropagation();
+                quick(station.id, 'extend');
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              <Plus size={13} />
+            </button>
+          )}
+          {quickPay && (
+            <button
+              type="button"
+              className="pcg__quick-btn"
+              data-action="pay"
+              title={t('map.pay')}
+              aria-label={t('map.pay')}
+              onClick={(e) => {
+                e.stopPropagation();
+                quick(station.id, 'pay');
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              <Banknote size={13} />
+            </button>
+          )}
+        </div>
+      )}
       <div className="pcg__head">
         <div className="pcg__title">
           <span className="pcg__code">{station.code}</span>
@@ -174,6 +295,9 @@ export function StationMap({
   onPrimary,
   onMenu,
   onHover,
+  onQuick,
+  onTransfer,
+  transferFrom,
 }: {
   stations: StationSummary[];
   fetchedAt: number;
@@ -187,8 +311,36 @@ export function StationMap({
   onPrimary: (id: string) => void;
   onMenu: (id: string, x: number, y: number) => void;
   onHover?: (id: string, rect: DOMRect | null) => void;
+  /** One-click action straight from a tile (start / add time / pay). */
+  onQuick?: (id: string, action: QuickAction) => void;
+  /** Called when a PC with a running session is dropped on a free PC. */
+  onTransfer?: (fromId: string, toId: string) => void;
+  /** A transfer armed from the command palette (or a drag in progress tracks itself). */
+  transferFrom?: string | null;
 }) {
   const { t } = useI18n();
+  const [dragFrom, setDragFrom] = useState<string | null>(null);
+  const [dropOver, setDropOver] = useState<string | null>(null);
+  const drag: TileDrag | undefined = onTransfer
+    ? {
+        fromId: dragFrom,
+        overId: dropOver,
+        transferFrom: transferFrom ?? null,
+        onStart: (id) => setDragFrom(id),
+        onEnd: () => {
+          setDragFrom(null);
+          setDropOver(null);
+        },
+        onOver: (id) => setDropOver((prev) => (prev === id ? prev : id)),
+        onLeave: (id) => setDropOver((prev) => (prev === id ? null : prev)),
+        onDrop: (id) => {
+          const from = dragFrom;
+          setDragFrom(null);
+          setDropOver(null);
+          if (from && from !== id) onTransfer(from, id);
+        },
+      }
+    : undefined;
   const groups = useMemo(
     () =>
       mapOrder(stations, groupByZone).map((items) => ({
@@ -220,6 +372,8 @@ export function StationMap({
           fetchedAt,
           selected: selectedIds.has(s.id),
           handlers: handlersFor(s.id),
+          quick: onQuick,
+          drag,
         }));
         return (
           <section key={g.zone ?? '__none'} className="pc-map__zone">

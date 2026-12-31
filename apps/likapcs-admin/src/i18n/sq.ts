@@ -499,6 +499,25 @@ export const sq: Dictionary = {
       biosHint:
         'BIOS/UEFI: aktivizo "Wake on LAN" / "Power On By PCI-E" dhe çaktivizo "ErP / Deep sleep". PC-ja ndizet nga një fikje normale, jo pas ndërprerjes së rrymës.',
     },
+    move: {
+      banner:
+        'Po zhvendoset seanca e PC {code} — kliko një PC të lirë për ta zhvendosur (Esc për anulim)',
+      cancel: 'Anulo zhvendosjen',
+      confirmTitle: 'Zhvendos seancën te {to}?',
+      confirmBody:
+        '{from} → {to}: klienti mban kohën e mbetur dhe faturën; produktet në faturë dhe klienti nuk ndryshojnë.',
+      confirmBodyRemaining: 'Rreth {minutes} min të mbetura në orë.',
+      confirm: 'Zhvendos seancën',
+      done: 'Seanca u zhvendos te {to}.',
+      occupied: 'Ky PC ka tashmë një seancë aktive.',
+      disabled: 'Ky PC është i çaktivizuar.',
+      archived: 'Ky PC është arkivuar.',
+      invalid: 'Zgjidh një PC të lirë dhe të aktivizuar.',
+      samePc: 'Kjo është PC-ja ku seanca ndodhet.',
+      missing: 'Ky PC nuk ka seancë aktive për të zhvendosur.',
+      offline: 'Ky PC është jashtë linje — seanca ka nevojë për një PC të ndezur dhe të lidhur.',
+      reserved: 'Ky PC është i rezervuar për një rezervim.',
+    },
     commandOk: '{command}: u krye.',
     commandFailed: 'PC-ja e klientit nuk konfirmoi: {error}',
     messageText: 'Mesazhi që shfaqet në ekranin e PC-së',
@@ -1629,6 +1648,8 @@ export const sq: Dictionary = {
     inUse: 'në përdorim',
     paused: 'në pauzë',
     offline: 'jashtë linje',
+    endingSoon: 'mbarojnë së shpejti',
+    quickActions: 'Veprime të shpejta',
     start: 'Nis',
     stop: 'Ndalo',
     addTime: 'Shto kohë',
@@ -2351,6 +2372,7 @@ export const sq: Dictionary = {
     balance: 'balancë',
     stock: 'stok',
     typeMore: 'Shkruaj edhe një shkronjë për të kërkuar regjistrat.',
+    movePc: 'Zhvendos seancën te një PC tjetër (mban minutat dhe faturën)',
   },
   cash: {
     openBills: '{n} fatura PC-sh të papaguara · {amount}',

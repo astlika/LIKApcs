@@ -2042,6 +2042,197 @@ export class SessionsService {
    * more would be given back than was paid. Recorded as a session correction and an audit row.
    */
   /** 0.33.0: the name a running session shows on its PC. Session-scoped: it ends with the session. */
+  /**
+   * 0.44.0 — move a running session to another PC, keeping the same session: the remaining
+   * minutes, the bill so far, the customer, the products on it, the pause and the gift minutes
+   * all travel. The session row is updated in place (never closed and reopened), an
+   * `transferred_out` / `transferred_in` pair of events is logged, pending requests of the old PC
+   * are cancelled, the old PC is locked and the new one is sent `session.start`.
+   * Refused (nothing is written) when the target PC is disabled, archived, already running a
+   * session, has no approved device or is offline — and when a booking keeps the target PC
+   * unless the booked customer is the one moving.
+   */
+  async transfer(
+    id: string,
+    toStationId: string,
+    actor: SessionActorContext,
+  ): Promise<SessionMutationResult> {
+    let fromStationId: string | null = null;
+    let settled = { approved: null as string | null, cancelled: [] as string[] };
+    const session = await withTransaction(this.pool, async (client) => {
+      const row = await this.lock(client, id);
+      if (row.status !== 'active' && row.status !== 'paused')
+        throw conflict(`Session already ${row.status}`);
+      if (row.station_id === toStationId) throw badRequest('The session is already on this PC');
+      // The target PC, locked for the move: no one can start a session on it meanwhile.
+      const target = await client.query<{
+        id: string;
+        code: string;
+        is_enabled: boolean;
+        archived_at: Date | null;
+      }>('SELECT id, code, is_enabled, archived_at FROM stations WHERE id = $1 FOR UPDATE', [
+        toStationId,
+      ]);
+      const toStation = target.rows[0];
+      if (!toStation) throw notFound('Station');
+      if (!toStation.is_enabled) throw conflict('Target PC is disabled');
+      if (toStation.archived_at) throw conflict('Target PC is archived');
+      const live = await client.query(
+        'SELECT id FROM gaming_sessions WHERE station_id = $1 AND status IN ($2, $3)',
+        [toStationId, 'active', 'paused'],
+      );
+      if (live.rowCount) throw conflict('The target PC already has a running session');
+      const fromRow = await client.query<{ code: string }>(
+        'SELECT code FROM stations WHERE id = $1',
+        [row.station_id],
+      );
+      const fromStationCode = fromRow.rows[0]?.code ?? null;
+      fromStationId = row.station_id;
+      const now = new Date();
+      // 0.44.0: the PC taking the session must be able to show it — an offline (or never
+      // connected) target would leave the customer on a locked old PC with a session nobody
+      // can use. Refused before anything is written.
+      const device = await client.query<{ id: string }>(
+        `SELECT id FROM station_devices WHERE station_id = $1 AND status = 'approved'`,
+        [toStationId],
+      );
+      const toDeviceId = device.rows[0]?.id ?? null;
+      if (!toDeviceId)
+        throw new AppError(409, 'target_no_device', 'The target PC is not connected to LIKApcs');
+      if (!this.hub.isDeviceOnline(toDeviceId))
+        throw new AppError(409, 'target_offline', 'The target PC is offline');
+      // 0.32.0: a PC a reservation keeps is the booker's until they sit down. The booked
+      // customer (the same record) may take it — the hold is used up, like a check-in.
+      const hold = (await this.reservations?.holdFor(client, toStationId, now)) ?? null;
+      let checkInReservationId: string | null = null;
+      if (hold) {
+        if (hold.customerId && hold.customerId === row.customer_id) {
+          checkInReservationId = hold.reservationId;
+        } else {
+          throw new AppError(409, 'reservation_conflict', 'This PC is reserved', {
+            reservationId: hold.reservationId,
+            customerName: hold.customerName,
+            startsAt: hold.startsAt.toISOString(),
+            windowEndsAt: hold.windowEndsAt.toISOString(),
+            toleranceMinutes: hold.toleranceMinutes,
+          });
+        }
+      }
+      await client.query(
+        'UPDATE gaming_sessions SET station_id = $2, device_id = $3, version = version + 1 WHERE id = $1',
+        [id, toStationId, toDeviceId],
+      );
+      if (checkInReservationId)
+        await this.reservations!.checkIn(client, toStationId, checkInReservationId, id);
+      await this.addEvent(client, id, 'transferred_out', actor, {
+        fromStationId: row.station_id,
+        fromStationCode,
+        toStationId,
+        toStationCode: toStation.code,
+      });
+      await this.addEvent(client, id, 'transferred_in', actor, {
+        fromStationId: row.station_id,
+        fromStationCode,
+        toStationId,
+        toStationCode: toStation.code,
+      });
+      await recordAudit(client, actor, {
+        action: 'session.transfer',
+        entityType: 'gaming_session',
+        entityId: id,
+        details: {
+          fromStationId: row.station_id,
+          fromStationCode,
+          toStationId,
+          toStationCode: toStation.code,
+          customerId: row.customer_id,
+          billingMode: row.billing_mode,
+        },
+      });
+      // A pending request on the old PC (+ time, start) is moot once the customer moved.
+      settled = await this.settleRequests(
+        client,
+        {
+          stationId: row.station_id,
+          sessionId: id,
+          approve: null,
+          cancel: { kinds: ['start', 'extend'], reason: 'transferred' },
+        },
+        actor,
+      );
+      return this.getById(id, client);
+    });
+    await this.announceRequests(settled);
+
+    // The old PC goes back to the lock screen, with a note of where the session went.
+    if (fromStationId) {
+      const oldDeviceId = await this.deviceForStation(fromStationId);
+      if (oldDeviceId && this.hub.isDeviceOnline(oldDeviceId)) {
+        const result = await this.hub.sendCommand(
+          oldDeviceId,
+          'lock',
+          { reason: 'session_transferred', toStationId },
+          { timeoutMs: 8000 },
+        );
+        await this.pool.query(
+          `INSERT INTO session_events (session_id, event_type, actor_user_id, actor_device_id, command_id, payload) VALUES ($1, $2, $3, $4, $5, $6)`,
+          [
+            session.id,
+            result.ok ? 'client_ack' : 'client_timeout',
+            actor.userId ?? null,
+            oldDeviceId,
+            result.commandId,
+            JSON.stringify({ command: 'lock', ok: result.ok, error: result.error ?? null }),
+          ],
+        );
+        if (!result.ok)
+          this.log.warn(
+            { sessionId: session.id, error: result.error },
+            'The old PC did not confirm the lock after the transfer',
+          );
+        // Best effort: tell the customer where the session went (the lock screen toast shows it).
+        const language = await this.settings.get('locale.default_language');
+        const toCode = session.stationCode ?? '';
+        const text =
+          language === 'sq'
+            ? `Seanca juaj u zhvendos te ${toCode}`
+            : `Your session moved to ${toCode}`;
+        const notice = await this.hub.sendCommand(
+          oldDeviceId,
+          'message.show',
+          { text, durationSeconds: 30 },
+          { timeoutMs: 5000 },
+        );
+        if (!notice.ok)
+          this.log.warn(
+            { sessionId: session.id, error: notice.error },
+            'The old PC did not confirm the move notice',
+          );
+      } else {
+        await this.pool.query(
+          `INSERT INTO session_events (session_id, event_type, payload) VALUES ($1, 'client_timeout', $2)`,
+          [session.id, JSON.stringify({ command: 'lock', reason: 'client offline' })],
+        );
+      }
+      await this.stations.broadcastStation(fromStationId);
+    }
+
+    // Mirrored to the *new* PC (the session now points at it) and announced to every Admin app.
+    const ack = await this.mirror(
+      session,
+      'session.start',
+      {
+        sessionId: session.id,
+        startedAt: session.startedAt,
+        endsAt: session.endsAt,
+        billing: clientBillingOf(session),
+      },
+      actor,
+    );
+    await this.broadcast(session);
+    return { session, client: ack };
+  }
+
   async setPcLabel(
     id: string,
     req: RenameSessionPcRequest,

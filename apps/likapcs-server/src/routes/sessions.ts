@@ -17,6 +17,7 @@ import {
   sessionListQuerySchema,
   sessionQuoteSchema,
   renameSessionPcSchema,
+  transferSessionSchema,
   paySessionsQuoteSchema,
   paySessionsSchema,
   sessionCustomerSchema,
@@ -127,6 +128,14 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
     services.sessions.setPcLabel(
       idParams.parse(request.params).id,
       renameSessionPcSchema.parse(request.body),
+      actorOf(request),
+    ),
+  );
+  /** 0.44.0: move the running session to another PC, keeping the minutes and the bill. */
+  app.post('/sessions/:id/transfer', control, async (request) =>
+    services.sessions.transfer(
+      idParams.parse(request.params).id,
+      transferSessionSchema.parse(request.body).toStationId,
       actorOf(request),
     ),
   );

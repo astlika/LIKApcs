@@ -802,6 +802,12 @@ export const renameSessionPcSchema = z.object({
 });
 export type RenameSessionPcRequest = z.infer<typeof renameSessionPcSchema>;
 
+/** 0.44.0: move a running session to another PC, keeping the same session (minutes, bill, customer). */
+export const transferSessionSchema = z.object({
+  toStationId: z.string().uuid(),
+});
+export type TransferSessionRequest = z.infer<typeof transferSessionSchema>;
+
 export const extendSessionSchema = z
   .object({
     packageId: z.string().uuid().optional(),

@@ -1653,3 +1653,90 @@
   color: var(--accent-text);
   border-color: var(--accent-text);
 }
+
+/* ─── 0.44.0 — PC → PC session move (drag & drop) + tile quick actions ─────────────────────── */
+.pcg[draggable='true'] {
+  cursor: grab;
+}
+.pcg[draggable='true']:active {
+  cursor: grabbing;
+}
+.pcg[data-drag-source='true'] {
+  opacity: 0.55;
+}
+/* While a drag (or an armed move) is on, the PCs that can take the session invite the drop. */
+.pcg[data-drop-ok='true'] {
+  border-style: dashed;
+  border-color: var(--accent);
+}
+.pcg[data-drop-over='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring);
+}
+
+/* One-click actions on the tile (start / + time / pay); appear on hover / keyboard focus. */
+.pcg__quick {
+  position: absolute;
+  top: 6px;
+  right: 40px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-1);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-3px);
+  transition:
+    opacity var(--t-fast),
+    transform var(--t-fast);
+}
+.pcg:hover .pcg__quick,
+.pcg:focus-within .pcg__quick {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+.pcg__quick-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background var(--t-fast),
+    color var(--t-fast);
+}
+.pcg__quick-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.pcg__quick-btn[data-action='start'] {
+  color: var(--st-active);
+}
+.pcg__quick-btn[data-action='start']:hover {
+  color: var(--st-active);
+  background: color-mix(in srgb, var(--st-active) 18%, transparent);
+}
+.pcg__quick-btn[data-action='extend'] {
+  color: var(--st-awaiting);
+}
+.pcg__quick-btn[data-action='extend']:hover {
+  color: var(--st-awaiting);
+  background: color-mix(in srgb, var(--st-awaiting) 18%, transparent);
+}
+.pcg__quick-btn[data-action='pay'] {
+  color: var(--text);
+}
+.pcg__quick-btn[data-action='pay']:hover {
+  color: var(--st-awaiting);
+}

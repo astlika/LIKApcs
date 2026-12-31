@@ -14,6 +14,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
+  ArrowRightLeft,
   CalendarClock,
   Sparkles,
   ArchiveRestore,
@@ -46,6 +47,7 @@ import {
   PERMISSIONS,
   isNewerVersion,
   type ClientUpdatePushResponse,
+  type SessionMutationResponse,
   type StationWakeAllResponse,
   type StationCommandRequest,
   type StationCommandResponse,
@@ -56,7 +58,11 @@ import {
 } from '@likapcs/shared';
 import { api, ApiError, fieldError } from '../lib/api';
 import { SessionPanel, useNow } from '../components/sessions/SessionPanel';
-import { StationMap, type SelectModifiers } from '../components/stations/StationMap';
+import {
+  StationMap,
+  type QuickAction,
+  type SelectModifiers,
+} from '../components/stations/StationMap';
 import { ActionsBar } from '../components/stations/ActionsBar';
 import { LivePreviewCard, useLivePreview } from '../components/stations/LivePreview';
 import {
@@ -160,6 +166,8 @@ export function StationsPage() {
 
   // Archived PCs (0.17.0) leave the floor; the toggle asks the server for them as well.
   const [showArchived, setShowArchived] = useState(false);
+  // One clock for the whole page (the expiring-soon filter ticks with it).
+  const now = useNow();
   const stations = useQuery({
     queryKey: ['stations', showArchived],
     queryFn: () => api<StationSummary[]>('/stations', { query: { includeArchived: showArchived } }),
@@ -170,6 +178,13 @@ export function StationsPage() {
   const [view, setView] = useBoardView();
   const [reservationsOpen, setReservationsOpen] = useState(false);
   const [badgesFor, setBadgesFor] = useState<string | null>(null);
+  // 0.44.0 — move a session to another PC. Armed by drag & drop on a tile or by the command
+  // palette (?move=<stationId>); while armed, the next free PC clicked/dropped is the target.
+  const [transferSourceId, setTransferSourceId] = useState<string | null>(null);
+  const [transferCandidate, setTransferCandidate] = useState<{
+    from: string;
+    to: string;
+  } | null>(null);
   const fmt = useFormat();
   const canControl = can(PERMISSIONS.STATIONS_CONTROL);
   const canSettings = can(PERMISSIONS.SETTINGS_MANAGE);
@@ -293,6 +308,8 @@ export function StationsPage() {
     () => storage.get('mapGroupZones') !== '0',
   );
 
+  const list = useMemo(() => stations.data ?? [], [stations.data]);
+
   // Deep link from the command palette (?focus=<stationId>) or the requests bell (&request=<id>).
   useEffect(() => {
     const focus = params.get('focus');
@@ -306,7 +323,22 @@ export function StationsPage() {
     }
   }, [params, setParams, setSelectedId]);
 
-  const list = useMemo(() => stations.data ?? [], [stations.data]);
+  // Deep link from the command palette (?move=<stationId>): arm the PC→PC move for that PC.
+  useEffect(() => {
+    const move = params.get('move');
+    if (!move) return;
+    if (!stations.data) return; // wait for the station list
+    params.delete('move');
+    setParams(params, { replace: true });
+    const source = list.find((s) => s.id === move);
+    if (!source?.activeSession) {
+      toast.toast('info', t('stations.move.missing'));
+      return;
+    }
+    setTransferCandidate(null);
+    setTransferSourceId(move);
+    setSelectedId(move);
+  }, [params, setParams, stations.data, list, setSelectedId, toast, t]);
 
   const arrive = useCallback(
     async (reservation: ReservationSummary) => {
@@ -359,9 +391,9 @@ export function StationsPage() {
       list.filter(
         (s) =>
           (!zone || (s.zone?.trim() ?? '') === zone) &&
-          (!statusFilter || bucketOf(s) === statusFilter),
+          (!statusFilter || bucketOf(s, now) === statusFilter),
       ),
-    [list, zone, statusFilter],
+    [list, zone, statusFilter, now],
   );
   const counts = useMemo(() => {
     const enabled = list.filter((s) => s.isEnabled);
@@ -375,6 +407,10 @@ export function StationsPage() {
       offline: enabled.filter((s) => s.status === 'offline').length,
     };
   }, [list]);
+  const endingSoon = useMemo(
+    () => list.filter((s) => bucketOf(s, now) === 'expiring').length,
+    [list, now],
+  );
   const nextNumber = useMemo(
     () => (list.length ? Math.max(...list.map((s) => s.number)) + 1 : 1),
     [list],
@@ -394,6 +430,32 @@ export function StationsPage() {
   const selectTile = useCallback(
     (id: string, mods: SelectModifiers) => {
       setMenu(null);
+      if (transferSourceId) {
+        if (id === transferSourceId) {
+          setTransferSourceId(null);
+          return;
+        }
+        const target = list.find((s) => s.id === id);
+        if (!target) return;
+        if (!target.isEnabled) {
+          toast.toast('warning', t('stations.move.disabled'));
+          return;
+        }
+        if (target.archived) {
+          toast.toast('warning', t('stations.move.archived'));
+          return;
+        }
+        if (target.activeSession) {
+          toast.toast('warning', t('stations.move.occupied'));
+          return;
+        }
+        if (!target.device?.online) {
+          toast.toast('warning', t('stations.move.offline'));
+          return;
+        }
+        setTransferCandidate({ from: transferSourceId, to: id });
+        return;
+      }
       if (mods.keep && selectedSet.has(id)) {
         setAnchorId(id);
         return;
@@ -413,7 +475,17 @@ export function StationsPage() {
       }
       setSelectedId(id);
     },
-    [anchorId, displayOrder, selectedIds, selectedSet, setSelectedId],
+    [
+      anchorId,
+      displayOrder,
+      selectedIds,
+      selectedSet,
+      setSelectedId,
+      transferSourceId,
+      list,
+      toast,
+      t,
+    ],
   );
 
   /** A group of PCs (a zone title, a list checkbox): plain = exactly these; toggle = add them,
@@ -514,6 +586,71 @@ export function StationsPage() {
     void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
   }, [queryClient]);
 
+  // 0.44.0 — the PC→PC move itself: one server call, the session (minutes, bill, customer,
+  // products) lands on the target PC and both PCs are told what happened.
+  const transfer = useMutation({
+    mutationFn: ({ from, to }: { from: string; to: string }) => {
+      const sessionId = list.find((s) => s.id === from)?.activeSession?.id;
+      if (!sessionId) return Promise.reject(new Error(t('stations.move.missing')));
+      return api<SessionMutationResponse>(`/sessions/${sessionId}/transfer`, {
+        method: 'POST',
+        body: { toStationId: to },
+      });
+    },
+    onSuccess: (_data, vars) => {
+      const to = list.find((s) => s.id === vars.to)?.code ?? '';
+      toast.success(t('stations.move.done', { to }));
+      setTransferCandidate(null);
+      setTransferSourceId(null);
+      invalidate();
+    },
+    onError: (err) => {
+      setTransferCandidate(null);
+      const msg = err instanceof ApiError ? err.message : err instanceof Error ? err.message : '';
+      const code = err instanceof ApiError ? err.code : '';
+      if (code === 'reservation_conflict' || /reserved/i.test(msg))
+        toast.error(t('stations.move.reserved'));
+      else if (code === 'target_offline' || code === 'target_no_device' || /offline/i.test(msg))
+        toast.error(t('stations.move.offline'));
+      else if (/running session/i.test(msg)) toast.error(t('stations.move.occupied'));
+      else if (/disabled/i.test(msg)) toast.error(t('stations.move.disabled'));
+      else if (/archived/i.test(msg)) toast.error(t('stations.move.archived'));
+      else if (/already on this PC/i.test(msg)) toast.error(t('stations.move.samePc'));
+      else toast.error(msg || t('common.errorGeneric'));
+    },
+  });
+  const onTransfer = useCallback(
+    (fromId: string, toId: string) => {
+      if (!canControl) return;
+      const target = list.find((s) => s.id === toId);
+      if (
+        !target ||
+        !target.isEnabled ||
+        target.archived ||
+        target.activeSession ||
+        fromId === toId
+      ) {
+        toast.toast('warning', t('stations.move.invalid'));
+        return;
+      }
+      if (!target.device?.online) {
+        toast.toast('warning', t('stations.move.offline'));
+        return;
+      }
+      setTransferCandidate({ from: fromId, to: toId });
+    },
+    [canControl, list, toast, t],
+  );
+  // 0.44.0 — one-click actions on a tile: select the PC, then run once the selection settled.
+  const pendingQuick = useRef<{ id: string; action: QuickAction } | null>(null);
+  const onQuick = useCallback(
+    (id: string, action: QuickAction) => {
+      pendingQuick.current = { id, action };
+      setSelectedId(id);
+    },
+    [setSelectedId],
+  );
+
   const { actions, primary, run, busy, dialogs, multi } = useStationActions(
     selected,
     invalidate,
@@ -529,6 +666,12 @@ export function StationsPage() {
     pendingPrimary.current = null;
     if (primary) run(primary);
   }, [selected, primary, run]);
+  useEffect(() => {
+    const pending = pendingQuick.current;
+    if (!pending || !selected || selected.id !== pending.id) return;
+    pendingQuick.current = null;
+    run(pending.action);
+  }, [selected, run]);
 
   // Keyboard: arrows move the selection on the map, Enter = primary action, Esc = deselect.
   useEffect(() => {
@@ -575,6 +718,10 @@ export function StationsPage() {
         setMenu(null);
       } else if (e.key === 'Escape') {
         setMenu(null);
+        if (transferSourceId) {
+          setTransferSourceId(null);
+          return;
+        }
         setSelectedId(null);
       } else if (e.key === 'Enter' && selected && primary) {
         e.preventDefault();
@@ -589,7 +736,17 @@ export function StationsPage() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [visible, displayOrder, selectedId, selectedIds, selected, primary, run, setSelectedId]);
+  }, [
+    visible,
+    displayOrder,
+    selectedId,
+    selectedIds,
+    selected,
+    primary,
+    run,
+    setSelectedId,
+    transferSourceId,
+  ]);
 
   useEffect(() => {
     if (!menu) return;
@@ -629,6 +786,23 @@ export function StationsPage() {
   return (
     <div className="map-page">
       <DebtReminder page="stations" />
+      {transferSourceId && (
+        <div className="transfer-banner" role="status">
+          <ArrowRightLeft size={16} aria-hidden />
+          <span>
+            {t('stations.move.banner', {
+              code: list.find((s) => s.id === transferSourceId)?.code ?? '',
+            })}
+          </span>
+          <button
+            type="button"
+            className="transfer-banner__cancel"
+            onClick={() => setTransferSourceId(null)}
+          >
+            <X size={14} aria-hidden /> {t('stations.move.cancel')}
+          </button>
+        </div>
+      )}
       <BoardStatsBar
         stations={list}
         dashboard={dashboard.data}
@@ -638,6 +812,7 @@ export function StationsPage() {
         <div className="map-legend" aria-label={t('stations.subtitle', counts)}>
           {legendPill('available', counts.available, t('map.free'))}
           {legendPill('occupied', counts.occupied, t('map.inUse'))}
+          {legendPill('expiring', endingSoon, t('map.endingSoon'))}
           {legendPill('paused', counts.paused, t('map.paused'))}
           {counts.maintenance > 0 &&
             legendPill('maintenance', counts.maintenance, t('stations.status.maintenance'))}
@@ -879,6 +1054,9 @@ export function StationsPage() {
               if (rect) setPreviewArmed(true);
               setHover(rect ? { id, rect } : null);
             }}
+            onQuick={onQuick}
+            onTransfer={onTransfer}
+            transferFrom={transferSourceId}
           />
           {hover && (
             <HoverCard
@@ -961,6 +1139,39 @@ export function StationsPage() {
       )}
 
       {dialogs}
+      {transferCandidate && (
+        <ConfirmDialog
+          open
+          onClose={() => setTransferCandidate(null)}
+          title={t('stations.move.confirmTitle', {
+            to: list.find((s) => s.id === transferCandidate.to)?.code ?? '',
+          })}
+          body={
+            <>
+              <p>
+                {t('stations.move.confirmBody', {
+                  from: list.find((s) => s.id === transferCandidate.from)?.code ?? '',
+                  to: list.find((s) => s.id === transferCandidate.to)?.code ?? '',
+                })}
+              </p>
+              {(() => {
+                const source = list.find((s) => s.id === transferCandidate.from);
+                const remaining = source ? remainingSecondsOf(source, now) : null;
+                return remaining !== null ? (
+                  <p className="muted">
+                    {t('stations.move.confirmBodyRemaining', {
+                      minutes: Math.floor(remaining / 60),
+                    })}
+                  </p>
+                ) : null;
+              })()}
+            </>
+          }
+          confirmLabel={t('stations.move.confirm')}
+          loading={transfer.isPending}
+          onConfirm={() => transfer.mutate(transferCandidate)}
+        />
+      )}
       {confirmWakeAll && (
         <ConfirmDialog
           open
@@ -1083,11 +1294,22 @@ export function StationsPage() {
  * instructions no longer take up space in the action bar.
  */
 /** Filter buckets shown in the legend; they match the counts above the map. */
-type StatusFilter = 'available' | 'occupied' | 'paused' | 'maintenance' | 'offline';
+type StatusFilter = 'available' | 'occupied' | 'expiring' | 'paused' | 'maintenance' | 'offline';
 
-function bucketOf(s: StationSummary): StatusFilter | null {
+/** Seconds left on a prepaid session (a paused one holds the clock); null when not applicable. */
+function remainingSecondsOf(s: StationSummary, now: number): number | null {
+  const live = s.activeSession;
+  if (!live?.endsAt) return null;
+  const end = Date.parse(live.endsAt);
+  const held = live.pausedAt ? Date.parse(live.pausedAt) : now;
+  return Math.max(0, Math.round((end - held) / 1000));
+}
+
+function bucketOf(s: StationSummary, now: number): StatusFilter | null {
   if (!s.isEnabled) return null;
   if (s.activeSession?.status === 'paused') return 'paused';
+  const remaining = remainingSecondsOf(s, now);
+  if (s.activeSession && remaining !== null && remaining <= 300) return 'expiring';
   if (s.activeSession?.status === 'active') return 'occupied';
   if (s.status === 'maintenance') return 'maintenance';
   if (s.status === 'offline') return 'offline';

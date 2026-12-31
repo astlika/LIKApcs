@@ -55,6 +55,7 @@ export type RequestCancelReason =
   | 'session_started'
   | 'session_extended'
   | 'session_ended'
+  | 'transferred'
   | 'device_revoked'
   | 'station_disabled';
 

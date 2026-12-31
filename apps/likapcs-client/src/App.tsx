@@ -603,6 +603,7 @@ function requestReason(request: SessionRequest, t: T): string | null {
     session_started: 'reasonSessionStarted',
     session_extended: 'reasonSessionExtended',
     session_ended: 'reasonSessionEnded',
+    transferred: 'reasonSessionMoved',
     device_revoked: 'reasonStationUnavailable',
     station_disabled: 'reasonStationUnavailable',
   };

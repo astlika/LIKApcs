@@ -2537,6 +2537,9 @@ body:has(.pos) .toasts {
 .map-legend__item[data-status='paused'] i {
   background: var(--warning);
 }
+.map-legend__item[data-status='expiring'] i {
+  background: #f97316;
+}
 .map-legend__item[data-status='maintenance'] i {
   background: #f59e0b;
   border-radius: 50%;
@@ -7020,6 +7023,58 @@ button.ads-album .ads-album__meta {
 }
 .wm-fit > .wm {
   transform-origin: top left;
+}
+
+/* ─── 0.44.0 — armed PC→PC session move ──────────────────────────────────────── */
+.transfer-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 13px;
+}
+.transfer-banner svg {
+  color: var(--accent-text);
+  flex: 0 0 auto;
+}
+.transfer-banner__cancel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 4px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.transfer-banner__cancel:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+.palette__quick {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-left: 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.palette__quick:hover {
+  color: var(--accent-text);
+  background: var(--bg-hover);
 }
 
 /* ─── website link next to the version (0.14.0) ─────────────────────────────── */

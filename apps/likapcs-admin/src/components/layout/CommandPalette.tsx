@@ -25,6 +25,7 @@ import {
   ClipboardList,
   Loader2,
   CornerDownLeft,
+  ArrowRightLeft,
 } from 'lucide-react';
 import type { PermissionCode, SearchHit, SearchResponse } from '@likapcs/shared';
 import { PERMISSIONS } from '@likapcs/shared';
@@ -45,6 +46,8 @@ interface Item {
   /** Document / record number shown in a monospace chip. */
   code?: string;
   tone?: 'muted' | 'danger';
+  /** 0.44.0: a PC with a running session can be moved from the row itself (drag & drop on the map). */
+  moveTo?: string;
 }
 
 /** Records are looked up after a short pause; pages filter instantly. */
@@ -324,6 +327,8 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
             to: `/stations?focus=${h.id}`,
             icon: Monitor,
             tone: h.enabled ? undefined : 'muted',
+            // Enter opens the PC; the small button arms the PC→PC session move on the map.
+            moveTo: `/stations?move=${h.id}`,
           };
       }
     }
@@ -398,6 +403,22 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                     </div>
                     {item.detail && <div className="palette__detail">{item.detail}</div>}
                   </div>
+                  {item.moveTo && (
+                    <button
+                      type="button"
+                      className="palette__quick"
+                      title={t('palette.movePc')}
+                      aria-label={t('palette.movePc')}
+                      data-testid="palette-move"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigate(item.moveTo!);
+                        onClose();
+                      }}
+                    >
+                      <ArrowRightLeft size={14} />
+                    </button>
+                  )}
                   {i === index ? (
                     <span className="palette__enter">
                       <CornerDownLeft size={13} />
