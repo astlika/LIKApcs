@@ -1,5 +1,24 @@
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-31
+
+### Added
+
+- **PC-to-PC move.** A running session can be dragged from its PC onto a free PC on the stations map (or armed from the command palette with `?move=<stationId>`): the session row itself moves — remaining minutes, the running bill, products on it, the customer, pause state — and the new PC is sent `session.start`. The old PC locks with a move notice on its lock screen; pending requests on it are settled as transferred. The target must be enabled, unarchived, free, approved and online; a booking keeping the target PC refuses the move unless the booked customer is the one moving. Hover quick actions on tiles (start / add time / pay) and an “expiring ≤ 5 min” legend filter ship alongside. Manual (admin) only.
+- **Managed PC groups replace the free-text zone.** Settings › Stations › “PC groups”: a name, a color, an icon and a sort order. A PC belongs to at most one group (station form, detail or edit dialog). The map draws a colored pin per group, filters by group and groups its cards under a colored header (click to select them all, checkbox per group); the same filter exists for every station view. The group shows on the PC card line and in the detail dialog. Existing zones were migrated into groups automatically (case-insensitive, trimmed; first spelling wins).
+- **Pricing per group.** Hourly rules and prepaid packages can now apply to **all PCs**, **one group** or **specific PCs** (rules) / selected PCs (packages). Selection priority is PC-specific → group → global, before rule priority. Packages likewise: a group package is sold on every PC of the group.
+- **Price ladder (“graduated pricing”).** A rule can price with absolute breakpoints instead of an hourly rate — e.g. up to 6 min 0.10, up to 15 min 0.25, up to 30 min 0.45, up to 60 min 0.80 — with the hourly rate applying past the last breakpoint. Free minutes and the minimum charge still apply. Breakpoints are edited by the owner in Pricing › rule (the “Price ladder” model) with a live preview. Ladder rules can be a group rule, so a VIP or fixed group can have its own ladder.
+- **Reports by group.** Gaming report shows sessions, minutes and revenue per group next to the by-station breakdown (the ungrouped PCs are their own row).
+
+### Changed
+
+- Station lists, the map, Pricing and Reports understand groups end to end. The zone select in the filter bar became the group filter; the zone text field is gone from the station form (existing zones kept on the row, unused).
+- Billing terms (`billing_terms`) now snapshot `tiers` with the rest of the frozen terms, so an in-flight session keeps its price when a ladder rule changes.
+- Migration 0075 creates `station_groups`, links `stations.group_id`, migrates zones → groups, adds `pricing_rules.group_id`/`rate_mode`, `gaming_packages.group_id` and the `pricing_tiers` table. Backups taken after this migration require this version or newer.
+- The `station.groups.changed` admin event keeps every open Admin screen in sync when a group changes.
+
+Known: physical Windows verification of the move note on the lock screen and of drag & drop is outstanding; integration tests run in CI only.
+
 ## [0.43.0] - 2026-12-29
 
 ### Added
