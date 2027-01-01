@@ -4203,6 +4203,10 @@ export class SessionsService {
 
   private async broadcast(session: SessionSummary): Promise<void> {
     this.hub.broadcastToAdmins('session.changed', session);
+    // Every session transition rewrites the PC's activeSession/status, so push the fresh station
+    // alongside the session: admins patch the board cache in place instead of refetching every PC
+    // on each session event. Re-read from the database so the payload is authoritative.
+    await this.stations.broadcastStation(session.stationId);
     // The session on this PC is over: any live view or control of it stops (remote.ts).
     if (session.status !== 'active' && session.status !== 'paused') {
       for (const view of this.hub.remote.endStation(session.stationId)) {

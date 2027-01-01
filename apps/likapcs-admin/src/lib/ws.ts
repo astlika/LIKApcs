@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { PROTOCOL_VERSION, type LiveSale, type ServerToAdminMessage } from '@likapcs/shared';
+import { PROTOCOL_VERSION, type LiveSale, type ServerToAdminMessage, type StationSummary } from '@likapcs/shared';
 import { getToken, websocketUrl } from './api';
 import { emitLiveSale } from './live';
 import { createRefreshQueue } from './live-refresh';
+import { patchStationsList } from './stations-cache';
 
 export type LiveStatus = 'connecting' | 'connected' | 'reconnecting' | 'disconnected';
 
@@ -65,11 +66,34 @@ export function useAdminSocket(enabled: boolean): LiveStatus {
         }
         if (message.type === 'server.event') {
           switch (message.event) {
-            case 'station.changed':
-            case 'session.changed':
+            case 'station.changed': {
+              // The payload is the fresh PC from the server — patch the two board caches in place
+              // instead of invalidating them (a full refetch of every PC). Falls back to a refetch
+              // when the live board could not place an unseen PC (order follows the server).
+              const station = (message as { payload?: StationSummary }).payload;
+              let refetch = true;
+              if (station && typeof station.id === 'string') {
+                refetch = false;
+                for (const includeArchived of [false, true] as const) {
+                  const key = ['stations', includeArchived] as const;
+                  const list = queryClient.getQueryData<StationSummary[]>(key);
+                  if (list === undefined) continue;
+                  const result = patchStationsList(list, station, { includeArchived });
+                  if (result.stale) refetch = true;
+                  else if (result.list !== list) queryClient.setQueryData(key, result.list);
+                }
+              }
+              if (refetch) refresh(['stations']);
               // `cash`: session bills land in the cash drawer. `awaiting-payment`: an end-pay
-              // session ended / was collected — the "to collect" strip follows.
-              refresh(['stations'], ['dashboard'], ['cash'], ['sessions', 'awaiting-payment']);
+              // session ended / was collected — the "to collect" strip follows. The board itself
+              // rides on the patch above (or the refetch fallback).
+              refresh(['dashboard'], ['cash'], ['sessions', 'awaiting-payment']);
+              break;
+            }
+            case 'session.changed':
+              // The server now also pushes station.changed alongside every session event (the
+              // board patch happens there). No stations refetch needed on this path.
+              refresh(['dashboard'], ['cash'], ['sessions', 'awaiting-payment']);
               break;
             case 'device.registered':
             case 'device.changed':
