@@ -65,6 +65,7 @@ import { takeScannedCustomer } from '../../lib/membership';
 import { TenderPanel, useTender } from '../payments/TenderPanel';
 import { RejectRequestDialog, requestDuration } from '../requests/requests';
 import { SessionPaidDialog, type SessionPaid } from './SessionPaidDialog';
+import { useNowShared } from '../../lib/now-ticker';
 import {
   Alert,
   Badge,
@@ -80,14 +81,9 @@ import {
 
 const QUICK_MINUTES = [30, 60, 90, 120, 180];
 
-/** Re-render once per second so timers tick without refetching. */
-export function useNow(intervalMs = 1000): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), intervalMs);
-    return () => window.clearInterval(id);
-  }, [intervalMs]);
-  return now;
+/** Re-render once per second so timers tick without refetching. Shared heartbeat (lib/now-ticker). */
+export function useNow(_intervalMs = 1000): number {
+  return useNowShared();
 }
 
 /**

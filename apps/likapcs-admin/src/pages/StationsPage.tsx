@@ -457,6 +457,38 @@ export function StationsPage() {
   }, [selectedIds, visible]);
   const selectedSet = useMemo(() => new Set(selectedStations.map((s) => s.id)), [selectedStations]);
   const selected = selectedStations.find((s) => s.id === anchorId) ?? selectedStations[0] ?? null;
+  // Stable handler identities for the map (tile memoization): the latest selection is read
+  // through a ref, so the callbacks don't change identity every time the selection does.
+  const selectionRef = useRef({ selectedSet, count: selectedStations.length });
+  useEffect(() => {
+    selectionRef.current = { selectedSet, count: selectedStations.length };
+  }, [selectedSet, selectedStations]);
+  const onPrimaryMap = useCallback(
+    (id: string) => {
+      // run() must see the newly selected station, so the primary action is
+      // executed by the effect below once the selection has re-rendered.
+      pendingPrimary.current = id;
+      const { selectedSet, count } = selectionRef.current;
+      if (!selectedSet.has(id) || count <= 1) setSelectedId(id);
+      else setAnchorId(id);
+      setMenu(null);
+    },
+    [setSelectedId, setAnchorId],
+  );
+  const onMenuMap = useCallback(
+    (id: string, x: number, y: number) => {
+      // selectTile() already handled the selection (keeps a group the tile is in).
+      if (!selectionRef.current.selectedSet.has(id)) setSelectedId(id);
+      setHover(null);
+      setMenu({ x, y });
+    },
+    [setSelectedId],
+  );
+  const onHoverMap = useCallback((id: string, rect: DOMRect | null) => {
+    if (rect) setPreviewArmed(true);
+    setHover(rect ? { id, rect } : null);
+  }, []);
+
   const selectedId = selected?.id ?? null;
   const displayOrder = useMemo(
     () => mapOrder(visible, groupByZone).flatMap((g) => g.items),
@@ -1067,24 +1099,9 @@ export function StationsPage() {
             view={view}
             onSelect={selectTile}
             onSelectGroup={selectGroup}
-            onPrimary={(id) => {
-              // run() must see the newly selected station, so the primary action is
-              // executed by the effect below once the selection has re-rendered.
-              pendingPrimary.current = id;
-              if (!selectedSet.has(id) || selectedStations.length <= 1) setSelectedId(id);
-              else setAnchorId(id);
-              setMenu(null);
-            }}
-            onMenu={(id, x, y) => {
-              // selectTile() already handled the selection (keeps a group the tile is in).
-              if (!selectedSet.has(id)) setSelectedId(id);
-              setHover(null);
-              setMenu({ x, y });
-            }}
-            onHover={(id, rect) => {
-              if (rect) setPreviewArmed(true);
-              setHover(rect ? { id, rect } : null);
-            }}
+            onPrimary={onPrimaryMap}
+            onMenu={onMenuMap}
+            onHover={onHoverMap}
             onQuick={onQuick}
             onTransfer={onTransfer}
             transferFrom={transferSourceId}

@@ -6,7 +6,7 @@
  * the zone. Double-click or Enter runs the primary action, right-click opens the action menu.
  * Rubber-band selection lives in the page (it needs the scrolling canvas).
  */
-import { useMemo, useState, type DragEvent } from 'react';
+import { memo, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Banknote, Bell, Hourglass, Play, Plus } from 'lucide-react';
 import type { StationSummary } from '@likapcs/shared';
 import { useFormat } from '../../lib/format';
@@ -58,7 +58,7 @@ export interface TileDrag {
 }
 
 /** The grid card: the PC code and name, the state, the timer in large figures, the bill line and badges. */
-export function StationTile({
+export const StationTile = memo(function StationTile({
   station,
   fetchedAt,
   selected,
@@ -289,7 +289,7 @@ export function StationTile({
       )}
     </div>
   );
-}
+});
 
 export function StationMap({
   stations,
@@ -329,34 +329,87 @@ export function StationMap({
   const { t } = useI18n();
   const [dragFrom, setDragFrom] = useState<string | null>(null);
   const [dropOver, setDropOver] = useState<string | null>(null);
-  const drag: TileDrag | undefined = onTransfer
-    ? {
-        fromId: dragFrom,
-        overId: dropOver,
-        transferFrom: transferFrom ?? null,
-        onStart: (id) => setDragFrom(id),
-        onEnd: () => {
-          setDragFrom(null);
-          setDropOver(null);
-        },
-        onOver: (id) => setDropOver((prev) => (prev === id ? prev : id)),
-        onLeave: (id) => setDropOver((prev) => (prev === id ? null : prev)),
-        onDrop: (id) => {
-          const from = dragFrom;
-          setDragFrom(null);
-          setDropOver(null);
-          if (from && from !== id) onTransfer(from, id);
-        },
-      }
-    : undefined;
+  const drag: TileDrag | undefined = useMemo(
+    () =>
+      onTransfer
+        ? {
+            fromId: dragFrom,
+            overId: dropOver,
+            transferFrom: transferFrom ?? null,
+            onStart: (id: string) => setDragFrom(id),
+            onEnd: () => {
+              setDragFrom(null);
+              setDropOver(null);
+            },
+            onOver: (id: string) => setDropOver((prev) => (prev === id ? prev : id)),
+            onLeave: (id: string) => setDropOver((prev) => (prev === id ? null : prev)),
+            onDrop: (id: string) => {
+              const from = dragFrom;
+              setDragFrom(null);
+              setDropOver(null);
+              if (from && from !== id) onTransfer(from, id);
+            },
+          }
+        : undefined,
+    [onTransfer, dragFrom, dropOver, transferFrom],
+  );
   const groups = useMemo(() => mapOrder(stations, groupByZone), [stations, groupByZone]);
+  const itemsCache = useRef(
+    new Map<
+      string,
+      {
+        group: (typeof groups)[number];
+        items: {
+          station: StationSummary;
+          fetchedAt: number;
+          selected: boolean;
+          handlers: TileHandlers;
+          quick: typeof onQuick;
+          drag: TileDrag | undefined;
+        }[];
+      }
+    >(),
+  );
+  const itemsForGroup = (key: string, g: (typeof groups)[number]) => {
+    const cached = itemsCache.current.get(key);
+    const first = cached?.items[0];
+    // Rebuild a group's tiles only when its PCs change (new mapOrder), the selection flips, or
+    // the fetch/drag/quick inputs change.
+    if (
+      cached &&
+      cached.group === g &&
+      cached.items.every((item) => selectedIds.has(item.station.id) === item.selected) &&
+      (!first || (first.fetchedAt === fetchedAt && first.drag === drag && first.quick === onQuick))
+    ) {
+      return cached.items;
+    }
+    const items = g.items.map((s) => ({
+      station: s,
+      fetchedAt,
+      selected: selectedIds.has(s.id),
+      handlers: handlersFor(s.id),
+      quick: onQuick,
+      drag,
+    }));
+    itemsCache.current.set(key, { group: g, items });
+    return items;
+  };
 
-  const handlersFor = (id: string): TileHandlers => ({
-    onSelect: (mods) => onSelect(id, mods),
-    onPrimary: () => onPrimary(id),
-    onMenu: (x, y) => onMenu(id, x, y),
-    onHover: onHover ? (rect) => onHover(id, rect) : undefined,
-  });
+  const handlersFor = useMemo(() => {
+    const cache = new Map<string, TileHandlers>();
+    return (id: string): TileHandlers => {
+      const cached = cache.get(id);
+      if (cached) return cached;
+      const created: TileHandlers = {
+        onSelect: (mods) => onSelect(id, mods),
+        onPrimary: () => onPrimary(id),
+        onMenu: (x, y) => onMenu(id, x, y),
+        onHover: onHover ? (rect) => onHover(id, rect) : undefined,
+      };
+      cache.set(id, created);
+      return created;
+    };
+  }, [onSelect, onPrimary, onMenu, onHover]);
 
   return (
     <div className="pc-map" data-view={view}>
@@ -368,14 +421,7 @@ export function StationMap({
           // The group checkbox: all selected -> clear this group; otherwise add the rest of it.
           onSelectGroup(ids, { ...mods, toggle: true, range: false, keep: false });
         };
-        const items = g.items.map((s) => ({
-          station: s,
-          fetchedAt,
-          selected: selectedIds.has(s.id),
-          handlers: handlersFor(s.id),
-          quick: onQuick,
-          drag,
-        }));
+        const items = itemsForGroup(g.key, g);
         return (
           <section key={g.key} className="pc-map__zone">
             {groupByZone && groups.length > 1 && (

@@ -4,7 +4,7 @@
  * desk needs). Every item carries `data-pc` and a checkbox, so a PC can be selected in every view
  * with the mouse (click, Ctrl+click, Shift+click) and the page's rubber-band ignores them.
  */
-import type { MouseEvent } from 'react';
+import { memo, type MouseEvent } from 'react';
 import { Check } from 'lucide-react';
 import { useFormat } from '../../lib/format';
 import { useI18n } from '../../i18n';
@@ -78,7 +78,7 @@ export function PcCheck({
   );
 }
 
-export function StationList({
+export const StationList = memo(function StationList({
   items,
   allSelected,
   someSelected,
@@ -116,7 +116,7 @@ export function StationList({
       ))}
     </div>
   );
-}
+});
 
 function StationListRow({ station, fetchedAt, selected, handlers }: Item) {
   const { t } = useI18n();
@@ -178,7 +178,7 @@ function StationListRow({ station, fetchedAt, selected, handlers }: Item) {
   );
 }
 
-export function StationCompact({ items }: { items: Item[] }) {
+export const StationCompact = memo(function StationCompact({ items }: { items: Item[] }) {
   return (
     <div className="pcc">
       {items.map((item) => (
@@ -186,7 +186,7 @@ export function StationCompact({ items }: { items: Item[] }) {
       ))}
     </div>
   );
-}
+});
 
 function StationChip({ station, fetchedAt, selected, handlers }: Item) {
   const { t } = useI18n();
@@ -220,7 +220,7 @@ function StationChip({ station, fetchedAt, selected, handlers }: Item) {
   );
 }
 
-export function StationDetailed({ items }: { items: Item[] }) {
+export const StationDetailed = memo(function StationDetailed({ items }: { items: Item[] }) {
   return (
     <div className="pcd">
       {items.map((item) => (
@@ -228,7 +228,7 @@ export function StationDetailed({ items }: { items: Item[] }) {
       ))}
     </div>
   );
-}
+});
 
 function StationCard({ station, fetchedAt, selected, handlers }: Item) {
   const { t } = useI18n();
