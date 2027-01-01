@@ -50,6 +50,7 @@ import {
   Pagination,
   Segmented,
 } from '../ui/primitives';
+import { toastApiError } from '../../lib/toast-error';
 
 const PAGE_SIZE = 25;
 
@@ -163,7 +164,7 @@ export function TopUpDialog({
     onError: (err) => {
       if (err instanceof ApiError && err.code === 'wallet_disabled')
         toast.error(t('customers.walletDisabled'));
-      else toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      else toastApiError(toast, err, t);
     },
   });
   const err = mutation.error;
@@ -287,7 +288,7 @@ export function WithdrawDialog({
       invalidate();
       onClose();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   return (
     <Dialog

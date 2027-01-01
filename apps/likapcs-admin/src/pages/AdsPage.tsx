@@ -100,6 +100,7 @@ import { themeStyle } from '../lib/ad-themes';
 import { useFormat } from '../lib/format';
 import { useAuth } from '../state/auth';
 import { useToast } from '../state/toast';
+import { toastApiError } from '../lib/toast-error';
 
 const STATE_TONE: Record<
   AdSummary['state'],
@@ -171,7 +172,7 @@ export function AdsPage() {
     void queryClient.invalidateQueries({ queryKey: ['products'] }); // promo prices on the POS tiles
   };
   const onError = (err: unknown) =>
-    toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+    toastApiError(toast, err, t);
 
   const toggleSlideshow = useMutation({
     mutationFn: (enabled: boolean) =>

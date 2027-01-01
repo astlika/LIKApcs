@@ -28,7 +28,7 @@ import {
   type PurchaseStatus,
   type SupplierSummary,
 } from '@likapcs/shared';
-import { api, ApiError, fieldError } from '../lib/api';
+import { api, fieldError } from '../lib/api';
 import { useOpenParam } from '../lib/open-param';
 import { useFormat } from '../lib/format';
 import { usePaymentMethods } from '../lib/payment-methods';
@@ -53,6 +53,7 @@ import {
   Switch,
   Textarea,
 } from '../components/ui/primitives';
+import { toastApiError } from '../lib/toast-error';
 
 const PAGE_SIZE = 50;
 const STATUS_TONE: Record<PurchaseStatus, 'default' | 'info' | 'warning' | 'success' | 'danger'> = {
@@ -423,7 +424,7 @@ function NewPurchaseDialog({
     },
     onError: (err) => {
       if (shiftGuard.handle(err, () => mutation.mutate())) return;
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     },
   });
   const err = mutation.error;
@@ -737,7 +738,7 @@ function PurchaseDialog({ id, onClose }: { id: string; onClose: () => void }) {
   };
   const onError = (err: unknown, retry: () => void) => {
     if (shiftGuard.handle(err, retry)) return;
-    toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+    toastApiError(toast, err, t);
   };
 
   // Receive form: remaining quantity per line, editable.

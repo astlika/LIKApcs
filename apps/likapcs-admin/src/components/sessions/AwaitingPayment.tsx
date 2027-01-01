@@ -17,7 +17,7 @@ import {
   type SessionSummary,
 } from '@likapcs/shared';
 import { useI18n } from '../../i18n';
-import { api, ApiError } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useFormat } from '../../lib/format';
 import { formatHms } from '../../lib/session-time';
 import { useEnterSubmits } from '../../lib/enter-submit';
@@ -39,6 +39,7 @@ import { AddToSessionDialog } from './AddToSessionDialog';
 import { SessionBillItems } from './SessionBillItems';
 import { paidFrom, useSessionCustomer } from './SessionPanel';
 import { SessionPaidDialog, type SessionPaid } from './SessionPaidDialog';
+import { toastApiError } from '../../lib/toast-error';
 
 export const AWAITING_PAYMENT_KEY = ['sessions', 'awaiting-payment'] as const;
 
@@ -262,7 +263,7 @@ export function CollectStationDialog({
     },
     onError: (err) => {
       if (shiftGuard.handle(err, () => collectAll.mutate())) return;
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
       void queryClient.invalidateQueries({ queryKey: AWAITING_PAYMENT_KEY });
     },
   });
@@ -399,7 +400,7 @@ export function CollectDialog({
     },
     onError: (err) => {
       if (shiftGuard.handle(err, () => collect.mutate())) return;
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
       // Someone else may have collected it meanwhile: refresh the strip so the chip disappears.
       void queryClient.invalidateQueries({ queryKey: AWAITING_PAYMENT_KEY });
     },

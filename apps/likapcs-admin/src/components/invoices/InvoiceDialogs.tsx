@@ -20,6 +20,7 @@ import { useToast } from '../../state/toast';
 import { CustomerPicker } from '../customers/CustomerPicker';
 import { Alert, Button, Dialog, Field, Input, Textarea } from '../ui/primitives';
 import { buildInvoiceHtml, type InvoiceTextKey } from './invoice-document';
+import { toastApiError } from '../../lib/toast-error';
 
 /** Renders InvoiceData to the printable HTML with the current language and formats. */
 export function useInvoiceHtml(): (data: InvoiceData) => string {
@@ -152,7 +153,7 @@ export function CreateInvoiceDialog({
           }),
         );
       } else if (!(err instanceof ApiError && err.status === 400)) {
-        toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+        toastApiError(toast, err, t);
       }
     },
   });

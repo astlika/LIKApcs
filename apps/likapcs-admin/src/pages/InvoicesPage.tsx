@@ -35,6 +35,7 @@ import { useOpenParam } from '../lib/open-param';
 import { useFormat } from '../lib/format';
 import { useAuth } from '../state/auth';
 import { useToast } from '../state/toast';
+import { toastApiError } from '../lib/toast-error';
 
 const PAGE_SIZE = 50;
 
@@ -85,7 +86,7 @@ export function InvoicesPage() {
     placeholderData: (prev) => prev,
   });
   const onError = (err: unknown) =>
-    toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+    toastApiError(toast, err, t);
   const open = useMutation({
     mutationFn: (id: string) => api<InvoiceData>(`/invoices/${id}/document`),
     onSuccess: (data) => {
@@ -269,7 +270,7 @@ function VoidInvoiceDialog({ invoice, onClose }: { invoice: InvoiceSummary; onCl
     onError: (err) => {
       setError(err);
       if (!(err instanceof ApiError && err.status === 400)) {
-        toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+        toastApiError(toast, err, t);
       }
     },
   });

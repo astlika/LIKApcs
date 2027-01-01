@@ -33,6 +33,7 @@ import {
   Select,
   Switch,
 } from '../components/ui/primitives';
+import { toastApiError } from '../lib/toast-error';
 
 const ALL_DAYS = [1, 2, 3, 4, 5, 6, 7];
 
@@ -78,7 +79,7 @@ export function PricingPage() {
       setRemove(null);
       invalidate();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   const dayLabel = (days: number[]) =>

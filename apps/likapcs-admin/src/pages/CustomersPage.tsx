@@ -82,6 +82,7 @@ import {
   Tabs,
   Textarea,
 } from '../components/ui/primitives';
+import { toastApiError } from '../lib/toast-error';
 
 const PAGE_SIZE = 50;
 const STATUS_TONE: Record<CustomerStatus, 'success' | 'danger' | 'default'> = {
@@ -857,7 +858,7 @@ function CustomerDetailDialog({
       void queryClient.invalidateQueries({ queryKey: ['customers'] });
       onClose();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   const c = detail.data;
   return (

@@ -12,12 +12,21 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly details: unknown;
-  constructor(status: number, code: string, message: string, details?: unknown) {
+  /** Fastify request id, when the server sent one — shown in 5xx toasts for support. */
+  readonly requestId?: string;
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details?: unknown,
+    requestId?: string,
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.details = details;
+    this.requestId = requestId;
   }
   get isNetwork(): boolean {
     return this.status === 0;
@@ -132,6 +141,7 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
       body.error?.code ?? 'http_error',
       body.error?.message ?? `HTTP ${response.status}`,
       body.error?.details,
+      body.error?.requestId ?? response.headers.get('x-request-id') ?? undefined,
     );
     if (
       response.status === 401 &&

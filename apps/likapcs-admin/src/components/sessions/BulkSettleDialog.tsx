@@ -13,11 +13,12 @@ import {
   type BulkSettleResult,
   type StationSummary,
 } from '@likapcs/shared';
-import { api, ApiError } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useI18n } from '../../i18n';
 import { useAuth } from '../../state/auth';
 import { useToast } from '../../state/toast';
 import { Button, Dialog, Field, Input, Kbd } from '../ui/primitives';
+import { toastApiError } from '../../lib/toast-error';
 
 type Mode = 'fixed' | 'discount';
 type Method = BulkSettleRequest['method'];
@@ -64,7 +65,7 @@ export function BulkSettleDialog({
       onDone(result);
     },
     onError: (err) => {
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     },
   });
 

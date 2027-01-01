@@ -17,6 +17,7 @@ import {
   Select,
   Segmented,
 } from '../components/ui/primitives';
+import { toastApiError } from '../lib/toast-error';
 
 /** First-run wizard: business identity + owner account. Only works while no user exists. */
 /** Suggested owner credentials shown (editable) in the wizard. */
@@ -283,7 +284,7 @@ function TransferImportDialog({ onClose }: { onClose: () => void }) {
         toast.error(t('setup.importVersionNewer'));
         return;
       }
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     },
   });
   const valid = file !== null && /^\d{4}$/.test(code);

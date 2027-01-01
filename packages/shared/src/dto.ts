@@ -54,7 +54,13 @@ export interface Paginated<T> {
 }
 
 export interface ApiErrorBody {
-  error: { code: string; message: string; details?: unknown };
+  error: {
+    code: string;
+    message: string;
+    details?: unknown;
+    /** Fastify request id — shown in 5xx toasts so support can find the exact error in the log. */
+    requestId?: string;
+  };
 }
 
 // ─── System / setup ────────────────────────────────────────────────────────────

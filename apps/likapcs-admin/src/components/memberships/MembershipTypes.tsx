@@ -41,6 +41,7 @@ import {
   MEMBERSHIP_TYPES_KEY,
   useMembershipTypes,
 } from './Memberships';
+import { toastApiError } from '../../lib/toast-error';
 
 const ERROR_KEYS: Record<string, TranslationKey> = {
   MEMBERSHIP_NEEDS_CUSTOMER: 'memberships.errors.needsCustomer',
@@ -110,7 +111,7 @@ export function MembershipTypesDialog({ onClose }: { onClose: () => void }) {
         body: { isActive: !type.isActive },
       }),
     onSuccess: refresh,
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   const items = types.data ?? [];
   return (

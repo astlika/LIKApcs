@@ -5,10 +5,11 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { STATION_BADGES, type StationBadge, type StationSummary } from '@likapcs/shared';
-import { api, ApiError } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useI18n } from '../../i18n';
 import { useToast } from '../../state/toast';
 import { Button, Checkbox, Dialog } from '../ui/primitives';
+import { toastApiError } from '../../lib/toast-error';
 
 export function BadgesDialog({
   station,
@@ -33,7 +34,7 @@ export function BadgesDialog({
       void queryClient.invalidateQueries({ queryKey: ['stations'] });
       onClose();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   const toggle = (b: StationBadge) =>

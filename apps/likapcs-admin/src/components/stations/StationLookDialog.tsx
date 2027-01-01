@@ -15,12 +15,13 @@ import {
   type StationLook,
   type StationSummary,
 } from '@likapcs/shared';
-import { api, ApiError, apiUpload, fileUrl } from '../../lib/api';
+import { api, apiUpload, fileUrl } from '../../lib/api';
 import { prepareProductImage } from '../../lib/images';
 import { useI18n } from '../../i18n';
 import { useAuth } from '../../state/auth';
 import { useToast } from '../../state/toast';
 import { Button, Dialog, Field, Select } from '../ui/primitives';
+import { toastApiError } from '../../lib/toast-error';
 
 const WALLPAPER_PATH: Record<WallpaperKind, string> = {
   lock: 'wallpaper',
@@ -48,7 +49,7 @@ export function StationLookDialog({
 
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ['stations'] });
   const failed = (err: unknown) =>
-    toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+    toastApiError(toast, err, t);
 
   const save = useMutation({
     // The PATCH replaces the whole look; "House setting" fields are simply not sent.

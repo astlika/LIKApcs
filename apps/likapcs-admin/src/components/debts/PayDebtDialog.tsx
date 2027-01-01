@@ -18,7 +18,7 @@ import {
   type DebtSummary,
   type Paginated,
 } from '@likapcs/shared';
-import { api, ApiError } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useFormat } from '../../lib/format';
 import { usePaymentMethods } from '../../lib/payment-methods';
 import { suggestTenders } from '../../lib/tender';
@@ -27,6 +27,7 @@ import { useAppSettings } from '../../state/app-settings';
 import { useShiftGuard } from '../../state/shift-guard';
 import { useToast } from '../../state/toast';
 import { Alert, Button, Dialog, Field, Input, Kbd, Select } from '../ui/primitives';
+import { toastApiError } from '../../lib/toast-error';
 
 export function PayDebtDialog({
   customer,
@@ -134,7 +135,7 @@ export function PayDebtDialog({
     },
     onError: (err) => {
       if (shiftGuard.handle(err, () => pay.mutate())) return;
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     },
   });
   const submit = () => {

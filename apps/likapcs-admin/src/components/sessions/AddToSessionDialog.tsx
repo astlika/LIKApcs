@@ -13,11 +13,12 @@ import {
   type SettingsMap,
   type StationOrder,
 } from '@likapcs/shared';
-import { api, ApiError } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useFormat } from '../../lib/format';
 import { useI18n } from '../../i18n';
 import { useToast } from '../../state/toast';
 import { Alert, Button, Dialog, Field, Input } from '../ui/primitives';
+import { toastApiError } from '../../lib/toast-error';
 
 type Method = 'cash' | 'card' | 'bank_transfer' | 'other';
 const METHODS: Method[] = ['cash', 'card', 'bank_transfer', 'other'];
@@ -107,7 +108,7 @@ export function AddToSessionDialog({
       void queryClient.invalidateQueries({ queryKey: ['cash'] });
       onDone(order);
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   return (

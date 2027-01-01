@@ -9,6 +9,7 @@ import { api, ApiError } from '../../lib/api';
 import { useI18n } from '../../i18n';
 import { useToast } from '../../state/toast';
 import { Button, Card, Field, Input } from '../ui/primitives';
+import { toastApiError } from '../../lib/toast-error';
 
 export function LayoutPresetsCard({
   canManage,
@@ -37,7 +38,7 @@ export function LayoutPresetsCard({
     if (err instanceof ApiError && err.status === 409) {
       toast.error(t('settings.client.presets.nameTaken'));
     } else {
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     }
   };
 

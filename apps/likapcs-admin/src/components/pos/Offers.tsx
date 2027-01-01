@@ -23,7 +23,7 @@ import {
   type StationSummary,
 } from '@likapcs/shared';
 import { useI18n } from '../../i18n';
-import { api, ApiError } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useEnterSubmits } from '../../lib/enter-submit';
 import { useFormat } from '../../lib/format';
 import { useAuth } from '../../state/auth';
@@ -32,6 +32,7 @@ import { useToast } from '../../state/toast';
 import { TenderPanel, useTender } from '../payments/TenderPanel';
 import { Button, Dialog, Kbd, Loading } from '../ui/primitives';
 import { SaleDoneDialog } from './SaleDoneDialog';
+import { toastApiError } from '../../lib/toast-error';
 
 export const OFFERS_KEY = ['offers'] as const;
 
@@ -178,7 +179,7 @@ export function OfferSellDialog({
     },
     onError: (err) => {
       if (picked && shiftGuard.handle(err, () => sell.mutate(picked))) return;
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     },
   });
   const ready = !!picked && picked.available && tender.covered && !sell.isPending;

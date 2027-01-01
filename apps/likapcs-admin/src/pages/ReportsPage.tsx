@@ -37,6 +37,7 @@ import {
   Select,
   StatTile,
 } from '../components/ui/primitives';
+import { toastApiError } from '../lib/toast-error';
 
 type Preset = RangePreset;
 /** The two halves of Reports: the sales picture, or profit & spending (0.21.0). */
@@ -102,7 +103,7 @@ export function ReportsPage() {
     try {
       await downloadCsv(exportKind, range.from, range.to);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     } finally {
       setExporting(false);
     }

@@ -31,6 +31,7 @@ import {
   Switch,
   Tabs,
 } from '../components/ui/primitives';
+import { toastApiError } from '../lib/toast-error';
 
 const PAGE_SIZE = 25;
 type RoleKey = `employees.roleNames.${RoleCode}`;
@@ -137,7 +138,7 @@ export function EmployeesPage() {
       invalidateUsers();
       setToggling(null);
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   return (
@@ -662,7 +663,7 @@ function RolesMatrix({ roles, loading }: { roles: RoleSummary[] | undefined; loa
         }),
       );
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
     onSettled: (_data, _err, vars) =>
       setPending((p) => {
         const next = { ...p };

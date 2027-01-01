@@ -7,11 +7,12 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Image as ImageIcon } from 'lucide-react';
 import type { BulkWallpaperResult, StationSummary, WallpaperKind } from '@likapcs/shared';
-import { ApiError, apiUpload } from '../../lib/api';
+import { apiUpload } from '../../lib/api';
 import { prepareProductImage } from '../../lib/images';
 import { useI18n } from '../../i18n';
 import { useToast } from '../../state/toast';
 import { Button, Dialog, Kbd } from '../ui/primitives';
+import { toastApiError } from '../../lib/toast-error';
 
 type Scope = 'selected' | 'all';
 
@@ -54,7 +55,7 @@ export function BulkWallpaperDialog({
       onDone(result);
     },
     onError: (err) => {
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     },
   });
 

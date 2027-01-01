@@ -22,6 +22,7 @@ import { useI18n } from '../i18n';
 import { useAuth } from './auth';
 import { useToast } from './toast';
 import { Alert, Button, Dialog, Field, Input } from '../components/ui/primitives';
+import { toastApiError } from '../lib/toast-error';
 
 export const SHIFT_REQUIRED = 'SHIFT_REQUIRED';
 
@@ -80,7 +81,7 @@ export function ShiftGuardProvider({ children }: { children: ReactNode }) {
       afterOpen.current = undefined;
       next?.();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   const value = useMemo<ShiftGuardValue>(

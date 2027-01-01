@@ -28,7 +28,7 @@ import {
   type DebtsOverview,
   type Paginated,
 } from '@likapcs/shared';
-import { api, ApiError } from '../lib/api';
+import { api } from '../lib/api';
 import { useFormat } from '../lib/format';
 import { useI18n } from '../i18n';
 import { useAuth } from '../state/auth';
@@ -51,6 +51,7 @@ import {
   StatTile,
   Textarea,
 } from '../components/ui/primitives';
+import { toastApiError } from '../lib/toast-error';
 
 const PAGE_SIZE = 50;
 type Filter = (typeof DEBT_LIST_FILTERS)[number];
@@ -434,7 +435,7 @@ function DebtDetailDialog({
       setMode('view');
       refresh();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   const writeOff = useMutation({
     mutationFn: () =>
@@ -444,7 +445,7 @@ function DebtDetailDialog({
       setMode('view');
       refresh();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   return (

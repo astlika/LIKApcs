@@ -51,6 +51,7 @@ import {
   Switch,
   Textarea,
 } from '../ui/primitives';
+import { toastApiError } from '../../lib/toast-error';
 
 const PACKAGES_KEY = ['internet-access', 'packages'] as const;
 const CODES_PAGE = 100;
@@ -197,7 +198,7 @@ export function InternetAccessLoadDialog({
         setNameError(t('internet.nameTaken'));
         return;
       }
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     },
   });
 
@@ -519,7 +520,7 @@ export function InternetAccessCodesDialog({
       void queryClient.invalidateQueries({ queryKey: ['internet-access'] });
       toast.success(result.productIds.length ? t('internet.barSaved') : t('internet.barAuto'));
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   const setOnBar = (on: boolean) => {
     if (on && onBar.length >= INTERNET_BAR_MAX) {
@@ -819,7 +820,7 @@ function RemoveCodesDialog({
       onRemoved();
     },
     onError: (err) => {
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
       void queryClient.invalidateQueries({ queryKey: ['internet-access'] });
     },
   });

@@ -29,6 +29,7 @@ import { ProductThumb } from '../catalog/ProductImageField';
 import { SaleDoneDialog } from '../pos/SaleDoneDialog';
 import { TenderPanel, useTender } from '../payments/TenderPanel';
 import { Alert, Badge, Button, Dialog, Field, Input, Kbd, Loading } from '../ui/primitives';
+import { toastApiError } from '../../lib/toast-error';
 
 export const PENDING_ORDERS_KEY = ['orders', 'pending'] as const;
 
@@ -193,7 +194,7 @@ export function AcceptOrderDialog({
       else finish(result);
     },
     onError: (err) => {
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
       if (err instanceof ApiError && err.status === 409) {
         invalidateOrders(queryClient);
         onClose();
@@ -447,7 +448,7 @@ export function PrepareOrderDialog({
       toast.success(t('orders.prepare.done', { number: order.number }));
       onClose(result);
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   const confirmLine = (id: number) =>
@@ -677,7 +678,7 @@ export function RejectOrderDialog({
       onClose();
     },
     onError: (err) => {
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
       if (err instanceof ApiError && err.status === 409) {
         invalidateOrders(queryClient);
         onClose();

@@ -23,6 +23,7 @@ import { CustomerPicker } from '../customers/CustomerPicker';
 import { StatementPanel } from '../customers/CustomerAccount';
 import { Alert, Button, Dialog, Kbd, Loading } from '../ui/primitives';
 import { PayBillItems } from './PaySessionsDialog';
+import { toastApiError } from '../../lib/toast-error';
 
 export interface SessionCustomerTarget {
   sessionId: string;
@@ -84,7 +85,7 @@ export function SessionCustomerDialog({
       else toast.success(t('sessionCustomer.cleared', { n: targets.length }));
       onDone();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   const typed = name.trim();

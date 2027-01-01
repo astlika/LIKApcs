@@ -115,6 +115,7 @@ import {
   Switch,
   Textarea,
 } from '../components/ui/primitives';
+import { toastApiError } from '../lib/toast-error';
 
 const STATUS_TONE: Record<
   StationStatus,
@@ -244,7 +245,7 @@ export function StationsPage() {
     mutationFn: () => api<ClientUpdatePushResponse>('/devices/update-outdated', { method: 'POST' }),
     onSuccess: (r) =>
       toast.success(t('stations.updateClientsDone', { sent: r.sent, n: r.outdated })),
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   // Wake-on-LAN for every offline PC with a MAC on record (one server call, one toast).
   const wakeableCount = useMemo(
@@ -268,7 +269,7 @@ export function StationsPage() {
           }),
         );
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   const [confirmWakeAll, setConfirmWakeAll] = useState(false);
@@ -399,7 +400,7 @@ export function StationsPage() {
           void queryClient.invalidateQueries({ queryKey: ['stations'] });
         }
       } catch (err) {
-        toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+        toastApiError(toast, err, t);
       }
       if (free.length > 0) {
         setReservationsOpen(false);
@@ -1630,7 +1631,7 @@ function PendingDevicesPanel({
       toast.success(t('stations.approvedToast', { code: station?.code ?? '' }));
       onChanged();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   const reject = useMutation({
     mutationFn: (deviceId: string) => api<void>(`/devices/${deviceId}/reject`, { method: 'POST' }),
@@ -1638,7 +1639,7 @@ function PendingDevicesPanel({
       toast.success(t('stations.rejected'));
       onChanged();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   return (
@@ -1983,7 +1984,7 @@ function StationDetailDialog({
       void logs.refetch();
       setConfirm(null);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     } finally {
       setBusy(false);
     }
@@ -2515,7 +2516,7 @@ function DeviceCommands({
       setText('');
       onDone();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   // End Task (0.17.0): the last run on this PC, kept by the server until the next session

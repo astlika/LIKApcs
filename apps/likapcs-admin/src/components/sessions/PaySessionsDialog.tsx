@@ -20,7 +20,7 @@ import {
   type PaySessionsResponse,
 } from '@likapcs/shared';
 import { useI18n } from '../../i18n';
-import { api, ApiError } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useEnterSubmits } from '../../lib/enter-submit';
 import { useFormat } from '../../lib/format';
 import { useAuth } from '../../state/auth';
@@ -31,6 +31,7 @@ import { TenderPanel, useTender } from '../payments/TenderPanel';
 import { Alert, Button, Dialog, Field, Input, Kbd, Loading, Switch } from '../ui/primitives';
 import { BillList } from './SessionBillItems';
 import type { SessionPaid } from './SessionPaidDialog';
+import { toastApiError } from '../../lib/toast-error';
 
 /**
  * The products of one PC's bill under its head, one per line, each with the time it was put on
@@ -168,7 +169,7 @@ export function PaySessionsDialog({
     },
     onError: (err) => {
       if (shiftGuard.handle(err, () => pay.mutate())) return;
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
       // What is owed may have changed under the window (another desk, a session that ended).
       void quote.refetch();
     },

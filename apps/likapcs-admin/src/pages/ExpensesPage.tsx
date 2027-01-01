@@ -17,7 +17,7 @@ import {
   type StockPurchaseListResponse,
   type SupplierSummary,
 } from '@likapcs/shared';
-import { api, ApiError, apiDownload, fieldError } from '../lib/api';
+import { api, apiDownload, fieldError } from '../lib/api';
 import { useFormat } from '../lib/format';
 import { usePaymentMethods } from '../lib/payment-methods';
 import { useI18n } from '../i18n';
@@ -40,6 +40,7 @@ import {
   Switch,
   Textarea,
 } from '../components/ui/primitives';
+import { toastApiError } from '../lib/toast-error';
 
 const PAGE_SIZE = 50;
 
@@ -334,7 +335,7 @@ function StockPurchasesPanel() {
         'likapcs-stock-purchases.csv',
       );
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     }
   };
 
@@ -495,7 +496,7 @@ function ExpenseDialog({
     },
     onError: (err) => {
       if (shiftGuard.handle(err, () => mutation.mutate())) return;
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     },
   });
   const err = mutation.error;
@@ -638,7 +639,7 @@ function VoidDialog({ expense, onClose }: { expense: ExpenseSummary; onClose: ()
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       onClose();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   return (
     <Dialog
@@ -709,7 +710,7 @@ function CategoriesDialog({ onClose }: { onClose: () => void }) {
       setForm({ code: '', nameEn: '', nameSq: '' });
       void queryClient.invalidateQueries({ queryKey: ['expenses', 'categories'] });
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   const valid = /^[a-z0-9_]{2,40}$/.test(form.code.trim().toLowerCase()) && form.nameEn.trim();
   return (

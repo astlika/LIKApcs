@@ -17,7 +17,7 @@ import {
   type SalesListResponse,
   type InvoiceData,
 } from '@likapcs/shared';
-import { api, ApiError } from '../lib/api';
+import { api } from '../lib/api';
 import { useOpenParam } from '../lib/open-param';
 import { useFormat } from '../lib/format';
 import { usePaymentMethods } from '../lib/payment-methods';
@@ -42,6 +42,7 @@ import {
   StatTile,
   Switch,
 } from '../components/ui/primitives';
+import { toastApiError } from '../lib/toast-error';
 
 const PAGE_SIZE = 50;
 const qty = (milli: number) =>
@@ -347,12 +348,12 @@ export function SaleDetailDialog({
   const openInvoice = useMutation({
     mutationFn: (id: string) => api<InvoiceData>(`/invoices/${id}/document`),
     onSuccess: (data) => setInvoiceDoc(data),
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   const reprint = useMutation({
     mutationFn: () => api<ReceiptData>(`/sales/${saleId}/receipt`, { query: { reprint: true } }),
     onSuccess: (data) => setReceipt(data),
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   // 0.27.0: a sale with PC time can have its bill price changed (pos.adjust_paid).
   const link = useQuery({
@@ -673,7 +674,7 @@ function RefundDialog({ sale, onClose }: { sale: SaleDetail; onClose: () => void
       void queryClient.invalidateQueries({ queryKey: ['cash'] });
       onClose();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   return (

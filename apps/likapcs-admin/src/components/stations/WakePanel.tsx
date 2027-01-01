@@ -14,11 +14,12 @@ import {
   type StationWakeResponse,
   type WakeIssue,
 } from '@likapcs/shared';
-import { api, ApiError } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useI18n } from '../../i18n';
 import { useAuth } from '../../state/auth';
 import { useToast } from '../../state/toast';
 import { Badge, Button } from '../ui/primitives';
+import { toastApiError } from '../../lib/toast-error';
 
 export function WakePanel({
   station,
@@ -49,7 +50,7 @@ export function WakePanel({
         );
       onChanged();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   const configure = useMutation({
     mutationFn: () =>
@@ -62,7 +63,7 @@ export function WakePanel({
       else toast.error(t('stations.commandFailed', { error: r.error ?? '' }));
       onChanged();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   if (!device) return null;

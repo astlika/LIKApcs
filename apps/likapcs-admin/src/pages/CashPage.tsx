@@ -19,7 +19,7 @@ import {
   type CashStatusResponse,
   type Paginated,
 } from '@likapcs/shared';
-import { api, ApiError } from '../lib/api';
+import { api } from '../lib/api';
 import { useFormat } from '../lib/format';
 import { useI18n } from '../i18n';
 import { useAuth } from '../state/auth';
@@ -44,6 +44,7 @@ import {
   StatTile,
   Textarea,
 } from '../components/ui/primitives';
+import { toastApiError } from '../lib/toast-error';
 
 const PAGE_SIZE = 25;
 
@@ -601,7 +602,7 @@ function MovementDialog({
       toast.success(type === 'deposit' ? t('cash.depositDone') : t('cash.withdrawalDone'));
       onDone();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   return (
     <Dialog
@@ -707,7 +708,7 @@ function CloseShiftDialog({
         body: { countedCashCents: cents, notes: notes.trim() || undefined },
       }),
     onSuccess: onDone,
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   return (
     <Dialog

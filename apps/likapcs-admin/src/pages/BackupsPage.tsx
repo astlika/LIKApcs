@@ -56,6 +56,7 @@ import {
   PageHeader,
   StatTile,
 } from '../components/ui/primitives';
+import { toastApiError } from '../lib/toast-error';
 
 /** Server errors that mean "this encrypted archive needs its backup password" (0.26.0). */
 const ARCHIVE_PASSWORD_CODES = ['ARCHIVE_PASSWORD_REQUIRED', 'ARCHIVE_PASSWORD_WRONG'];
@@ -97,7 +98,7 @@ export function BackupsPage() {
   });
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['backups'] });
   const onError = (err: unknown) =>
-    toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+    toastApiError(toast, err, t);
 
   const create = useMutation({
     mutationFn: () => api<BackupSummary>('/backups', { method: 'POST', body: {} }),
@@ -474,7 +475,7 @@ function ServerCard({ canManage }: { canManage: boolean }) {
       setDraft('');
       toast.success(t('backups.netSaved'));
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   if (!canManage) return null;
@@ -566,13 +567,25 @@ function ServerCard({ canManage }: { canManage: boolean }) {
                   <td className="num">{endpoint.address}</td>
                   <td className="num">
                     {endpoint.api}{' '}
-                    <Button size="sm" variant="ghost" onClick={() => void copy(endpoint.api)}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void copy(endpoint.api)}
+                      title={t('backups.netCopy')}
+                      aria-label={t('backups.netCopy')}
+                    >
                       <Copy size={12} />
                     </Button>
                   </td>
                   <td className="num">
                     {endpoint.phone}{' '}
-                    <Button size="sm" variant="ghost" onClick={() => void copy(endpoint.phone)}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void copy(endpoint.phone)}
+                      title={t('backups.netCopy')}
+                      aria-label={t('backups.netCopy')}
+                    >
                       <Copy size={12} />
                     </Button>
                   </td>
@@ -655,7 +668,7 @@ function ProtectionCard({ canManage }: { canManage: boolean }) {
       toast.success(t('backups.extSaved'));
       void queryClient.invalidateQueries({ queryKey: ['settings'] });
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   return (
@@ -747,7 +760,7 @@ function EncryptionDialog({ onClose }: { onClose: () => void }) {
         toast.error(t('backups.wrongPassword'));
         return;
       }
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     },
   });
   const valid = archivePassword.length >= 8 && password.length > 0;
@@ -942,7 +955,7 @@ function TransferExportDialog({ onClose }: { onClose: () => void }) {
         toast.error(t('backups.wrongPassword'));
         return;
       }
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     },
   });
   return (

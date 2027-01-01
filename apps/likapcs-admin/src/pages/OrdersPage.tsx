@@ -53,10 +53,11 @@ import {
   Tabs,
 } from '../components/ui/primitives';
 import { useI18n } from '../i18n';
-import { api, ApiError, fileUrl } from '../lib/api';
+import { api, fileUrl } from '../lib/api';
 import { useFormat } from '../lib/format';
 import { useAuth } from '../state/auth';
 import { useToast } from '../state/toast';
+import { toastApiError } from '../lib/toast-error';
 
 type Tab = 'open' | 'history' | 'menu';
 const TABS: Tab[] = ['open', 'history', 'menu'];
@@ -405,7 +406,7 @@ function MenuEditor() {
       setPicked(data.items.map((p) => p.id));
       toast.success(t('orders.menuSaved'));
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   const toggle = (id: string) =>

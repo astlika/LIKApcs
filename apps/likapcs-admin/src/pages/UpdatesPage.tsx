@@ -38,11 +38,12 @@ import {
   WebLink,
 } from '../components/ui/primitives';
 import { useI18n } from '../i18n';
-import { api, ApiError } from '../lib/api';
+import { api } from '../lib/api';
 import { useFormat } from '../lib/format';
 import { GITHUB_RELEASES_URL } from '../lib/updater';
 import { useAuth } from '../state/auth';
 import { useToast } from '../state/toast';
+import { toastApiError } from '../lib/toast-error';
 
 const ADMIN_VERSION = import.meta.env.VITE_APP_VERSION ?? '0.0.0-dev';
 const ACTIVE: UpdateStatus[] = ['pending', 'downloading', 'downloaded', 'installing'];
@@ -76,7 +77,7 @@ export function UpdatesPage() {
     refetchInterval: 15_000,
   });
   const onError = (err: unknown) =>
-    toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+    toastApiError(toast, err, t);
   const check = useMutation({
     mutationFn: () => api<UpdatesOverview>('/system/updates/check', { method: 'POST', body: {} }),
     onSuccess: (data) => {

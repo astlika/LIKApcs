@@ -9,6 +9,7 @@ import {
   DatabaseBackup,
   RefreshCw,
   KeyRound,
+  CircleHelp,
   Lock,
   LockOpen,
   Receipt,
@@ -59,6 +60,7 @@ import { useUpdates } from '../../state/updates';
 import { Badge, Button, Kbd, Segmented, WebLink } from '../ui/primitives';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { CommandPalette } from './CommandPalette';
+import { ShortcutsOverlay } from './ShortcutsOverlay';
 import { LIKA_WEBSITE_URL } from '../../lib/desktop';
 import { RequestsBell } from '../requests/requests';
 import { AwaitingBillSignal } from '../sessions/AwaitingPayment';
@@ -90,6 +92,14 @@ export function useTheme() {
   return { theme, setTheme };
 }
 
+/** True while the user is typing in a field — global single-key shortcuts stay out of the way. */
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
+
 export function AppShell() {
   const { t, language, setLanguage } = useI18n();
   const { user, can, logout } = useAuth();
@@ -106,6 +116,7 @@ export function AppShell() {
   const narrow = useNarrow(760);
   const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const live = useAdminSocket(Boolean(user));
@@ -184,6 +195,9 @@ export function AppShell() {
       } else if (e.key === 'F9' && !e.ctrlKey && !e.altKey && !e.metaKey && canSwitch) {
         e.preventDefault();
         navigate(switchTarget);
+      } else if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e.target)) {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
       }
     };
     document.addEventListener('keydown', onKey);
@@ -608,6 +622,17 @@ export function AppShell() {
                   role="menuitem"
                   onClick={() => {
                     setMenuOpen(false);
+                    setShortcutsOpen(true);
+                  }}
+                >
+                  <CircleHelp size={16} /> {t('shortcuts.title')}
+                </button>
+                <button
+                  type="button"
+                  className="menu__item"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
                     setPasswordOpen(true);
                   }}
                 >
@@ -631,6 +656,7 @@ export function AppShell() {
       </div>
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      <ShortcutsOverlay open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <ChangePasswordDialog
         open={passwordOpen || Boolean(user?.mustChangePassword)}
         forced={Boolean(user?.mustChangePassword)}

@@ -28,6 +28,7 @@ import { useFormat } from '../../lib/format';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { useToast } from '../../state/toast';
 import { Alert, Badge, Button, Checkbox, Dialog } from '../ui/primitives';
+import { toastApiError } from '../../lib/toast-error';
 
 type Step = 'file' | 'choose' | 'done';
 
@@ -94,7 +95,7 @@ export function ImportWizard({ open, onClose }: { open: boolean; onClose: () => 
         toast.success(t('imports.doneToast'));
       }
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   const status = useQuery({
     queryKey: ['imports', 'status'],

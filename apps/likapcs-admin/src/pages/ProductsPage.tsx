@@ -70,6 +70,7 @@ import {
   Switch,
   Textarea,
 } from '../components/ui/primitives';
+import { toastApiError } from '../lib/toast-error';
 
 const PAGE_SIZE = 50;
 const qty = (milli: number) =>
@@ -738,13 +739,13 @@ function ProductDialog({
       );
       invalidate();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   const removeBarcode = useMutation({
     mutationFn: (barcodeId: string) =>
       api<void>(`/products/${product!.id}/barcodes/${barcodeId}`, { method: 'DELETE' }),
     onSuccess: () => invalidate(),
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   // Barcode rows for an existing product carry server ids (needed for deletion).
   const existing = useQuery({
@@ -1271,7 +1272,7 @@ function StockAdjustDialog({ product, onClose }: { product: ProductSummary; onCl
       void queryClient.invalidateQueries({ queryKey: ['inventory'] });
       onClose();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   return (
@@ -1457,7 +1458,7 @@ function DeleteProductDialog({
       void queryClient.invalidateQueries({ queryKey: ['catalog'] });
       onClose();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   return (
     <ConfirmDialog
@@ -1513,7 +1514,7 @@ function CategoriesDialog({
       setName('');
       setEditId(null);
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   const remove = useMutation({
     mutationFn: (id: string) => api<void>(`/catalog/categories/${id}`, { method: 'DELETE' }),
@@ -1521,7 +1522,7 @@ function CategoriesDialog({
       invalidate();
       setDeleteTarget(null);
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   return (

@@ -148,6 +148,7 @@ import {
   refreshAfterOfferSale,
   useOffers,
 } from '../components/pos/Offers';
+import { toastApiError } from '../lib/toast-error';
 
 /** 0.27.4: the PCs the desk can put products on: running, paused, or ended and not yet paid. */
 async function fetchPcTargets(): Promise<PcTarget[]> {
@@ -517,7 +518,7 @@ export function PosPage() {
       latestCart.current = checked.cart;
       setCart((c) => addMemberWifi(c, product).cart);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     } finally {
       focusSearch();
     }
@@ -711,7 +712,7 @@ export function PosPage() {
       void queryClient.invalidateQueries({ queryKey: ['sales'] });
       resetCart();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   const pcTargets = useQuery({
     queryKey: ['sessions', 'pos-pc-targets'],
@@ -740,7 +741,7 @@ export function PosPage() {
         void queryClient.invalidateQueries({ queryKey: ['products'] });
         return;
       }
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     },
   });
   const voidSale = useMutation({
@@ -749,7 +750,7 @@ export function PosPage() {
       toast.success(t('pos.voided'));
       void queryClient.invalidateQueries({ queryKey: ['sales'] });
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   // 0.18.0: the grid can hide sold-out products (Settings → POS); a barcode scan still adds one
@@ -1713,7 +1714,7 @@ function StaffPurchaseDialog({
       toast.success(t('pos.staffRecorded'));
       onCompleted();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   const submit = () => {
     if (!complete.isPending) complete.mutate();

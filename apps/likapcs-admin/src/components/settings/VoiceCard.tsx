@@ -28,6 +28,7 @@ import { api, ApiError, apiUpload, fileUrl } from '../../lib/api';
 import { useI18n } from '../../i18n';
 import { useToast } from '../../state/toast';
 import { Badge, Button, Card, Field, Segmented, Switch } from '../ui/primitives';
+import { toastApiError } from '../../lib/toast-error';
 
 interface Props {
   /** The settings as the page shows them (saved values with the unsaved changes on top). */
@@ -197,7 +198,7 @@ export function VoiceCard({ current, set, readOnly }: Props) {
       if (err instanceof ApiError && err.status === 413) toast.error(t('settings.voice.tooLarge'));
       else if (code === 'VOICE_FORMAT' || code === 'VOICE_EMPTY')
         toast.error(t('settings.voice.notAudio'));
-      else toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      else toastApiError(toast, err, t);
     } finally {
       setBusy(null);
     }
@@ -212,7 +213,7 @@ export function VoiceCard({ current, set, readOnly }: Props) {
       applyCustom(res.custom);
       toast.success(t('settings.voice.removed'));
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     } finally {
       setBusy(null);
     }

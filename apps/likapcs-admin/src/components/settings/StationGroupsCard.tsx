@@ -8,11 +8,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Crown, Gamepad2, Lock, Plus, Star, Tag, Trash2 } from 'lucide-react';
 import type { StationGroupIcon, StationGroupSummary } from '@likapcs/shared';
 import { STATION_GROUP_ICONS, PERMISSIONS } from '@likapcs/shared';
-import { api, ApiError } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useI18n } from '../../i18n';
 import { useAuth } from '../../state/auth';
 import { useToast } from '../../state/toast';
 import { Button, Card, Field, Input, Select } from '../ui/primitives';
+import { toastApiError } from '../../lib/toast-error';
 
 const GROUP_ICONS: Record<StationGroupIcon, typeof Tag> = {
   tag: Tag,
@@ -79,14 +80,14 @@ export function StationGroupsCard() {
       toast.success(t('settings.stationGroups.created'));
       invalidate();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   const update = useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: Partial<StationGroupSummary> }) =>
       api<StationGroupSummary>(`/station-groups/${id}`, { method: 'PATCH', body: patch }),
     onSuccess: invalidate,
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   const remove = useMutation({
@@ -96,7 +97,7 @@ export function StationGroupsCard() {
       toast.success(t('settings.stationGroups.deleted'));
       invalidate();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   return (

@@ -102,6 +102,7 @@ import {
 } from '../sessions/SessionPanel';
 import { OfferSellDialog, useOffers } from '../pos/Offers';
 import { Button, ConfirmDialog, Dialog, Field, Input, Kbd, Loading } from '../ui/primitives';
+import { toastApiError } from '../../lib/toast-error';
 
 export type StationActionId =
   | 'start'
@@ -243,7 +244,7 @@ export function useStationActions(
       setFlow(null);
       refresh();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   const sessionAct = useMutation({
@@ -290,7 +291,7 @@ export function useStationActions(
     },
     onError: (err, variables) => {
       if (shiftGuard.handle(err, () => sessionAct.mutate(variables))) return;
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     },
   });
   const command = useMutation({
@@ -311,7 +312,7 @@ export function useStationActions(
       setFlow(null);
       onChanged();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   // Wake-on-LAN: the server sends the magic packet; one toast per outcome.
   const issueText = useCallback(
@@ -330,7 +331,7 @@ export function useStationActions(
         );
       onChanged();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   const wakeMany = useMutation({
     mutationFn: async (): Promise<BulkOutcome[]> =>
@@ -1726,7 +1727,7 @@ function QuickStartBody({
         return;
       }
       if (shiftGuard.handle(err, () => start.mutate(vars))) return;
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     },
   });
   // Several PCs with PC time from the till (0.20.9). 0.33.4: the plan above says which PC takes
@@ -1793,7 +1794,7 @@ function QuickStartBody({
         else start.mutate({ body });
       } else setPending({ body, label, totalCents: sum, bills, customerId });
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     } finally {
       setQuoting(false);
     }
@@ -1822,7 +1823,7 @@ function QuickStartBody({
       })
       .catch((err) => {
         if (stale) return;
-        toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+        toastApiError(toast, err, t);
         setPending(null);
       })
       .finally(() => {

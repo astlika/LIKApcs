@@ -40,6 +40,7 @@ import { useToast } from '../../state/toast';
 import { useAuth } from '../../state/auth';
 import { CardDesigner } from './CardDesigner';
 import { Badge, Button, ConfirmDialog, Loading } from '../ui/primitives';
+import { toastApiError } from '../../lib/toast-error';
 
 export const MEMBERSHIP_TYPES_KEY = ['membership-types'] as const;
 
@@ -229,7 +230,7 @@ export function CustomerCardPanel({
       setRenewing(false);
       void queryClient.invalidateQueries({ queryKey: ['customers'] });
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   const save = async () => {
     setSaving(true);

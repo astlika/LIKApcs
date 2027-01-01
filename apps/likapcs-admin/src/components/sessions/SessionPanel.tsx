@@ -78,6 +78,7 @@ import {
   Segmented,
   Textarea,
 } from '../ui/primitives';
+import { toastApiError } from '../../lib/toast-error';
 
 const QUICK_MINUTES = [30, 60, 90, 120, 180];
 
@@ -120,7 +121,7 @@ export function useSessionCustomer(session: SessionSummary | null) {
           queryClient.invalidateQueries({ queryKey }),
         ),
       ),
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   const { mutate: attachNow } = attach;
   const setCustomer = useCallback(
@@ -420,7 +421,7 @@ function StartSessionForm({
     },
     onError: (err) => {
       if (shiftGuard.handle(err, () => start.mutate())) return;
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     },
   });
 
@@ -695,7 +696,7 @@ function ActiveSession({
     },
     onError: (err, variables) => {
       if (shiftGuard.handle(err, () => act.mutate(variables))) return;
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     },
   });
 

@@ -9,11 +9,12 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, X } from 'lucide-react';
 import { parseMoneyInput, type ProductAddonSummary, type ProductSummary } from '@likapcs/shared';
-import { api, ApiError } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useFormat } from '../../lib/format';
 import { useI18n } from '../../i18n';
 import { useToast } from '../../state/toast';
 import { Button, Field, Input } from '../ui/primitives';
+import { toastApiError } from '../../lib/toast-error';
 
 interface Draft {
   name: string;
@@ -55,7 +56,7 @@ export function ProductExtrasEditor({
       void queryClient.invalidateQueries({ queryKey: ['products'] });
       void queryClient.invalidateQueries({ queryKey: ['catalog'] });
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   const onSave = () => {

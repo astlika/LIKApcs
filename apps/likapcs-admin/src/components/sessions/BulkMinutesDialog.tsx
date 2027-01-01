@@ -19,7 +19,7 @@ import {
   type SessionQuoteResponse,
   type StationSummary,
 } from '@likapcs/shared';
-import { api, ApiError } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useEnterSubmits } from '../../lib/enter-submit';
 import { useFormat } from '../../lib/format';
 import { useI18n } from '../../i18n';
@@ -28,6 +28,7 @@ import { useToast } from '../../state/toast';
 import { Button, Dialog, Field, Input, Kbd } from '../ui/primitives';
 import { bulkEligibility } from '../../lib/bulk-eligibility';
 import { TenderPanel, useTender } from '../payments/TenderPanel';
+import { toastApiError } from '../../lib/toast-error';
 
 function BulkPreview({ stations }: { stations: StationSummary[] }) {
   const { t } = useI18n();
@@ -138,7 +139,7 @@ export function BulkMinutesDialog({
     },
     onError: (err) => {
       setPending(false);
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     },
   });
 

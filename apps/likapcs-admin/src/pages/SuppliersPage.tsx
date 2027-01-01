@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus, Truck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PERMISSIONS, type SupplierSummary } from '@likapcs/shared';
-import { api, ApiError, fieldError } from '../lib/api';
+import { api, fieldError } from '../lib/api';
 import { useFormat } from '../lib/format';
 import { useI18n } from '../i18n';
 import { useAuth } from '../state/auth';
@@ -25,6 +25,7 @@ import {
   Switch,
   Textarea,
 } from '../components/ui/primitives';
+import { toastApiError } from '../lib/toast-error';
 
 export function SuppliersPage() {
   const { t } = useI18n();
@@ -53,7 +54,7 @@ export function SuppliersPage() {
       void queryClient.invalidateQueries({ queryKey: ['suppliers'] });
       setDeactivating(null);
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   return (
@@ -224,7 +225,7 @@ function SupplierDialog({
       void queryClient.invalidateQueries({ queryKey: ['suppliers'] });
       onClose();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   const err = mutation.error;
   const text = (key: keyof SupplierForm, label: string, extra?: { mono?: boolean }) => (

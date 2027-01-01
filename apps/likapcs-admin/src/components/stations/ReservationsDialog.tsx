@@ -19,6 +19,7 @@ import { useI18n } from '../../i18n';
 import { useToast } from '../../state/toast';
 import { Alert, Button, ConfirmDialog, Dialog } from '../ui/primitives';
 import { CustomerPicker } from '../customers/CustomerPicker';
+import { toastApiError } from '../../lib/toast-error';
 
 const TOLERANCE_KEY = 'reservations.tolerance_minutes';
 const REMINDER_KEY = 'reservations.reminder_minutes';
@@ -101,7 +102,7 @@ export function ReservationsDialog({
       toast.success(t('reservations.remindSaved'));
       void queryClient.invalidateQueries({ queryKey: ['settings'] });
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   const saveTolerance = useMutation({
@@ -111,7 +112,7 @@ export function ReservationsDialog({
       toast.success(t('reservations.toleranceSaved'));
       void queryClient.invalidateQueries({ queryKey: ['settings'] });
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   // ─── Step 1: when ───────────────────────────────────────────
@@ -278,7 +279,7 @@ export function ReservationsDialog({
       void queryClient.invalidateQueries({ queryKey: ['reservations'] });
       void queryClient.invalidateQueries({ queryKey: ['stations'] });
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
   const changeTolerance = useMutation({
     mutationFn: ({ id, minutes }: { id: string; minutes: number }) =>
@@ -288,7 +289,7 @@ export function ReservationsDialog({
       void queryClient.invalidateQueries({ queryKey: ['reservations'] });
       void queryClient.invalidateQueries({ queryKey: ['stations'] });
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric')),
+    onError: (err) => toastApiError(toast, err, t),
   });
 
   const groups = useMemo(() => groupByStart(items, fmt.timeZone), [items, fmt.timeZone]);

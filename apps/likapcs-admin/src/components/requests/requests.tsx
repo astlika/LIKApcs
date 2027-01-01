@@ -42,6 +42,7 @@ import { useI18n } from '../../i18n';
 import { useAuth } from '../../state/auth';
 import { useToast } from '../../state/toast';
 import { Badge, Button, Dialog, Field, Input, Kbd } from '../ui/primitives';
+import { toastApiError } from '../../lib/toast-error';
 
 export const PENDING_REQUESTS_KEY = ['session-requests', 'pending'] as const;
 
@@ -134,7 +135,7 @@ export function RejectRequestDialog({
       onClose();
     },
     onError: (err) => {
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
       if (err instanceof ApiError && err.status === 409) {
         void queryClient.invalidateQueries({ queryKey: ['session-requests'] });
         onClose();

@@ -31,6 +31,7 @@ import { useToast } from '../../state/toast';
 import { OFFERS_KEY, offerContents, useOffers } from '../pos/Offers';
 import { Badge, Button, ConfirmDialog, Dialog, Field, Input, Kbd, Switch } from '../ui/primitives';
 import { ProductPicker } from './ProductPicker';
+import { toastApiError } from '../../lib/toast-error';
 
 const MINUTE_PRESETS = [30, 60, 90, 120];
 
@@ -419,7 +420,7 @@ export function OffersCard({
   const [deleting, setDeleting] = useState<OfferSummary | null>(null);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: [...OFFERS_KEY] });
   const failed = (err: unknown) =>
-    toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+    toastApiError(toast, err, t);
 
   const setActive = useMutation({
     mutationFn: (v: { id: string; isActive: boolean }) =>

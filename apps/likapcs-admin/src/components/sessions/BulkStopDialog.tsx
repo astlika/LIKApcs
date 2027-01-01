@@ -6,10 +6,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Square } from 'lucide-react';
 import type { BulkEndSessionsResult, StationSummary } from '@likapcs/shared';
-import { api, ApiError } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useI18n } from '../../i18n';
 import { useToast } from '../../state/toast';
 import { Button, Dialog, Kbd } from '../ui/primitives';
+import { toastApiError } from '../../lib/toast-error';
 
 export function BulkStopDialog({
   stations,
@@ -41,7 +42,7 @@ export function BulkStopDialog({
       onDone(result);
     },
     onError: (err) => {
-      toast.error(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+      toastApiError(toast, err, t);
     },
   });
 
