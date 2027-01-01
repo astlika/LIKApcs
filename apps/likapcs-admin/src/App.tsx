@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ShieldOff } from 'lucide-react';
@@ -9,36 +9,67 @@ import { useAuth } from './state/auth';
 import { useI18n } from './i18n';
 import { Card, EmptyState, Loading } from './components/ui/primitives';
 import { AppShell } from './components/layout/AppShell';
-import { LivePage } from './pages/LivePage';
 import { ServerGate } from './components/ServerGate';
 import { LoginPage } from './pages/LoginPage';
 import { SetupPage } from './pages/SetupPage';
 import { DashboardPage } from './pages/DashboardPage';
-import { StationsPage } from './pages/StationsPage';
-import { RemotePage } from './pages/RemotePage';
-import { PricingPage } from './pages/PricingPage';
-import { EmployeesPage } from './pages/EmployeesPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { AuditLogPage } from './pages/AuditLogPage';
-import { PosPage } from './pages/PosPage';
-import { SalesPage } from './pages/SalesPage';
-import { ProductsPage } from './pages/ProductsPage';
-import { AdsPage } from './pages/AdsPage';
-import { OrdersPage } from './pages/OrdersPage';
-import { CashPage } from './pages/CashPage';
-import { ExpensesPage } from './pages/ExpensesPage';
-import { PurchasesPage } from './pages/PurchasesPage';
-import { SuppliersPage } from './pages/SuppliersPage';
-import { BackupsPage } from './pages/BackupsPage';
-import { UpdatesPage } from './pages/UpdatesPage';
-import { InvoicesPage } from './pages/InvoicesPage';
-import { CustomersPage } from './pages/CustomersPage';
-import { DebtsPage } from './pages/DebtsPage';
-import { ReportsPage } from './pages/ReportsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { ShiftGuardProvider } from './state/shift-guard';
 import { PosCartProvider } from './state/pos-cart';
 import { CustomerDisplayProvider } from './state/customer-display';
+
+// Route-level code splitting: the till mostly needs the Stations board and itself; every other
+// screen ships as its own chunk and loads on first visit instead of inflating the main bundle.
+const StationsPage = lazy(() =>
+  import('./pages/StationsPage').then((m) => ({ default: m.StationsPage })),
+);
+const RemotePage = lazy(() => import('./pages/RemotePage').then((m) => ({ default: m.RemotePage })));
+const PosPage = lazy(() => import('./pages/PosPage').then((m) => ({ default: m.PosPage })));
+const SalesPage = lazy(() => import('./pages/SalesPage').then((m) => ({ default: m.SalesPage })));
+const ProductsPage = lazy(() =>
+  import('./pages/ProductsPage').then((m) => ({ default: m.ProductsPage })),
+);
+const AdsPage = lazy(() => import('./pages/AdsPage').then((m) => ({ default: m.AdsPage })));
+const OrdersPage = lazy(() => import('./pages/OrdersPage').then((m) => ({ default: m.OrdersPage })));
+const PurchasesPage = lazy(() =>
+  import('./pages/PurchasesPage').then((m) => ({ default: m.PurchasesPage })),
+);
+const SuppliersPage = lazy(() =>
+  import('./pages/SuppliersPage').then((m) => ({ default: m.SuppliersPage })),
+);
+const CashPage = lazy(() => import('./pages/CashPage').then((m) => ({ default: m.CashPage })));
+const ExpensesPage = lazy(() =>
+  import('./pages/ExpensesPage').then((m) => ({ default: m.ExpensesPage })),
+);
+const CustomersPage = lazy(() =>
+  import('./pages/CustomersPage').then((m) => ({ default: m.CustomersPage })),
+);
+const DebtsPage = lazy(() => import('./pages/DebtsPage').then((m) => ({ default: m.DebtsPage })));
+const ReportsPage = lazy(() =>
+  import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })),
+);
+const LivePage = lazy(() => import('./pages/LivePage').then((m) => ({ default: m.LivePage })));
+const PricingPage = lazy(() =>
+  import('./pages/PricingPage').then((m) => ({ default: m.PricingPage })),
+);
+const EmployeesPage = lazy(() =>
+  import('./pages/EmployeesPage').then((m) => ({ default: m.EmployeesPage })),
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
+const AuditLogPage = lazy(() =>
+  import('./pages/AuditLogPage').then((m) => ({ default: m.AuditLogPage })),
+);
+const BackupsPage = lazy(() =>
+  import('./pages/BackupsPage').then((m) => ({ default: m.BackupsPage })),
+);
+const UpdatesPage = lazy(() =>
+  import('./pages/UpdatesPage').then((m) => ({ default: m.UpdatesPage })),
+);
+const InvoicesPage = lazy(() =>
+  import('./pages/InvoicesPage').then((m) => ({ default: m.InvoicesPage })),
+);
 
 /** Redirects anonymous visitors to /login (or /setup on a fresh server). */
 function RequireAuth({ children }: { children: JSX.Element }) {
@@ -119,7 +150,8 @@ export function App() {
 
   return (
     <ServerGate>
-      <Routes>
+      <Suspense fallback={<Loading />}>
+        <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/setup" element={<SetupPage />} />
         <Route
@@ -160,7 +192,8 @@ export function App() {
           <Route path="audit" element={<AuditLogPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
-      </Routes>
+        </Routes>
+      </Suspense>
     </ServerGate>
   );
 }
