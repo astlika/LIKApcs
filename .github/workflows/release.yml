@@ -59,9 +59,49 @@ jobs:
           grep -q "## \[$VERSION\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no entry for $VERSION"; exit 1; }
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+  test:
+    name: Tests & migration validation (PostgreSQL 17)
+    needs: verify
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: likapcs
+          POSTGRES_PASSWORD: likapcs_ci
+          POSTGRES_DB: likapcs_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U likapcs"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      LIKAPCS_TEST_DATABASE_URL: postgres://likapcs:likapcs_ci@127.0.0.1:5432/likapcs_test
+      LIKAPCS_DATABASE_URL: postgres://likapcs:likapcs_ci@127.0.0.1:5432/likapcs_test
+      LIKAPCS_LOG_LEVEL: silent
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Validate migrations (fresh database → latest, idempotent re-run)
+        run: |
+          pnpm --filter @likapcs/server migrate
+          pnpm --filter @likapcs/server migrate:status
+          pnpm --filter @likapcs/server migrate
+      - run: pnpm test
+
   server-bundle:
     name: Server bundle
-    needs: verify
+    needs: [verify, test]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -107,7 +147,7 @@ jobs:
 
   admin-windows:
     name: Admin installer (Windows x64)
-    needs: verify
+    needs: [verify, test]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -155,7 +195,7 @@ jobs:
 
   client-windows:
     name: Client installer (Windows x64)
-    needs: verify
+    needs: [verify, test]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -200,7 +240,7 @@ jobs:
 
   publish:
     name: Publish GitHub release
-    needs: [verify, server-bundle, admin-windows, client-windows]
+    needs: [verify, test, server-bundle, admin-windows, client-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

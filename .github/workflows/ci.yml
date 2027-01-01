@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, arena/ef1877b6-likapcs-pc-move]
   pull_request:
     branches: [main]
   workflow_dispatch:
