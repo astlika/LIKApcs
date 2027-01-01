@@ -802,24 +802,25 @@ export const SESSION_END_REASONS = [
 export type SessionEndReason = (typeof SESSION_END_REASONS)[number];
 
 /** Prepaid: either a package or a number of minutes priced by the current rule. */
+const sessionQuoteShape = {
+  stationId: z.string().uuid(),
+  billingMode: z.enum(BILLING_MODES),
+  packageId: z.string().uuid().optional(),
+  minutes: z
+    .number()
+    .int()
+    .min(1)
+    .max(24 * 60)
+    .optional(),
+  /**
+   * 0.42.0: who the time is for. A member pays his level's own price for an hour (never more
+   * than the price of the moment); a package costs him its own price or its minutes at his
+   * price, whichever is lower.
+   */
+  customerId: z.string().uuid().optional(),
+} as const;
 export const sessionQuoteSchema = z
-  .object({
-    stationId: z.string().uuid(),
-    billingMode: z.enum(BILLING_MODES),
-    packageId: z.string().uuid().optional(),
-    minutes: z
-      .number()
-      .int()
-      .min(1)
-      .max(24 * 60)
-      .optional(),
-    /**
-     * 0.42.0: who the time is for. A member pays his level's own price for an hour (never more
-     * than the price of the moment); a package costs him its own price or its minutes at his
-     * price, whichever is lower.
-     */
-    customerId: z.string().uuid().optional(),
-  })
+  .object(sessionQuoteShape)
   .refine((q) => q.billingMode === 'postpaid' || Boolean(q.packageId) !== Boolean(q.minutes), {
     message: 'prepaid / end-pay sessions need either a package or a number of minutes',
     path: ['minutes'],
@@ -840,8 +841,7 @@ const sessionTenders = {
   payments: z.lazy(() => z.array(salePaymentInputSchema).max(5)).optional(),
 };
 
-export const startSessionSchema = sessionQuoteSchema.innerType().extend({
-  customerId: z.string().uuid().optional(),
+export const startSessionSchema = z.object(sessionQuoteShape).extend({
   customerName: z.string().trim().max(80).optional(),
   /** 0.33.0: the name the PC shows for this session (default: the customer's name). */
   pcLabel: z.string().trim().max(60).optional(),
@@ -4560,8 +4560,7 @@ export function adDayBit(mondayBasedIndex: number): number {
  * `promoPriceCents` that must stay below the product's selling price — while the ad is active the
  * POS charges it. `custom` ads: `title` (+ `body`), picture uploaded separately.
  */
-export const adInputSchema = z
-  .object({
+export const adInputShape = {
     kind: z.enum(AD_KINDS),
     productId: uuidSchema.nullable().optional(),
     title: z.string().trim().min(1).max(80).nullable().optional(),
@@ -4609,7 +4608,9 @@ export const adInputSchema = z
     /** 0.12.0: the album the slide plays in; null = no album (plays first, with the defaults). */
     albumId: uuidSchema.nullable().optional(),
     enabled: z.boolean().default(true),
-  })
+} as const;
+export const adInputSchema = z
+  .object(adInputShape)
   .superRefine((v, ctx) => {
     if (v.kind === 'product' && !v.productId)
       ctx.addIssue({ code: 'custom', path: ['productId'], message: 'Choose a product' });
@@ -4629,8 +4630,8 @@ export const adInputSchema = z
       ctx.addIssue({ code: 'custom', path: ['timeTo'], message: 'The window is empty' });
   });
 export type AdInput = z.infer<typeof adInputSchema>;
-export const adPatchSchema = adInputSchema
-  .innerType()
+export const adPatchSchema = z
+  .object(adInputShape)
   .omit({ kind: true, productId: true })
   .partial()
   .superRefine((v, ctx) => {

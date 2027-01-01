@@ -140,7 +140,7 @@ export const clientEventSchema = z.object({
     /** 0.17.1: is the countdown widget actually visible on the PC (payload: `WidgetReportPayload`). */
     'widget_report',
   ]),
-  payload: z.record(z.unknown()).default({}),
+  payload: z.record(z.string(), z.unknown()).default({}),
 });
 
 /** What the PC reports after closing the listed programs (`client.event` `tasks_ended`). */

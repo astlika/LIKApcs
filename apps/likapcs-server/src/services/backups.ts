@@ -32,6 +32,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Readable, Transform } from 'node:stream';
+import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import zlib from 'node:zlib';
 import * as tar from 'tar';
 import { from as copyFrom, to as copyTo } from 'pg-copy-streams';
@@ -765,14 +766,15 @@ export class BackupService {
     // server keeps answering the till while a large backup is packed. (tar's built-in gzip
     // compresses on the main thread.) The bytes are counted as they go INTO the compressor, so
     // the percentage follows the real work, file by file.
-    const pack = tar.create({ cwd: tmpDir, portable: true, maxReadSize: 4 * 1024 * 1024 }, [
+    // tar v8 hands back a web ReadableStream; everything below stays the same.
+    const pack = tar.create({ cwd: tmpDir, portable: true }, [
       'manifest.json',
       'report.txt',
       'tables',
       ...(staged ? ['uploads'] : []),
-    ]);
+    ]) as unknown as ReadableStream<Uint8Array>;
     await pipeline(
-      Readable.from(pack as unknown as AsyncIterable<Buffer>),
+      Readable.fromWeb(pack as unknown as WebReadableStream<Uint8Array>),
       countBytes((n) => {
         packed += n;
         plan?.step(Math.min(1, packed / tarBytes));
@@ -2683,21 +2685,21 @@ export async function verifyArchive(
   let read = 0;
   await tar.list({
     file,
-    strict: true,
-    // Small pieces: each one is unpacked on the main thread, and the server answers in between.
-    maxReadSize: 1024 * 1024,
-    onReadEntry: (entry) => {
-      if (entry.type !== 'File') return;
+    onEntry: async (entry) => {
+      if (entry.type !== 'File' && entry.type !== 'OldFile' && entry.type !== 'ContiguousFile') return;
       const name = entry.path.replace(/^\.\//, '');
       const hash = crypto.createHash('sha256');
       let bytes = 0;
-      entry.on('data', (chunk: Buffer) => {
-        hash.update(chunk);
-        bytes += chunk.length;
-        read += chunk.length;
+      const reader = entry.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        hash.update(value);
+        bytes += value.byteLength;
+        read += value.byteLength;
         onProgress?.(Math.min(1, read / total));
-      });
-      entry.on('end', () => seen.set(name, { bytes, sha256: hash.digest('hex') }));
+      }
+      seen.set(name, { bytes, sha256: hash.digest('hex') });
     },
   });
   const fail = (what: string): never => {
@@ -2822,22 +2824,19 @@ async function unpackArchive(
 ): Promise<void> {
   const size = (await fsp.stat(file)).size || 1;
   let read = 0;
-  await new Promise<void>((resolve, reject) => {
-    const source = fs.createReadStream(file, { highWaterMark: 1024 * 1024 });
-    const unpack = tar.extract({ cwd: dir, strict: true });
-    const fail = (err: unknown) => {
-      source.destroy();
-      reject(err instanceof Error ? err : new Error(String(err)));
-    };
-    source.on('data', (chunk) => {
-      read += chunk.length;
+  await fsp.mkdir(dir, { recursive: true });
+  // Count the compressed bytes as they flow in so the bar tracks the real read.
+  const counter = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      read += chunk.byteLength;
       onProgress?.(Math.min(1, read / size));
-    });
-    source.on('error', fail);
-    unpack.on('error', fail);
-    unpack.on('close', () => resolve());
-    source.pipe(unpack as unknown as NodeJS.WritableStream);
+      controller.enqueue(chunk);
+    },
   });
+  const input = Readable.toWeb(
+    fs.createReadStream(file, { highWaterMark: 1024 * 1024 }),
+  ) as ReadableStream<Uint8Array>;
+  await tar.extract({ input: input.pipeThrough(counter), cwd: dir });
 }
 
 async function treeSize(dir: string): Promise<{ files: number; bytes: number }> {
@@ -2888,41 +2887,20 @@ export function readManifest(file: string): Promise<BackupManifest> {
 }
 
 /** Reads manifest.json from the bytes of a plain archive and stops the source. */
-export function peekManifest(source: Readable): Promise<BackupManifest> {
-  return new Promise<BackupManifest>((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let settled = false;
-    const finish = (err: Error | null, manifest?: BackupManifest): void => {
-      if (settled) return;
-      settled = true;
-      source.unpipe();
-      source.destroy();
-      if (err) reject(err);
-      else resolve(manifest!);
-    };
-    const parser = new tar.Parser({
-      strict: true,
-      onReadEntry: (entry) => {
-        const name = entry.path.replace(/^\.\//, '');
-        if (name !== 'manifest.json') {
-          entry.resume();
-          return;
-        }
-        entry.on('data', (chunk: Buffer) => chunks.push(chunk));
-        entry.on('end', () => {
-          try {
-            finish(null, parseManifest(Buffer.concat(chunks).toString('utf8')));
-          } catch (err) {
-            finish(err instanceof Error ? err : new Error(String(err)));
-          }
-        });
-      },
-    });
-    parser.on('error', (err: Error) => finish(err));
-    parser.on('end', () => finish(new Error('manifest.json not found in archive')));
-    source.on('error', (err: Error) => finish(err));
-    source.pipe(parser as unknown as NodeJS.WritableStream);
-  });
+export async function peekManifest(source: Readable): Promise<BackupManifest> {
+  try {
+    // tar v8: entries() is an async iterator; advancing past an entry discards the rest of
+    // its body, which is all we need for every entry but the manifest itself.
+    const input = Readable.toWeb(source) as ReadableStream<Uint8Array>;
+    for await (const entry of tar.entries(input)) {
+      const name = entry.path.replace(/^\.\//, '');
+      if (name !== 'manifest.json') continue;
+      return parseManifest(await entry.text());
+    }
+    throw new Error('manifest.json not found in archive');
+  } finally {
+    source.destroy();
+  }
 }
 
 interface LocalParts {

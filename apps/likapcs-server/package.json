@@ -25,13 +25,13 @@
     "@fastify/websocket": "^11.0.1",
     "@likapcs/shared": "workspace:*",
     "dotenv": "^16.4.7",
-    "fastify": "^5.2.0",
+    "fastify": "^5.12.6",
     "fastify-plugin": "^5.0.1",
     "pg": "^8.13.1",
     "pg-copy-streams": "^6",
-    "tar": "^7",
-    "ws": "^8.18.0",
-    "zod": "^3.24.1"
+    "tar": "^8.2.1",
+    "ws": "^8.23.4",
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@types/node": "^20.17.10",
@@ -42,6 +42,6 @@
     "tsup": "^8.3.5",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   }
 }
