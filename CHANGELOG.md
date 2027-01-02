@@ -1,5 +1,19 @@
 ## [Unreleased]
 
+## [0.45.0] - 2027-01-01
+
+### Added
+
+- **Keyboard shortcuts, on screen.** Press `?` anywhere in the Admin (outside text fields) to open an overlay listing every shortcut — the command palette (`Ctrl K`), `F9` Stations ↔ POS, fullscreen, dialog Enter, the stations help set and more, grouped by where they work. The overlay reuses the app's own help strings, so it cannot drift from the bindings; Albanian and English.
+- **Error toasts that tell you what to do.** Every failed request now shows the same toast in Albanian and English: for network problems, that the server did not answer — with the two checks worth making (is the main PC on? is the network connection up?); for server errors (5xx), the server's own message plus the request id (`#…`) so support can find the exact error in the server log; for expected failures (4xx), the server's message as-is (it already says what is wrong).
+
+### Changed
+
+- **Faster admin.** All countdowns (session timers, reservations, badges…) tick from one shared clock instead of one interval per timer; station tiles are memoized. `station.changed` events patch the stations board in place instead of refetching the whole board. Every route except login, setup and the dashboard is a separate chunk (first paint downloads less code); the Albanian and English dictionaries are read through flattened lookup maps.
+- **Security.** All `pnpm audit` findings were resolved — 74 → 0, including the 2 critical ones: zod 3 → 4, tar 7 → 8, transitive-dependency overrides, lockfile refreshed. No behavior changes.
+- **Internal cleanup.** The 5,127-line shared `dto.ts` was split into domain modules (`dto/common`, `dto/sessions`, `dto/sales`, `dto/pos`, `dto/operations`, `dto/stations`); the public import surface is unchanged (a compatibility barrel re-exports everything).
+- **CI and release gates.** The release workflow now refuses to publish unless the full test suite and migration validation pass, and CI also runs on the work branch.
+
 ### Fixed
 
 - **The stations board no longer forgets the view you picked.** The View ▼ layout (grid, list, compact, detailed) used to snap back after leaving the page (e.g. to the till) and coming back: the account preference was re-applied from a stale cache on every remount. The account copy is now refreshed when saved, and this PC seeds from it only when it has no stored choice yet.
