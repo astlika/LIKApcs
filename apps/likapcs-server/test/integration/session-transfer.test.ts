@@ -207,6 +207,8 @@ describe('session transfer (PC→PC move)', () => {
       paymentMethod: 'cash',
     });
     expect(started.status).toBe(201);
+    // Count only this move: other steps (start/end) also ask whether the PC is online.
+    isDeviceOnline.mockClear();
     isDeviceOnline.mockReturnValueOnce(false);
     const refused = await post<ApiErrorBody>(`/sessions/${started.body.session.id}/transfer`, {
       toStationId: fourth.id,
@@ -250,6 +252,14 @@ describe('session transfer (PC→PC move)', () => {
     // And the session is untouched.
     const still = await get<SessionSummary>(`/sessions/${started.body.session.id}`);
     expect(still.stationId).toBe(first.id);
+    // Free the PC for the following tests.
+    const stop = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/v1/sessions/${started.body.session.id}/end`,
+      headers: H(),
+      payload: { paymentMethod: 'cash' },
+    });
+    expect([200, 201]).toContain(stop.statusCode);
   });
 
   it('keeps a paused session paused and shifts nothing', async () => {

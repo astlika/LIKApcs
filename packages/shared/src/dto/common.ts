@@ -233,3 +233,46 @@ export const salePaymentInputSchema = z.object({
   installments: z.number().int().min(2).max(24).optional(),
 });
 export type SalePaymentInput = z.infer<typeof salePaymentInputSchema>;
+
+/**
+ * 0.45.0 — building an object PATCH from an input schema.
+ *
+ * In zod 3, `.partial()` made every field `optional`, which bypassed the fields' `.default()` —
+ * an absent key stayed absent. In zod 4 the default short-circuits first, so `parse({})` yields
+ * `{ status: 'active', isEnabled: true, … }` and a PATCH silently replaced every defaulted field
+ * (a station being re-enabled by an unrelated edit, a customer losing his discount). `patchOf`
+ * keeps the "absent stays absent" contract: it unwraps optional/nullable/default/prefault layers,
+ * remembers whether `null` was a legal value, drops the defaults and re-wraps once.
+ */
+export function patchOf<Shape extends z.ZodRawShape>(
+  schema: z.ZodObject<Shape>,
+): z.ZodType<Partial<z.output<typeof schema>>> {
+  const shape = schema.shape as unknown as Record<string, z.ZodTypeAny>;
+  const out: Record<string, z.ZodOptional<z.ZodTypeAny>> = {};
+  for (const key of Object.keys(shape)) {
+    let cur = shape[key]!;
+    let nullable = false;
+    // Peel optional / nullable / default / prefault layers; the innermost type remains.
+    for (;;) {
+      if (cur instanceof z.ZodNullable) {
+        nullable = true;
+        cur = cur.unwrap() as z.ZodTypeAny;
+        continue;
+      }
+      if (
+        cur instanceof z.ZodOptional ||
+        cur instanceof z.ZodDefault ||
+        // zod 4: `.prefault()` parses-then-defaults — also an input-side fallback, never wanted in a patch.
+        (typeof z.ZodPrefault === 'function' && cur instanceof z.ZodPrefault)
+      ) {
+        cur = cur.unwrap() as z.ZodTypeAny;
+        continue;
+      }
+      break;
+    }
+    let rebuilt = cur;
+    if (nullable) rebuilt = rebuilt.nullable();
+    out[key] = rebuilt.optional();
+  }
+  return z.object(out) as unknown as z.ZodType<Partial<z.output<typeof schema>>>;
+}

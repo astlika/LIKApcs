@@ -307,8 +307,13 @@ export class PricingService {
     }
   }
 
-  /** The group of a station (null: no group, or unknown PC). */
-  private async groupOfStation(stationId: string, db: Queryable): Promise<string | null> {
+  /**
+   * The group of a station (null: no group, or unknown PC).
+   * PC time sold at the till has no station yet — the sale calls the quote with no PC
+   * (empty id): there is no group to look up, and `''` is not a uuid.
+   */
+  private async groupOfStation(stationId: string | null | undefined, db: Queryable): Promise<string | null> {
+    if (!stationId) return null;
     const r = await db.query<{ group_id: string | null }>(
       'SELECT group_id FROM stations WHERE id = $1',
       [stationId],

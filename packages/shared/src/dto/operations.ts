@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AD_THEMES, CLIENT_ADS_CAPTIONS, CLIENT_ADS_GRIDS, CLIENT_ADS_IMAGE_FITS, CLIENT_ADS_LAYOUTS, CLIENT_ADS_STYLES } from '../settings.js';
 import { BACKUP_FILE_FORMATS, REFUND_METHODS } from './sales.js';
 import { STATION_BADGES } from './stations.js';
-import { isoDate } from './common.js';
+import { isoDate, patchOf } from './common.js';
 import { paginationQuerySchema, uuidSchema } from './common.js';
 import type { AdTheme, ClientAdsGrid } from '../settings.js';
 import type { BackupContents, BackupSummary, CustomerSummary, RestoreResult, SaleDetail, SaleStatus } from './sales.js';
@@ -688,11 +688,9 @@ export const adInputSchema = z
       ctx.addIssue({ code: 'custom', path: ['timeTo'], message: 'The window is empty' });
   });
 export type AdInput = z.infer<typeof adInputSchema>;
-export const adPatchSchema = z
-  .object(adInputShape)
-  .omit({ kind: true, productId: true })
-  .partial()
-  .superRefine((v, ctx) => {
+export const adPatchSchema = patchOf(
+  z.object(adInputShape).omit({ kind: true, productId: true }),
+).superRefine((v, ctx) => {
     // A patch may carry one of the two times only when it clears both or sets both.
     if ('timeFrom' in v !== 'timeTo' in v)
       ctx.addIssue({ code: 'custom', path: ['timeTo'], message: 'Set both times or neither' });
@@ -823,7 +821,7 @@ export const adAlbumInputSchema = z.object({
   enabled: z.boolean().default(true),
 });
 export type AdAlbumInput = z.infer<typeof adAlbumInputSchema>;
-export const adAlbumPatchSchema = adAlbumInputSchema.partial();
+export const adAlbumPatchSchema = patchOf(adAlbumInputSchema);
 export type AdAlbumPatch = z.infer<typeof adAlbumPatchSchema>;
 /** `PUT /ads/albums/order` — the given albums first, in that order; others keep following. */
 export const adAlbumReorderSchema = z.object({ ids: z.array(uuidSchema).min(1).max(100) });

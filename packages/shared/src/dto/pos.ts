@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ACCESS_CODES_MAX_PER_LOAD, ACCESS_CODE_MAX_LENGTH, ACCESS_CODE_PATTERN } from '../access-codes.js';
+import { patchOf } from './common.js';
 import type { ProductAddonSummary } from './sales.js';
 // ─── Phase 5: catalogue, inventory & POS ─────────────────────────────────────
 
@@ -33,7 +34,7 @@ export const categorySchema = z.object({
   isActive: z.boolean().default(true),
 });
 export type CategoryInput = z.infer<typeof categorySchema>;
-export const updateCategorySchema = categorySchema.partial();
+export const updateCategorySchema = patchOf(categorySchema);
 export interface CategorySummary {
   id: string;
   name: string;
@@ -92,9 +93,9 @@ export const productSchema = z.object({
   initialStockMilli: z.number().int().min(0).max(1_000_000_000).optional(),
 });
 export type ProductInput = z.infer<typeof productSchema>;
-export const updateProductSchema = productSchema
-  .omit({ barcodes: true, initialStockMilli: true })
-  .partial();
+export const updateProductSchema = patchOf(
+  productSchema.omit({ barcodes: true, initialStockMilli: true }),
+);
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;
 
 export interface ProductBarcodeSummary {

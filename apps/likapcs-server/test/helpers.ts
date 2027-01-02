@@ -28,7 +28,7 @@ export async function createTestContext(
   const app = await buildApp({
     config,
     pool,
-    logger: false,
+    logger: { level: process.env.LIKAPCS_DEBUG_LOG ?? 'error' } as never,
     sessionTicker: false,
     backupScheduler: false,
     updateCheckOnStartup: false,

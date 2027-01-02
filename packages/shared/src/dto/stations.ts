@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { paginationQuerySchema, usernameSchema, uuidSchema } from './common.js';
+import { paginationQuerySchema, patchOf, usernameSchema, uuidSchema } from './common.js';
 import type { ClientMetrics, HardwareInfo, WidgetReportPayload } from '../protocol.js';
 import type { SessionPausedBy } from './sessions.js';
 import type { StationLook } from '../client-look.js';
@@ -19,7 +19,7 @@ export const stationGroupSchema = z.object({
   sortOrder: z.number().int().min(0).max(9999).default(0),
 });
 export type StationGroupInput = z.infer<typeof stationGroupSchema>;
-export const updateStationGroupSchema = stationGroupSchema.partial();
+export const updateStationGroupSchema = patchOf(stationGroupSchema);
 export type UpdateStationGroupRequest = z.infer<typeof updateStationGroupSchema>;
 
 export interface StationGroupSummary {
@@ -60,7 +60,7 @@ export const createStationSchema = z.object({
 });
 export type CreateStationRequest = z.infer<typeof createStationSchema>;
 
-export const updateStationSchema = createStationSchema.partial();
+export const updateStationSchema = patchOf(createStationSchema);
 export type UpdateStationRequest = z.infer<typeof updateStationSchema>;
 
 /** Archive PC / delete station (0.17.0): the reason is mandatory — it goes to the audit log. */

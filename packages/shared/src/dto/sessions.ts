@@ -1,4 +1,4 @@
-import { isoDate, salePaymentInputSchema } from './common.js';
+import { isoDate, patchOf, salePaymentInputSchema } from './common.js';
 import { z } from 'zod';
 import { BILLING_MODES } from './stations.js';
 import type { BillingMode } from './stations.js';
@@ -61,7 +61,7 @@ export const pricingRuleSchema = pricingRuleObject
     },
   );
 export type PricingRuleInput = z.infer<typeof pricingRuleSchema>;
-export const updatePricingRuleSchema = pricingRuleObject.partial();
+export const updatePricingRuleSchema = patchOf(pricingRuleObject);
 export type UpdatePricingRuleInput = z.infer<typeof updatePricingRuleSchema>;
 
 export interface PricingRuleSummary {
@@ -113,7 +113,7 @@ export const gamingPackageSchema = z.object({
   sortOrder: z.number().int().min(0).max(1000).default(0),
 });
 export type GamingPackageInput = z.infer<typeof gamingPackageSchema>;
-export const updateGamingPackageSchema = gamingPackageSchema.partial();
+export const updateGamingPackageSchema = patchOf(gamingPackageSchema);
 export type UpdateGamingPackageInput = z.infer<typeof updateGamingPackageSchema>;
 
 export interface GamingPackageSummary {

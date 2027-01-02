@@ -16,8 +16,11 @@
 
 ### Fixed
 
+- **PC time sold without a PC works again.** Selling minutes at the till without choosing a PC (the cashier line, “the rule for every PC”) crashed with a 500: resolving the pricing terms looked up the PC’s group with an empty station id (`invalid input syntax for type uuid: ""`). The group lookup now only happens when there is a PC; the same sale had been broken for rules, packages and offers since 0.44.0 introduced group-aware pricing, and the release gate added in this version would have blocked publishing it.
+- **A PATCH no longer rewrites the fields you never sent.** In zod 4 `.partial()` keeps each field’s `.default()`, so every partial body parsed with defaults filled in: a station got re-enabled by an unrelated edit, a customer lost his own discount and credit limit to a status change, an offer album got switched back on by a name edit, and the ads’ “Nothing to update” guard never saw an empty body. All shared PATCH schemas now build from the fields themselves (`patchOf`), keeping zod 3 semantics: absent stays absent, explicit `null` still clears a value.
 - **The stations board no longer forgets the view you picked.** The View ▼ layout (grid, list, compact, detailed) used to snap back after leaving the page (e.g. to the till) and coming back: the account preference was re-applied from a stale cache on every remount. The account copy is now refreshed when saved, and this PC seeds from it only when it has no stored choice yet.
 - **Everything you set on the stations board now survives a restart.** The status filter, the group filter, “group by group” and showing archived PCs are stored per installation alongside the icon size, so the board opens exactly the way you left it.
+- **Integration tests are deterministic again.** The PC→PC move tests shared one database without clearing the device-online mock between assertions (and one left a session running on the shared PC), so the count assertions and the following starts failed depending on what had run before. The mock is cleared before the move is checked and the booking test frees its PC afterwards.
 
 ## [0.44.1] - 2026-12-31
 

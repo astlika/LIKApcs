@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { MEMBERSHIP_DURATION_MAX, MEMBERSHIP_DURATION_UNITS } from '../memberships.js';
 import { PAYMENT_METHODS } from './sessions.js';
-import { SALE_PAYMENT_METHODS, salePaymentInputSchema } from './common.js';
+import { SALE_PAYMENT_METHODS, patchOf, salePaymentInputSchema } from './common.js';
 import { isoDate } from './common.js';
 import { paginationQuerySchema, uuidSchema } from './common.js';
 import type { DebtStatus } from './operations.js';
@@ -822,7 +822,7 @@ export const customerSchema = z.object({
   loginEnabled: z.boolean().optional(),
 });
 export type CustomerRequest = z.infer<typeof customerSchema>;
-export const customerPatchSchema = customerSchema.partial();
+export const customerPatchSchema = patchOf(customerSchema);
 export type CustomerPatch = z.infer<typeof customerPatchSchema>;
 
 export const customerListQuerySchema = paginationQuerySchema.extend({
@@ -881,8 +881,8 @@ export const membershipTypeSchema = z
     path: ['durationCount'],
   });
 export type MembershipTypeRequest = z.infer<typeof membershipTypeSchema>;
-export const membershipTypePatchSchema = z
-  .object({
+export const membershipTypePatchSchema = patchOf(
+  z.object({
     name: z.string().trim().min(1).max(40),
     color: z.string().regex(/^#[0-9a-fA-F]{6}$/, '#rrggbb'),
     priceCents: z.number().int().min(0).max(100_000_000),
@@ -893,8 +893,8 @@ export const membershipTypePatchSchema = z
     wifiProductId: z.string().uuid().nullable(),
     isActive: z.boolean(),
     sortOrder: z.number().int().min(0).max(10_000),
-  })
-  .partial();
+  }),
+);
 export type MembershipTypePatch = z.infer<typeof membershipTypePatchSchema>;
 
 /** One time a customer got a level (`GET /customers/:id/memberships`, newest first). */
@@ -1676,7 +1676,7 @@ export const supplierSchema = z.object({
   isActive: z.boolean().optional(),
 });
 export type SupplierRequest = z.infer<typeof supplierSchema>;
-export const supplierPatchSchema = supplierSchema.partial();
+export const supplierPatchSchema = patchOf(supplierSchema);
 export type SupplierPatch = z.infer<typeof supplierPatchSchema>;
 export const supplierListQuerySchema = z.object({
   q: z.string().trim().max(120).optional(),
